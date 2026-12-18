@@ -1,0 +1,30 @@
+/*
+ * midi_out.h - buffered, interrupt-driven MIDI output.
+ *
+ * Concurrency contract: midi_out_put() and midi_out_tx_done() must not
+ * preempt each other. On STM32 this is met by giving the sequencer timer
+ * interrupt and the UART interrupt the same NVIC priority.
+ */
+#ifndef MIDI_OUT_H
+#define MIDI_OUT_H
+
+#include <stdint.h>
+#include <stdbool.h>
+
+void midi_out_init(void);
+
+/* Queue a complete MIDI message (1..3 bytes, or longer SysEx). Returns false
+ * when there is not enough room; nothing is queued then. */
+bool midi_out_put(uint8_t port, const uint8_t *data, uint16_t len);
+
+/* Convenience wrappers. */
+bool midi_out_put1(uint8_t port, uint8_t b0);
+bool midi_out_put3(uint8_t port, uint8_t b0, uint8_t b1, uint8_t b2);
+
+/* Platform calls this from its "transmission complete" interrupt. */
+void midi_out_tx_done(uint8_t port);
+
+/* Number of bytes dropped because a buffer was full (diagnostics). */
+uint32_t midi_out_dropped(uint8_t port);
+
+#endif /* MIDI_OUT_H */

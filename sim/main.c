@@ -1,0 +1,678 @@
+/*
+ * sim/main.c - SeqH7 simulator for Windows.
+ *
+ * A window that stands in for the STM32H7S78-DK:
+ *   - LCD 800x480 (RGB565 frame buffer drawn by app/),
+ *   - LEDs LD1..LD4 and the USER button,
+ *   - MIDI OUT to any Windows port (GS Wavetable, loopMIDI, USB interface)
+ *     or "none", plus a monitor of everything sent.
+ * A time-critical thread plays the role of TIM2 and calls seq_engine_tick()
+ * on absolute deadlines. app/ and core/ are the same files as on the board.
+ *
+ * Instrument definitions: every Cakewalk/SONAR .ins file found in the
+ * folder "instruments" (next to seqsim.exe, or in the repository root) is
+ * loaded with core/src/ins.c - the same reader the board will use. Pick a
+ * definition for the port (and separately for channel 10) in the menu; the
+ * choice is remembered per port in seqsim.ini. The monitor then shows patch,
+ * drum note and controller names.
+ *
+ * Keys: SPACE (hold) = USER button   + / -  tempo +-1 BPM   [ / ]  +-0.1 BPM
+ *       1..9 = mute part             M = clear MIDI monitor
+ *       F1..F8 = request section 1..8   T = switch on bar line / section end
+ * OUT-A and OUT-B both go to the selected Windows port.
+ * Command line: seqsim [--port N]    (MIDI OUT port, -1 = none)
+ */
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#include <mmsystem.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#include "seq_config.h"
+#include "seq_engine.h"
+#include "seq_port.h"
+#include "midi_out.h"
+#include "board.h"
+#include "app.h"
+#include "ins.h"
+
+/* ---- layout ----------------------------------------------------------------- */
+
+#define LCD_X     16
+#define LCD_Y     16
+#define PANEL_X   (LCD_X + (int)BOARD_FB_W + 20)
+#define PANEL_W   320
+#define WIN_W     (PANEL_X + PANEL_W + 16)
+#define WIN_H     (LCD_Y + (int)BOARD_FB_H + 16)
+
+#define ID_PORT_BASE  1000          /* menu: 1000 = none, 1001+N = port N */
+#define ID_DEF_ALL    2000          /* menu: 2000 = none, 2001+K = instrument K */
+#define ID_DEF_CH10   6000
+#define ID_RELOAD     9000
+#define TIMER_ID      1
+
+/* ---- board.h implementation ----------------------------------------------- */
+
+static uint16_t      fb[BOARD_FB_W * BOARD_FB_H];
+static volatile bool led_state[BOARD_LED_COUNT];
+static volatile bool button_down;           /* space key or mouse */
+static HWND          main_wnd;
+static volatile bool fb_dirty;
+
+void board_led(uint8_t idx, bool on)
+{
+    if (idx < BOARD_LED_COUNT) led_state[idx] = on;
+}
+
+bool      board_button(void)   { return button_down; }
+uint32_t  board_millis(void)   { return (uint32_t)GetTickCount64(); }
+uint16_t *board_fb(void)       { return fb; }
+void      board_fb_flush(void) { fb_dirty = true; }
+
+/* ---- instrument definitions (.ins) ------------------------------------------- */
+
+static unsigned char ins_mem[8u << 20];     /* on the board this goes to PSRAM */
+static ins_db_t      ins_db;
+static char          ins_dir[MAX_PATH];
+static unsigned      ins_files;
+static volatile LONG def_all = INS_NONE;    /* instrument for channels 1-16 */
+static volatile LONG def_ch10 = INS_NONE;   /* override for channel 10 */
+static char          ini_path[MAX_PATH];
+
+static bool dir_exists(const char *d)
+{
+    DWORD a = GetFileAttributesA(d);
+    return a != INVALID_FILE_ATTRIBUTES && (a & FILE_ATTRIBUTE_DIRECTORY);
+}
+
+static void load_instruments(void)
+{
+    char exe[MAX_PATH], base[MAX_PATH], try_dir[MAX_PATH];
+    static const char *rel[] = { "instruments", "..\\instruments", "..\\..\\instruments",
+                                 "..\\..\\..\\instruments" };
+    GetModuleFileNameA(NULL, exe, MAX_PATH);
+    strcpy(base, exe);
+    char *slash = strrchr(base, '\\');
+    if (slash) slash[1] = 0;
+    snprintf(ini_path, sizeof ini_path, "%sseqsim.ini", base);
+
+    ins_dir[0] = 0;
+    for (unsigned i = 0; i < sizeof rel / sizeof rel[0]; i++) {
+        snprintf(try_dir, sizeof try_dir, "%s%s", base, rel[i]);
+        if (dir_exists(try_dir)) { GetFullPathNameA(try_dir, MAX_PATH, ins_dir, NULL); break; }
+    }
+
+    ins_db_init_auto(&ins_db, ins_mem, sizeof ins_mem);
+    ins_files = 0;
+    if (!ins_dir[0]) return;
+
+    char pattern[MAX_PATH];
+    snprintf(pattern, sizeof pattern, "%s\\*.ins", ins_dir);
+    WIN32_FIND_DATAA fd;
+    HANDLE h = FindFirstFileA(pattern, &fd);
+    if (h == INVALID_HANDLE_VALUE) return;
+    do {
+        char path[MAX_PATH];
+        snprintf(path, sizeof path, "%s\\%s", ins_dir, fd.cFileName);
+        FILE *f = fopen(path, "rb");
+        if (!f) continue;
+        ins_parser_t prs_ins;               /* streamed line by line, as from the SD card */
+        char line[1024];
+        ins_parse_begin(&prs_ins, &ins_db);
+        while (fgets(line, sizeof line, f)) ins_parse_line(&prs_ins, line);
+        ins_parse_end(&prs_ins);
+        fclose(f);
+        ins_files++;
+    } while (FindNextFileA(h, &fd));
+    FindClose(h);
+}
+
+static int32_t instr_for(uint8_t ch)
+{
+    return (ch == 9 && def_ch10 != INS_NONE) ? (int32_t)def_ch10 : (int32_t)def_all;
+}
+
+/* ini: [port name] all=<instrument> ch10=<instrument> */
+static void defs_load(const char *port)
+{
+    char v[256];
+    GetPrivateProfileStringA(port, "all", "", v, sizeof v, ini_path);
+    def_all = v[0] ? ins_find(&ins_db, v) : INS_NONE;
+    GetPrivateProfileStringA(port, "ch10", "", v, sizeof v, ini_path);
+    def_ch10 = v[0] ? ins_find(&ins_db, v) : INS_NONE;
+}
+
+static void defs_save(const char *port)
+{
+    WritePrivateProfileStringA(port, "all", def_all != INS_NONE ? ins_name(&ins_db, def_all) : "", ini_path);
+    WritePrivateProfileStringA(port, "ch10", def_ch10 != INS_NONE ? ins_name(&ins_db, def_ch10) : "", ini_path);
+}
+
+/* What each channel is set to, followed from the messages sent. */
+static volatile uint8_t ch_msb[16], ch_lsb[16], ch_prog[16];
+static volatile LONG    ch_used;            /* bit per channel that played a note */
+
+/* ---- MIDI OUT: Windows port + monitor -------------------------------------- */
+
+static HMIDIOUT       midi_handle;
+static CRITICAL_SECTION midi_lock;          /* port switch vs. tick thread */
+static int            midi_port = 0;        /* -1 = none */
+static char           midi_port_name[MAXPNAMELEN] = "(brak)";
+
+#define MON_LINES 256u
+typedef struct { uint32_t tick; uint16_t n; uint8_t b[3], msb, lsb, prog; } mon_entry_t;
+static mon_entry_t    mon[MON_LINES];
+static volatile LONG  mon_head;             /* written by tick thread only */
+static volatile LONG  mon_clear_at;
+static volatile LONG  clocks_sent;
+
+static void track_channel(const uint8_t *m)
+{
+    uint8_t ch = m[0] & 0x0Fu;
+    switch (m[0] & 0xF0u) {
+    case 0xB0: if (m[1] == 0) ch_msb[ch] = m[2]; else if (m[1] == 32) ch_lsb[ch] = m[2]; break;
+    case 0xC0: ch_prog[ch] = m[1]; break;
+    case 0x90: if (m[2]) InterlockedOr(&ch_used, 1L << ch); break;
+    default: break;
+    }
+}
+
+static void monitor_add(const uint8_t *m, uint16_t n)
+{
+    mon_entry_t *e = &mon[(uint32_t)mon_head % MON_LINES];
+    uint8_t ch = m[0] & 0x0Fu;
+    e->tick = seq_engine_position();
+    e->n = n;
+    memset(e->b, 0, sizeof e->b);
+    memcpy(e->b, m, n < 3 ? n : 3);
+    e->msb = ch_msb[ch];                    /* channel state at that moment, for names */
+    e->lsb = ch_lsb[ch];
+    e->prog = ch_prog[ch];
+    InterlockedIncrement(&mon_head);
+}
+
+static void midi_emit(const uint8_t *m, uint8_t n)
+{
+    if (m[0] < 0xF0u) track_channel(m);
+    if (m[0] == 0xF8u) {
+        InterlockedIncrement(&clocks_sent); /* clocks are counted, not listed */
+    } else {
+        monitor_add(m, n);
+    }
+    EnterCriticalSection(&midi_lock);
+    if (midi_handle) {
+        DWORD w = (DWORD)m[0] | (n > 1 ? (DWORD)m[1] << 8 : 0u) | (n > 2 ? (DWORD)m[2] << 16 : 0u);
+        midiOutShortMsg(midi_handle, w);
+    }
+    LeaveCriticalSection(&midi_lock);
+}
+
+/* SysEx: collected and sent as one long message (Ketron/GS setup, later). */
+static uint8_t  sx_buf[1024];
+static uint16_t sx_len;
+
+static void emit_sysex(void)
+{
+    monitor_add(sx_buf, sx_len);
+    EnterCriticalSection(&midi_lock);
+    if (midi_handle) {
+        MIDIHDR h;
+        memset(&h, 0, sizeof h);
+        h.lpData = (LPSTR)sx_buf;
+        h.dwBufferLength = sx_len;
+        if (midiOutPrepareHeader(midi_handle, &h, sizeof h) == MMSYSERR_NOERROR) {
+            if (midiOutLongMsg(midi_handle, &h, sizeof h) == MMSYSERR_NOERROR) {
+                for (int i = 0; i < 500 && !(h.dwFlags & MHDR_DONE); i++) Sleep(0);
+            }
+            midiOutUnprepareHeader(midi_handle, &h, sizeof h);
+        }
+    }
+    LeaveCriticalSection(&midi_lock);
+}
+
+/* byte stream -> messages */
+static struct { uint8_t status, data[2], have, need; bool sysex; } prs;
+
+static uint8_t data_len(uint8_t s)
+{
+    if ((s & 0xF0u) == 0xC0u || (s & 0xF0u) == 0xD0u) return 1;
+    if ((s & 0xF0u) == 0xF0u) return (s == 0xF2u) ? 2 : (s == 0xF1u || s == 0xF3u) ? 1 : 0;
+    return 2;
+}
+
+static void parse_byte(uint8_t b)
+{
+    if (b >= 0xF8u) { midi_emit(&b, 1); return; }
+    if (b == 0xF0u) { prs.sysex = true; prs.status = 0; sx_len = 0; sx_buf[sx_len++] = b; return; }
+    if (b == 0xF7u) {
+        if (prs.sysex && sx_len < sizeof sx_buf) { sx_buf[sx_len++] = b; emit_sysex(); }
+        prs.sysex = false;
+        return;
+    }
+    if (prs.sysex && !(b & 0x80u)) {
+        if (sx_len < sizeof sx_buf) sx_buf[sx_len++] = b;
+        return;
+    }
+    if (b & 0x80u) {
+        prs.sysex = false;
+        prs.status = b;
+        prs.have = 0;
+        prs.need = data_len(b);
+        if (prs.need == 0) midi_emit(&b, 1);
+        return;
+    }
+    if (prs.sysex || prs.status == 0) return;
+    prs.data[prs.have++] = b;
+    if (prs.have == prs.need) {
+        uint8_t m[3] = { prs.status, prs.data[0], prs.data[1] };
+        midi_emit(m, (uint8_t)(1 + prs.need));
+        prs.have = 0;
+    }
+}
+
+/* Same contract as the UART on the board: take a buffer, report completion
+ * later (from tx_service, like a TX-complete interrupt). */
+static const uint8_t *tx_data[SEQ_MIDI_PORTS];
+static uint16_t       tx_len[SEQ_MIDI_PORTS];
+static bool           tx_busy[SEQ_MIDI_PORTS];
+
+void seq_port_midi_tx(uint8_t port, const uint8_t *data, uint16_t len)
+{
+    if (port >= SEQ_MIDI_PORTS) return;
+    tx_data[port] = data;
+    tx_len[port]  = len;
+    tx_busy[port] = true;
+}
+
+/* Ports are drained one after another, each to the end, so a message split
+ * at the ring-buffer wrap reaches the parser in one piece. */
+static void tx_service(void)
+{
+    for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) {
+        while (tx_busy[p]) {
+            for (uint16_t i = 0; i < tx_len[p]; i++) parse_byte(tx_data[p][i]);
+            tx_busy[p] = false;
+            midi_out_tx_done(p);
+        }
+    }
+}
+
+static void open_port(int port)
+{
+    EnterCriticalSection(&midi_lock);
+    if (midi_handle) {
+        midiOutReset(midi_handle);
+        midiOutClose(midi_handle);
+        midi_handle = 0;
+    }
+    midi_port = -1;
+    strcpy(midi_port_name, "(brak - tylko monitor)");
+    if (port >= 0 && midiOutOpen(&midi_handle, (UINT)port, 0, 0, CALLBACK_NULL) == MMSYSERR_NOERROR) {
+        MIDIOUTCAPSA caps;
+        midi_port = port;
+        if (midiOutGetDevCapsA((UINT)port, &caps, sizeof caps) == MMSYSERR_NOERROR) {
+            strcpy(midi_port_name, caps.szPname);
+        }
+    } else {
+        midi_handle = 0;
+    }
+    LeaveCriticalSection(&midi_lock);
+    defs_load(midi_port_name);
+}
+
+/* ---- "TIM2" ----------------------------------------------------------------- */
+
+static volatile LONG quit;
+static LARGE_INTEGER qpf;
+static volatile LONG late_max_us;
+
+static int64_t now_us(void)
+{
+    LARGE_INTEGER c;
+    QueryPerformanceCounter(&c);
+    return (int64_t)(c.QuadPart / qpf.QuadPart) * 1000000 +
+           (int64_t)(c.QuadPart % qpf.QuadPart) * 1000000 / qpf.QuadPart;
+}
+
+static DWORD WINAPI tick_thread(LPVOID arg)
+{
+    (void)arg;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
+    int64_t deadline = now_us() + seq_engine_period_us();
+    while (!quit) {
+        int64_t left = deadline - now_us();
+        if (left > 2000) { Sleep(1); continue; }
+        while ((left = deadline - now_us()) > 0) YieldProcessor();
+        if (-left > late_max_us) late_max_us = (LONG)-left;
+        uint32_t next = seq_engine_tick();
+        tx_service();
+        deadline += next;
+        if (now_us() - deadline > 100000) {
+            deadline = now_us();            /* PC was suspended: do not race to catch up */
+        }
+    }
+    return 0;
+}
+
+/* ---- drawing ----------------------------------------------------------------- */
+
+static void draw_text(HDC dc, int x, int y, COLORREF c, const char *s)
+{
+    SetTextColor(dc, c);
+    TextOutA(dc, x, y, s, (int)strlen(s));
+}
+
+static void format_msg(char *out, size_t n, const mon_entry_t *e)
+{
+    static const char *names[12] = { "C","C#","D","D#","E","F","F#","G","G#","A","A#","B" };
+    uint8_t s = e->b[0], hi = s & 0xF0u, ch = s & 0x0Fu;
+    int32_t ins = instr_for(ch);
+    uint32_t bar = e->tick / (4u * SEQ_PPQN) + 1u, beat = (e->tick / SEQ_PPQN) % 4u + 1u;
+    uint32_t sub = e->tick % SEQ_PPQN;
+    char what[96], nm[64];
+    if (s == 0xFAu)      snprintf(what, sizeof what, "START");
+    else if (s == 0xFCu) snprintf(what, sizeof what, "STOP");
+    else if (s == 0xFBu) snprintf(what, sizeof what, "CONTINUE");
+    else if (s == 0xF0u) snprintf(what, sizeof what, "SysEx %u B  %02X %02X..", e->n, e->b[1], e->b[2]);
+    else if (hi == 0x90u || hi == 0x80u) {
+        bool on = hi == 0x90u && e->b[2];
+        bool named = ins_note_name(&ins_db, ins, e->msb, e->lsb, e->prog, e->b[1], nm, sizeof nm);
+        if (!named) snprintf(nm, sizeof nm, "%s%d", names[e->b[1] % 12], e->b[1] / 12 - 1);
+        if (on) snprintf(what, sizeof what, "ch%-2u ON  %.22s v%u", ch + 1u, nm, e->b[2]);
+        else    snprintf(what, sizeof what, "ch%-2u off %.22s", ch + 1u, nm);
+    }
+    else if (hi == 0xB0u) {
+        if (ins_ctrl_name(&ins_db, ins, e->b[1], nm, sizeof nm))
+            snprintf(what, sizeof what, "ch%-2u %.20s=%u", ch + 1u, nm, e->b[2]);
+        else
+            snprintf(what, sizeof what, "ch%-2u CC%u=%u", ch + 1u, e->b[1], e->b[2]);
+    }
+    else if (hi == 0xC0u) {
+        if (!ins_patch_name(&ins_db, ins, e->msb, e->lsb, e->b[1], nm, sizeof nm)) nm[0] = 0;
+        snprintf(what, sizeof what, "ch%-2u PC%u %.22s", ch + 1u, e->b[1], nm);
+    }
+    else if (hi == 0xE0u) snprintf(what, sizeof what, "ch%-2u bend %d", ch + 1u, (int)((e->b[2] << 7) | e->b[1]) - 8192);
+    else snprintf(what, sizeof what, "%02X %02X %02X", e->b[0], e->b[1], e->b[2]);
+    snprintf(out, n, "%3u.%u.%02u %s", bar, beat, sub, what);
+}
+
+static void paint(HDC dc, RECT *rc)
+{
+    HBRUSH bg = CreateSolidBrush(RGB(32, 34, 40));
+    FillRect(dc, rc, bg);
+    DeleteObject(bg);
+    SetBkMode(dc, TRANSPARENT);
+
+    /* LCD */
+    BITMAPINFO *bi = (BITMAPINFO *)_alloca(sizeof(BITMAPINFOHEADER) + 3 * sizeof(DWORD));
+    memset(bi, 0, sizeof(BITMAPINFOHEADER));
+    bi->bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+    bi->bmiHeader.biWidth = (LONG)BOARD_FB_W;
+    bi->bmiHeader.biHeight = -(LONG)BOARD_FB_H;        /* top-down */
+    bi->bmiHeader.biPlanes = 1;
+    bi->bmiHeader.biBitCount = 16;
+    bi->bmiHeader.biCompression = BI_BITFIELDS;
+    ((DWORD *)bi->bmiColors)[0] = 0xF800;
+    ((DWORD *)bi->bmiColors)[1] = 0x07E0;
+    ((DWORD *)bi->bmiColors)[2] = 0x001F;
+    SetDIBitsToDevice(dc, LCD_X, LCD_Y, BOARD_FB_W, BOARD_FB_H, 0, 0, 0, BOARD_FB_H, fb, bi, DIB_RGB_COLORS);
+
+    HFONT font = CreateFontA(16, 0, 0, 0, FW_NORMAL, 0, 0, 0, DEFAULT_CHARSET, 0, 0,
+                             CLEARTYPE_QUALITY, FIXED_PITCH, "Consolas");
+    HGDIOBJ old_font = SelectObject(dc, font);
+    char buf[160];
+    int x = PANEL_X, y = LCD_Y;
+
+    /* LEDs */
+    static const COLORREF on_col[BOARD_LED_COUNT] = { RGB(40, 220, 80), RGB(255, 160, 20), RGB(240, 40, 40), RGB(60, 120, 255) };
+    static const char *led_name[BOARD_LED_COUNT] = { "LD1", "LD2", "LD3", "LD4" };
+    for (unsigned i = 0; i < BOARD_LED_COUNT; i++) {
+        COLORREF c = led_state[i] ? on_col[i] : RGB(60, 60, 66);
+        HBRUSH b = CreateSolidBrush(c);
+        HGDIOBJ ob = SelectObject(dc, b);
+        Ellipse(dc, x + (int)i * 70, y, x + (int)i * 70 + 22, y + 22);
+        SelectObject(dc, ob);
+        DeleteObject(b);
+        draw_text(dc, x + (int)i * 70 + 28, y + 3, RGB(180, 180, 190), led_name[i]);
+    }
+    y += 40;
+
+    /* USER button */
+    RECT br = { x, y, x + 140, y + 36 };
+    HBRUSH bb = CreateSolidBrush(button_down ? RGB(30, 90, 200) : RGB(70, 72, 84));
+    FillRect(dc, &br, bb);
+    DeleteObject(bb);
+    draw_text(dc, x + 22, y + 10, RGB(255, 255, 255), "USER (spacja)");
+    y += 52;
+
+    uint16_t t = app_tempo();
+    snprintf(buf, sizeof buf, "%s   %u.%02u BPM", seq_engine_running() ? "PLAY" : "STOP", t / 100u, t % 100u);
+    draw_text(dc, x, y, RGB(255, 255, 255), buf); y += 20;
+    uint32_t pos = seq_engine_position();
+    snprintf(buf, sizeof buf, "takt %u  miara %u  tik %u", pos / (4u * SEQ_PPQN) + 1u, (pos / SEQ_PPQN) % 4u + 1u, pos % SEQ_PPQN);
+    draw_text(dc, x, y, RGB(200, 200, 210), buf); y += 20;
+    {
+        char sec[96];
+        app_section_text(sec, sizeof sec);
+        snprintf(buf, sizeof buf, "sekcja: %s", sec);
+        draw_text(dc, x, y, RGB(255, 220, 120), buf); y += 20;
+    }
+    snprintf(buf, sizeof buf, "mute: ");
+    for (uint8_t i = 0; i < app_track_count(); i++) {
+        size_t l = strlen(buf);
+        snprintf(buf + l, sizeof buf - l, "%u%s ", i + 1u, app_track_muted(i) ? "M" : "-");
+    }
+    draw_text(dc, x, y, RGB(200, 200, 210), buf); y += 20;
+    snprintf(buf, sizeof buf, "zegar F8: %ld  zgubione: %u", (long)clocks_sent, (unsigned)(midi_out_dropped(0) + midi_out_dropped(1)));
+    draw_text(dc, x, y, RGB(200, 200, 210), buf); y += 20;
+    snprintf(buf, sizeof buf, "spoznienie tiku max: %ld us", (long)late_max_us);
+    draw_text(dc, x, y, RGB(200, 200, 210), buf); y += 20;
+    snprintf(buf, sizeof buf, "MIDI OUT: %.30s", midi_port_name);
+    draw_text(dc, x, y, RGB(120, 200, 255), buf); y += 18;
+    snprintf(buf, sizeof buf, "def: %.31s", def_all != INS_NONE ? ins_name(&ins_db, def_all) : "(brak)");
+    draw_text(dc, x, y, RGB(120, 200, 255), buf); y += 18;
+    if (def_ch10 != INS_NONE) {
+        snprintf(buf, sizeof buf, "ch10: %.30s", ins_name(&ins_db, def_ch10));
+        draw_text(dc, x, y, RGB(120, 200, 255), buf); y += 18;
+    }
+    y += 6;
+
+    /* what each playing channel is set to */
+    for (uint8_t ch = 0; ch < 16; ch++) {
+        if (!(ch_used & (1L << ch))) continue;
+        char nm[64];
+        int32_t ins = instr_for(ch);
+        if (!ins_patch_name(&ins_db, ins, ch_msb[ch], ch_lsb[ch], ch_prog[ch], nm, sizeof nm)) nm[0] = 0;
+        snprintf(buf, sizeof buf, "ch%-2u %3u/%-3u %3u %.20s", ch + 1u, ch_msb[ch], ch_lsb[ch], ch_prog[ch], nm);
+        draw_text(dc, x, y, RGB(230, 200, 255), buf); y += 17;
+    }
+    y += 8;
+
+    /* monitor: newest at the top */
+    draw_text(dc, x, y, RGB(255, 210, 90), "Monitor MIDI (M = wyczysc)"); y += 20;
+    LONG head = mon_head, from = mon_clear_at;
+    for (LONG i = head - 1; i >= from && i >= head - (LONG)MON_LINES && y < WIN_H - 20; i--) {
+        format_msg(buf, sizeof buf, &mon[(uint32_t)i % MON_LINES]);
+        draw_text(dc, x, y, RGB(170, 230, 170), buf);
+        y += 17;
+    }
+
+    SelectObject(dc, old_font);
+    DeleteObject(font);
+}
+
+/* ---- window ------------------------------------------------------------------ */
+
+static void build_menu(HWND w)
+{
+    HMENU bar = CreateMenu(), ports = CreatePopupMenu(), help = CreatePopupMenu();
+    AppendMenuA(ports, MF_STRING | (midi_port < 0 ? MF_CHECKED : 0), ID_PORT_BASE, "(brak - tylko monitor)");
+    UINT n = midiOutGetNumDevs();
+    for (UINT i = 0; i < n; i++) {
+        MIDIOUTCAPSA caps;
+        if (midiOutGetDevCapsA(i, &caps, sizeof caps) == MMSYSERR_NOERROR) {
+            char item[80];
+            snprintf(item, sizeof item, "%u: %s", i, caps.szPname);
+            AppendMenuA(ports, MF_STRING | ((int)i == midi_port ? MF_CHECKED : 0), ID_PORT_BASE + 1 + i, item);
+        }
+    }
+    HMENU defs = CreatePopupMenu(), d10 = CreatePopupMenu();
+    AppendMenuA(defs, MF_STRING | (def_all == INS_NONE ? MF_CHECKED : 0), ID_DEF_ALL, "(brak)");
+    AppendMenuA(d10, MF_STRING | (def_ch10 == INS_NONE ? MF_CHECKED : 0), ID_DEF_CH10, "(jak pozostale kanaly)");
+    for (uint32_t k = 0; k < ins_count(&ins_db) && k < 2900; k++) {
+        UINT brk = (k > 0 && k % 40 == 0) ? MF_MENUBARBREAK : 0;
+        AppendMenuA(defs, MF_STRING | brk | ((LONG)k == def_all ? MF_CHECKED : 0), ID_DEF_ALL + 1 + k, ins_name(&ins_db, (int32_t)k));
+        AppendMenuA(d10, MF_STRING | brk | ((LONG)k == def_ch10 ? MF_CHECKED : 0), ID_DEF_CH10 + 1 + k, ins_name(&ins_db, (int32_t)k));
+    }
+    AppendMenuA(defs, MF_SEPARATOR, 0, NULL);
+    char info[MAX_PATH + 64];
+    snprintf(info, sizeof info, "Wczytaj ponownie (%u plikow .ins)", ins_files);
+    AppendMenuA(defs, MF_STRING, ID_RELOAD, info);
+    snprintf(info, sizeof info, "Folder: %.200s", ins_dir[0] ? ins_dir : "brak folderu 'instruments'");
+    AppendMenuA(defs, MF_STRING | MF_GRAYED, 0, info);
+    if (ins_db.errors || ins_db.unresolved) {
+        snprintf(info, sizeof info, "Uwagi: %u bledow, %u brakujacych list", (unsigned)ins_db.errors, (unsigned)ins_db.unresolved);
+        AppendMenuA(defs, MF_STRING | MF_GRAYED, 0, info);
+    }
+
+    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "SPACJA = przycisk USER (start/stop)");
+    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "+ / -  = tempo 1 BPM,  [ / ] = 0.1 BPM");
+    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "1..9   = mute partii,  M = czysc monitor");
+    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "F1..F4 = sekcja A, B, FILL A, FILL B");
+    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "T      = przelaczanie: na takcie / na koncu sekcji");
+    AppendMenuA(bar, MF_POPUP, (UINT_PTR)ports, "MIDI &OUT");
+    AppendMenuA(bar, MF_POPUP, (UINT_PTR)defs, "&Definicja");
+    AppendMenuA(bar, MF_POPUP, (UINT_PTR)d10, "Definicja ch&10");
+    AppendMenuA(bar, MF_POPUP, (UINT_PTR)help, "&Klawisze");
+    HMENU old = GetMenu(w);
+    SetMenu(w, bar);
+    if (old) DestroyMenu(old);
+}
+
+static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
+{
+    switch (msg) {
+    case WM_TIMER:
+        app_poll();                         /* like the main loop on the board */
+        InvalidateRect(w, NULL, FALSE);
+        return 0;
+    case WM_KEYDOWN:
+        if (wp == VK_SPACE) button_down = true;
+        else if (wp == VK_OEM_PLUS || wp == VK_ADD) app_tempo_nudge(100);
+        else if (wp == VK_OEM_MINUS || wp == VK_SUBTRACT) app_tempo_nudge(-100);
+        else if (wp == VK_OEM_6) app_tempo_nudge(10);   /* ] */
+        else if (wp == VK_OEM_4) app_tempo_nudge(-10);  /* [ */
+        else if (wp == 'M') mon_clear_at = mon_head;
+        else if (wp >= '1' && wp <= '9') app_toggle_mute((uint8_t)(wp - '1'));
+        else if (wp >= VK_F1 && wp <= VK_F8) app_request_section((uint8_t)(wp - VK_F1));
+        else if (wp == 'T') app_toggle_switch_mode();
+        return 0;
+    case WM_KEYUP:
+        if (wp == VK_SPACE) button_down = false;
+        return 0;
+    case WM_LBUTTONDOWN: {
+        int x = (short)LOWORD(lp), y = (short)HIWORD(lp);
+        if (x >= PANEL_X && x < PANEL_X + 140 && y >= LCD_Y + 40 && y < LCD_Y + 76) {
+            button_down = true;
+            SetCapture(w);
+        }
+        return 0;
+    }
+    case WM_LBUTTONUP:
+        button_down = false;
+        ReleaseCapture();
+        return 0;
+    case WM_COMMAND: {
+        int id = LOWORD(wp);
+        if (id >= ID_PORT_BASE && id <= ID_PORT_BASE + 64) {
+            open_port(id - ID_PORT_BASE - 1);
+        } else if (id >= ID_DEF_ALL && id < ID_DEF_CH10) {
+            def_all = id - ID_DEF_ALL - 1;
+            defs_save(midi_port_name);
+        } else if (id >= ID_DEF_CH10 && id < ID_RELOAD) {
+            def_ch10 = id - ID_DEF_CH10 - 1;
+            defs_save(midi_port_name);
+        } else if (id == ID_RELOAD) {
+            def_all = def_ch10 = INS_NONE;      /* indexes change on reload */
+            load_instruments();
+            defs_load(midi_port_name);
+        }
+        build_menu(w);
+        return 0;
+    }
+    case WM_ERASEBKGND:
+        return 1;
+    case WM_PAINT: {
+        PAINTSTRUCT ps;
+        HDC dc = BeginPaint(w, &ps);
+        RECT rc;
+        GetClientRect(w, &rc);
+        HDC mem = CreateCompatibleDC(dc);       /* double buffer: no flicker */
+        HBITMAP bmp = CreateCompatibleBitmap(dc, rc.right, rc.bottom);
+        HGDIOBJ ob = SelectObject(mem, bmp);
+        paint(mem, &rc);
+        BitBlt(dc, 0, 0, rc.right, rc.bottom, mem, 0, 0, SRCCOPY);
+        SelectObject(mem, ob);
+        DeleteObject(bmp);
+        DeleteDC(mem);
+        EndPaint(w, &ps);
+        fb_dirty = false;
+        return 0;
+    }
+    case WM_DESTROY:
+        PostQuitMessage(0);
+        return 0;
+    }
+    return DefWindowProcA(w, msg, wp, lp);
+}
+
+int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
+{
+    (void)prev;
+    int port = 0;
+    const char *p = strstr(cmd, "--port");
+    if (p) port = atoi(p + 6);
+
+    InitializeCriticalSection(&midi_lock);
+    QueryPerformanceFrequency(&qpf);
+    timeBeginPeriod(1);
+    load_instruments();
+    open_port(port);
+
+    app_init();                             /* same call as in main.c on the board */
+
+    WNDCLASSA wc = { 0 };
+    wc.lpfnWndProc = wnd_proc;
+    wc.hInstance = inst;
+    wc.hCursor = LoadCursor(NULL, IDC_ARROW);
+    wc.lpszClassName = "SeqH7Sim";
+    RegisterClassA(&wc);
+
+    RECT r = { 0, 0, WIN_W, WIN_H };
+    AdjustWindowRect(&r, WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX, TRUE);
+    main_wnd = CreateWindowA("SeqH7Sim", "SeqH7 - symulator STM32H7S78-DK",
+                             WS_OVERLAPPED | WS_CAPTION | WS_SYSMENU | WS_MINIMIZEBOX,
+                             CW_USEDEFAULT, CW_USEDEFAULT, r.right - r.left, r.bottom - r.top,
+                             NULL, NULL, inst, NULL);
+    build_menu(main_wnd);
+    ShowWindow(main_wnd, show);
+
+    HANDLE th = CreateThread(NULL, 0, tick_thread, NULL, 0, NULL);   /* "TIM2 start" */
+    SetTimer(main_wnd, TIMER_ID, 10, NULL);
+
+    MSG m;
+    while (GetMessageA(&m, NULL, 0, 0) > 0) {
+        TranslateMessage(&m);
+        DispatchMessageA(&m);
+    }
+
+    seq_engine_request_stop();               /* note-offs + 0xFC before closing */
+    Sleep(30);
+    quit = 1;
+    WaitForSingleObject(th, INFINITE);
+    open_port(-1);
+    timeEndPeriod(1);
+    DeleteCriticalSection(&midi_lock);
+    return 0;
+}

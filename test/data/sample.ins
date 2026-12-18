@@ -1,0 +1,83 @@
+; SeqH7 parser test file - mimics a GS/XG style Cakewalk definition
+; (comment lines, CRLF endings, forward BasedOn, wildcards, built-ins)
+
+.Patch Names
+
+[Test Variation]
+BasedOn=Test GM
+0=Piano 1 Wide
+4=E.Piano Vari
+
+[Test GM]
+0=Acoustic Grand Piano
+1=Bright Acoustic Piano
+4=Electric Piano 1
+33=Electric Bass (finger)
+127=Gunshot
+
+[Test Drumsets]
+0=Standard Kit
+8=Room Kit
+25=TR-808 Kit
+
+.Note Names
+
+[Test Standard Kit]
+35=Acoustic Bass Drum
+36=Bass Drum 1
+38=Acoustic Snare
+42=Closed Hi-Hat
+46=Open Hi-Hat
+
+[Test 808 Kit]
+BasedOn=Test Standard Kit
+36=808 Bass Drum
+38=808 Snare
+
+.Controller Names
+
+[Test Controllers]
+BasedOn=0..127
+1=Modulation
+7=Volume
+10=Pan
+74=Brightness
+
+.RPN Names
+
+[Test RPN]
+0=Pitch Bend Sensitivity
+1=Fine Tuning
+
+.NRPN Names
+
+[Test NRPN]
+288=TVF Cutoff (0120h)
+13313=EFX Input Gain
+
+.Instrument Definitions
+
+[Test Module]
+UseNotesAsControllers=0
+Control=Test Controllers
+RPN=Test RPN
+NRPN=Test NRPN
+BankSelMethod=0
+Patch[0]=Test GM
+Patch[2048]=Test Variation
+Patch[*]=Test GM
+Key[*,*]=Test Standard Kit
+Key[*,25]=Test 808 Kit
+Drum[*,0]=1
+Drum[*,8]=1
+Drum[*,25]=1
+
+[Test MSB Only]
+BankSelMethod=1
+Patch[2048]=Test Variation
+Patch[0]=Test GM
+Control=Missing List
+
+[Test Program Only]
+BankSelMethod=3
+Patch[5]=Test GM

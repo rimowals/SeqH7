@@ -1,0 +1,28 @@
+/*
+ * board.h - what the application needs from the hardware.
+ *
+ * Implemented twice:
+ *   port_stm32/  - real STM32H7S78-DK (HAL)
+ *   sim/         - Windows simulator (window with LCD, LEDs, button)
+ * Everything above this line (app/, core/) is shared, unchanged.
+ */
+#ifndef BOARD_H
+#define BOARD_H
+
+#include <stdint.h>
+#include <stdbool.h>
+
+#define BOARD_LED_COUNT  4u      /* LD1 green, LD2 orange, LD3 red, LD4 blue */
+#define BOARD_FB_W       800u
+#define BOARD_FB_H       480u
+
+void      board_led(uint8_t idx, bool on);
+bool      board_button(void);        /* raw USER button level, true = pressed */
+uint32_t  board_millis(void);
+
+/* RGB565 frame buffer BOARD_FB_W x BOARD_FB_H, or NULL when there is no
+ * display yet (STM32 until LTDC is brought up). */
+uint16_t *board_fb(void);
+void      board_fb_flush(void);       /* frame complete, show it */
+
+#endif /* BOARD_H */

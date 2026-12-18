@@ -1,0 +1,84 @@
+/*
+ * seq_model.h - song data model (spec v0.2).
+ *
+ *   Part    (FR-012) instrument slot: port, channel, mute. Holds no music.
+ *   Clip    (FR-013) MIDI material. In Pattern Mode a clip is a pattern.
+ *   Section (FR-014) one pattern (or none) per part (FR-015), a length in
+ *           bars (FR-022) and an optional fill-in section (FR-023).
+ *   Song    parts + sections + meter.
+ *
+ * Channel handling: the channel nibble stored in a clip event is ignored;
+ * the part's channel is used when sending (proposal P-03 in the spec), so a
+ * clip can move between parts without editing.
+ */
+#ifndef SEQ_MODEL_H
+#define SEQ_MODEL_H
+
+#include <stdint.h>
+#include <stdbool.h>
+#include "seq_config.h"
+
+#define SEQ_NONE 0xFFu      /* no section / no fill */
+
+/* One event of a clip. For note-on (0x9n, velocity > 0) `gate` is the note
+ * length in ticks; the engine sends the note-off itself. Other channel
+ * messages ignore `gate`. System messages are skipped in this version. */
+typedef struct {
+    uint32_t tick;      /* position within the clip, [0, length) */
+    uint32_t gate;
+    uint8_t  status;
+    uint8_t  d1;
+    uint8_t  d2;
+} seq_event_t;
+
+typedef struct {
+    const seq_event_t *events;   /* sorted by tick */
+    uint16_t           count;
+    uint32_t           length;   /* ticks; loops inside a section (FR-016) */
+} seq_clip_t;
+
+typedef struct {
+    uint8_t port;       /* SEQ_PORT_OUT_A / SEQ_PORT_OUT_B */
+    uint8_t channel;    /* 0..15 */
+    bool    mute;
+} seq_part_t;
+
+typedef struct {
+    const char       *name;                     /* short, for the display */
+    const seq_clip_t *pattern[SEQ_MAX_PARTS];   /* NULL = part silent here */
+    uint8_t           bars;                     /* 1..64 */
+    uint8_t           fill;                     /* section index or SEQ_NONE */
+} seq_section_t;
+
+typedef struct {
+    seq_part_t     parts[SEQ_MAX_PARTS];
+    uint8_t        part_count;
+    seq_section_t *sections;
+    uint8_t        section_count;
+    uint8_t        meter_num;   /* beats per bar, e.g. 4 */
+    uint8_t        meter_den;   /* beat unit: 2, 4, 8 or 16 */
+} seq_song_t;
+
+typedef enum {
+    SEQ_OK = 0,
+    SEQ_ERR_PARTS,          /* part_count 0 or > 32, bad port/channel */
+    SEQ_ERR_SECTIONS,       /* section_count 0 or too many */
+    SEQ_ERR_METER,
+    SEQ_ERR_BARS,           /* section length outside 1..64 */
+    SEQ_ERR_FILL,           /* fill index invalid, points to itself, or a fill has its own fill */
+    SEQ_ERR_CLIP            /* clip length 0 or > 64 bars, unsorted, event outside length */
+} seq_err_t;
+
+/* Ticks in one bar for the song's meter. */
+uint32_t  seq_song_bar_ticks(const seq_song_t *s);
+
+/* Length of a section in ticks. */
+uint32_t  seq_section_ticks(const seq_song_t *s, uint8_t section);
+
+/* Check the song against the spec rules. `where` (optional) gets the index
+ * of the offending section or part. */
+seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where);
+
+const char *seq_err_name(seq_err_t e);
+
+#endif /* SEQ_MODEL_H */

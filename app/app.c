@@ -1,0 +1,246 @@
+/*
+ * app.c - demo song, USER button = start/stop, LEDs as a metronome,
+ * section view on the display (if there is one).
+ *
+ * LED map: LD1 green  = playing
+ *          LD2 orange = every beat
+ *          LD3 red    = MIDI bytes dropped (buffer overflow)
+ *          LD4 blue   = every bar; blinks fast while a section is pending
+ */
+#include "app.h"
+#include "board.h"
+#include "seq_config.h"
+#include "seq_engine.h"
+#include "midi_out.h"
+#include "demo_pattern.h"
+#include <stdio.h>
+
+#define STEP_TICKS   (SEQ_PPQN / 4u)
+#define DEBOUNCE_MS  20u
+#define FLASH_TICKS  (SEQ_PPQN / 8u)
+
+#define RGB565(r, g, b) (uint16_t)((((r) & 0xF8u) << 8) | (((g) & 0xFCu) << 3) | ((b) >> 3))
+
+static const seq_song_t *song;
+static uint16_t     tempo = 12000u;
+
+static bool         btn_raw_last, btn_stable;
+static uint32_t     btn_changed_ms;
+
+static uint32_t     drawn_key = 0xFFFFFFFFu;
+
+/* ---- controls ------------------------------------------------------------ */
+
+void app_start_stop(void)
+{
+    if (seq_engine_running()) {
+        seq_engine_request_stop();
+    } else {
+        seq_engine_request_start();
+    }
+}
+
+void app_tempo_nudge(int delta_x100)
+{
+    int t = (int)tempo + delta_x100;
+    if (t < (int)SEQ_TEMPO_MIN_X100) t = (int)SEQ_TEMPO_MIN_X100;
+    if (t > (int)SEQ_TEMPO_MAX_X100) t = (int)SEQ_TEMPO_MAX_X100;
+    tempo = (uint16_t)t;
+    seq_engine_set_tempo(tempo);
+}
+
+uint16_t app_tempo(void)            { return tempo; }
+uint8_t  app_track_count(void)      { return song->part_count; }
+bool     app_track_muted(uint8_t p) { return seq_engine_muted(p); }
+uint8_t  app_section_count(void)    { return song->section_count; }
+
+void app_toggle_mute(uint8_t p)
+{
+    if (p < song->part_count) {
+        seq_engine_set_mute(p, !seq_engine_muted(p));
+        drawn_key = 0xFFFFFFFFu;            /* force redraw */
+    }
+}
+
+void app_request_section(uint8_t s)
+{
+    seq_engine_request_section(s);
+    drawn_key = 0xFFFFFFFFu;
+}
+
+void app_toggle_switch_mode(void)
+{
+    seq_engine_set_switch_mode(seq_engine_switch_mode() == SEQ_SWITCH_BAR ? SEQ_SWITCH_END : SEQ_SWITCH_BAR);
+    drawn_key = 0xFFFFFFFFu;
+}
+
+static const char *sec_name(uint8_t s)
+{
+    return (s < song->section_count && song->sections[s].name) ? song->sections[s].name : "?";
+}
+
+void app_section_text(char *buf, size_t n)
+{
+    seq_status_t st;
+    seq_engine_status(&st);
+    const char *mode = seq_engine_switch_mode() == SEQ_SWITCH_BAR ? "takt" : "koniec sekcji";
+    if (st.in_fill) {
+        snprintf(buf, n, "%s -> %s  [%s]", sec_name(st.section), sec_name(st.fill_target), mode);
+    } else if (st.pending != SEQ_NONE) {
+        snprintf(buf, n, "%s -> %s (czeka)  [%s]", sec_name(st.section), sec_name(st.pending), mode);
+    } else {
+        snprintf(buf, n, "%s  [%s]", sec_name(st.section), mode);
+    }
+}
+
+/* ---- display --------------------------------------------------------------- */
+
+static void fill(uint16_t *fb, int x, int y, int w, int h, uint16_t c)
+{
+    for (int j = y; j < y + h; j++) {
+        if (j < 0 || j >= (int)BOARD_FB_H) continue;
+        uint16_t *row = fb + (uint32_t)j * BOARD_FB_W;
+        for (int i = x; i < x + w; i++) {
+            if (i >= 0 && i < (int)BOARD_FB_W) row[i] = c;
+        }
+    }
+}
+
+static bool step_has_note(const seq_clip_t *c, uint32_t step)
+{
+    uint32_t from = step * STEP_TICKS, to = from + STEP_TICKS;
+    for (uint16_t i = 0; i < c->count; i++) {
+        uint32_t t = c->events[i].tick;
+        if (t >= to) break;
+        if (t >= from && (c->events[i].status & 0xF0u) == 0x90u && c->events[i].d2) return true;
+    }
+    return false;
+}
+
+/* Section blocks across the top: current = bright, pending = blinking. */
+static void draw_sections(uint16_t *fb, const seq_status_t *st, bool blink)
+{
+    for (uint8_t s = 0; s < song->section_count && s < 8u; s++) {
+        bool is_fill_sec = false;
+        for (uint8_t k = 0; k < song->section_count; k++) {
+            if (song->sections[k].fill == s) is_fill_sec = true;
+        }
+        uint16_t c = is_fill_sec ? RGB565(60, 50, 80) : RGB565(50, 60, 80);
+        if (s == st->section) c = st->in_fill ? RGB565(200, 90, 255) : RGB565(60, 200, 255);
+        bool waiting = (st->pending == s) || (st->in_fill && st->fill_target == s);
+        if (waiting && blink) c = RGB565(255, 200, 40);
+        fill(fb, 10 + (int)s * 98, 50, 90, 18, c);
+    }
+}
+
+static void draw(uint32_t now_tick, bool running)
+{
+    uint16_t *fb = board_fb();
+    if (fb == 0) {
+        return;
+    }
+    seq_status_t st;
+    seq_engine_status(&st);
+    bool blink = ((board_millis() / 200u) & 1u) != 0u;
+    uint32_t mute_mask = 0;
+    for (uint8_t p = 0; p < song->part_count && p < 24u; p++) {
+        if (seq_engine_muted(p)) mute_mask |= 1u << p;
+    }
+    uint32_t key = (running ? st.section_pos / STEP_TICKS : 0x00FFFFu) ^ (mute_mask << 8) ^
+                   ((uint32_t)st.section << 26) ^ ((uint32_t)(st.pending & 0x1Fu) << 20) ^
+                   ((uint32_t)st.in_fill << 31) ^ ((st.pending != SEQ_NONE && blink) ? 0x40000000u : 0u);
+    if (key == drawn_key) {
+        return;                             /* nothing changed */
+    }
+    drawn_key = key;
+
+    const uint16_t bg = RGB565(16, 18, 24);
+    fill(fb, 0, 0, (int)BOARD_FB_W, (int)BOARD_FB_H, bg);
+    fill(fb, 0, 0, (int)BOARD_FB_W, 40, running ? RGB565(20, 110, 60) : RGB565(70, 70, 80));
+
+    uint32_t beat = (now_tick / SEQ_PPQN) % 4u;
+    for (uint32_t b = 0; b < 4u; b++) {
+        uint16_t c = (running && b == beat) ? RGB565(255, 200, 40) : RGB565(40, 40, 48);
+        fill(fb, 600 + (int)b * 46, 8, 38, 24, c);
+    }
+    draw_sections(fb, &st, blink);
+
+    /* section progress bar */
+    if (st.section_len) {
+        int w = (int)((uint64_t)(BOARD_FB_W - 20u) * st.section_pos / st.section_len);
+        fill(fb, 10, 74, (int)BOARD_FB_W - 20, 4, RGB565(40, 40, 48));
+        fill(fb, 10, 74, w, 4, st.in_fill ? RGB565(200, 90, 255) : RGB565(60, 200, 255));
+    }
+
+    /* per part: 16 steps of the pattern bar that is playing now */
+    const seq_section_t *sec = &song->sections[st.section];
+    for (uint8_t p = 0; p < song->part_count && p < 4u; p++) {
+        const seq_clip_t *c = sec->pattern[p];
+        bool m = seq_engine_muted(p);
+        int y = 100 + p * 95;
+        fill(fb, 10, y, 14, 60, m ? RGB565(90, 40, 40) : RGB565(60, 160, 255));
+        if (c == 0) continue;
+        uint32_t ppos = running ? st.section_pos % c->length : 0u;
+        uint32_t bar_steps = 16u;
+        uint32_t base = (ppos / STEP_TICKS) / bar_steps * bar_steps;
+        uint32_t steps = c->length / STEP_TICKS;
+        for (uint32_t s = 0; s < bar_steps; s++) {
+            uint32_t step = base + s;
+            uint16_t col;
+            if (step >= steps)                                  col = RGB565(25, 25, 30);
+            else if (running && step == ppos / STEP_TICKS)       col = m ? RGB565(140, 140, 140) : RGB565(255, 255, 255);
+            else if (step_has_note(c, step))                     col = m ? RGB565(60, 60, 70) : RGB565(255, 120, 30);
+            else                                                 col = RGB565(45, 45, 55);
+            if (s % 4u == 0u) fill(fb, 40 + (int)s * 47, y - 6, 42, 3, RGB565(110, 110, 130));
+            fill(fb, 40 + (int)s * 47, y, 42, 60, col);
+        }
+    }
+    board_fb_flush();
+}
+
+/* ---- main ------------------------------------------------------------------ */
+
+void app_init(void)
+{
+    song = demo_song();
+    midi_out_init();
+    seq_engine_init();
+    seq_engine_set_tempo(tempo);
+    seq_engine_set_clock_out(SEQ_PORT_OUT_B, false);   /* clock on OUT-A only for now */
+    seq_engine_set_song(song);
+    for (uint8_t i = 0; i < BOARD_LED_COUNT; i++) {
+        board_led(i, false);
+    }
+    seq_engine_request_start();             /* play at power-up */
+}
+
+void app_poll(void)
+{
+    uint32_t now = board_millis();
+
+    bool raw = board_button();
+    if (raw != btn_raw_last) {
+        btn_raw_last = raw;
+        btn_changed_ms = now;
+    } else if (raw != btn_stable && (uint32_t)(now - btn_changed_ms) >= DEBOUNCE_MS) {
+        btn_stable = raw;
+        if (raw) {
+            app_start_stop();
+        }
+    }
+
+    bool running = seq_engine_running();
+    uint32_t pos = seq_engine_position();
+    uint32_t tick = pos ? pos - 1u : 0u;    /* last processed tick */
+    seq_status_t st;
+    seq_engine_status(&st);
+    bool waiting = st.pending != SEQ_NONE || st.in_fill;
+
+    board_led(0, running);
+    board_led(1, running && (tick % SEQ_PPQN) < FLASH_TICKS);
+    board_led(2, (midi_out_dropped(0) | midi_out_dropped(1)) != 0u);
+    board_led(3, waiting ? ((now / 100u) & 1u) != 0u
+                         : running && (tick % (4u * SEQ_PPQN)) < FLASH_TICKS);
+
+    draw(tick, running);
+}
