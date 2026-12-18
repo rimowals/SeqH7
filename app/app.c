@@ -74,6 +74,40 @@ void app_toggle_switch_mode(void)
     drawn_key = 0xFFFFFFFFu;
 }
 
+void app_toggle_click(void)
+{
+    seq_click_t c;
+    seq_engine_get_click(&c);
+    c.enabled = !c.enabled;
+    seq_engine_set_click(&c);
+}
+
+bool app_click_on(void)
+{
+    seq_click_t c;
+    seq_engine_get_click(&c);
+    return c.enabled;
+}
+
+void app_cycle_click_output(void)
+{
+    seq_click_t c;
+    seq_engine_get_click(&c);
+    if (c.outputs == (SEQ_CLICK_OUT_MIDI | SEQ_CLICK_OUT_AUDIO)) c.outputs = SEQ_CLICK_OUT_MIDI;
+    else if (c.outputs == SEQ_CLICK_OUT_MIDI)                     c.outputs = SEQ_CLICK_OUT_AUDIO;
+    else                                                          c.outputs = SEQ_CLICK_OUT_MIDI | SEQ_CLICK_OUT_AUDIO;
+    seq_engine_set_click(&c);
+}
+
+void app_click_text(char *buf, size_t n)
+{
+    seq_click_t c;
+    seq_engine_get_click(&c);
+    const char *out = c.outputs == (SEQ_CLICK_OUT_MIDI | SEQ_CLICK_OUT_AUDIO) ? "MIDI + urzadzenie"
+                    : c.outputs == SEQ_CLICK_OUT_MIDI ? "MIDI" : "urzadzenie";
+    snprintf(buf, n, "%s (%s)", c.enabled ? "wl" : "wyl", out);
+}
+
 static const char *sec_name(uint8_t s)
 {
     return (s < song->section_count && song->sections[s].name) ? song->sections[s].name : "?";

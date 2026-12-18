@@ -31,6 +31,27 @@ typedef enum {
     SEQ_SWITCH_END          /* end of the current section */
 } seq_switch_t;
 
+/* Metronome (FR-034): a click on every beat of the meter, accented on the
+ * first beat of the bar. Not affected by part mute. Outputs, any mix:
+ *   SEQ_CLICK_OUT_MIDI  - MIDI note (port, channel, notes, velocities below)
+ *   SEQ_CLICK_OUT_AUDIO - sound from the device itself: the platform plays it
+ *                         in seq_port_click() (board: codec + headset jack,
+ *                         simulator: Windows sound card). */
+#define SEQ_CLICK_OUT_MIDI   0x01u
+#define SEQ_CLICK_OUT_AUDIO  0x02u
+
+typedef struct {
+    bool    enabled;
+    uint8_t outputs;        /* SEQ_CLICK_OUT_* mask, default both */
+    uint8_t audio_level;    /* 0..127, default 100 */
+    uint8_t port;           /* SEQ_PORT_OUT_A / SEQ_PORT_OUT_B */
+    uint8_t channel;        /* 0..15, default 9 (MIDI ch 10) */
+    uint8_t note_accent;    /* default 76 = GM Hi Wood Block */
+    uint8_t note_beat;      /* default 77 = GM Low Wood Block */
+    uint8_t vel_accent;     /* default 127 */
+    uint8_t vel_beat;       /* default 90 */
+} seq_click_t;
+
 typedef struct {
     bool     running;
     uint8_t  section;       /* section being played (the fill itself during a fill) */
@@ -60,6 +81,11 @@ seq_switch_t seq_engine_switch_mode(void);
 
 void     seq_engine_set_mute(uint8_t part, bool mute);
 bool     seq_engine_muted(uint8_t part);
+
+/* Metronome settings; safe to change while playing. */
+void     seq_engine_set_click(const seq_click_t *c);
+void     seq_engine_get_click(seq_click_t *c);
+void     seq_engine_click_defaults(seq_click_t *c);
 
 /* Call once per tick from the timer interrupt. Returns next period in us. */
 uint32_t seq_engine_tick(void);

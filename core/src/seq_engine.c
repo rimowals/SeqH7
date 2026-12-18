@@ -4,6 +4,7 @@
 #include "seq_engine.h"
 #include "seq_config.h"
 #include "midi_out.h"
+#include "seq_port.h"
 #include <stddef.h>
 
 #define CLOCK_DIV (SEQ_PPQN / 24u)
@@ -28,6 +29,10 @@ static volatile uint8_t  req_section_val;
 static volatile uint32_t req_section_seq;      /* bumped after req_section_val is written */
 static uint32_t          req_section_seen;
 static volatile seq_switch_t switch_mode = SEQ_SWITCH_BAR;
+static seq_click_t       click;
+static volatile uint32_t click_seq;            /* bumped by seq_engine_set_click */
+static uint32_t          click_seen;
+static seq_click_t       click_new;
 
 /* playback state (owned by the tick interrupt) */
 static volatile bool     running;
@@ -201,6 +206,30 @@ static void play_section(void)
     }
 }
 
+/* ---- metronome --------------------------------------------------------------- */
+
+static void play_click(void)
+{
+    if (click_seq != click_seen) {           /* settings changed from the main loop */
+        click_seen = click_seq;
+        click = click_new;
+    }
+    if (!click.enabled || click.outputs == 0u) return;
+    uint32_t beat_len = (4u * SEQ_PPQN) / song->meter_den;
+    /* Sections are whole bars and switch on bar lines, so bars line up
+     * with the position since start. */
+    if (pos % beat_len != 0u) return;
+    bool accent = (pos % bar_len) == 0u;
+    if ((click.outputs & SEQ_CLICK_OUT_AUDIO) != 0u) {
+        seq_port_click(accent, click.audio_level > 127u ? 127u : click.audio_level);
+    }
+    if ((click.outputs & SEQ_CLICK_OUT_MIDI) != 0u && click.port < SEQ_MIDI_PORTS) {
+        play_note(click.port, (uint8_t)(click.channel & 0x0Fu),
+                  accent ? click.note_accent : click.note_beat,
+                  accent ? click.vel_accent : click.vel_beat, beat_len / 4u);
+    }
+}
+
 /* ---- public ------------------------------------------------------------------ */
 
 static void broadcast_realtime(uint8_t b)
@@ -223,6 +252,9 @@ void seq_engine_init(void)
     cur = start_section = 0u;
     for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) offs[i].active = false;
     for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) clock_out[p] = true;
+    seq_engine_click_defaults(&click);
+    click_new = click;
+    click_seen = click_seq;
     recompute_period();
 }
 
@@ -276,6 +308,34 @@ void seq_engine_request_section(uint8_t s)
 void seq_engine_set_switch_mode(seq_switch_t m) { switch_mode = m; }
 seq_switch_t seq_engine_switch_mode(void)        { return switch_mode; }
 
+void seq_engine_click_defaults(seq_click_t *c)
+{
+    c->enabled = false;
+    c->outputs = SEQ_CLICK_OUT_MIDI | SEQ_CLICK_OUT_AUDIO;
+    c->audio_level = 100u;
+    c->port = SEQ_PORT_OUT_A;
+    c->channel = 9u;
+    c->note_accent = 76u;
+    c->note_beat = 77u;
+    c->vel_accent = 127u;
+    c->vel_beat = 90u;
+}
+
+void seq_engine_set_click(const seq_click_t *c)
+{
+    click_new = *c;
+    click_seq = click_seq + 1u;
+    if (!running) {                          /* apply at once while stopped */
+        click = *c;
+        click_seen = click_seq;
+    }
+}
+
+void seq_engine_get_click(seq_click_t *c)
+{
+    *c = (click_seq != click_seen) ? click_new : click;
+}
+
 void seq_engine_set_mute(uint8_t p, bool m) { if (p < SEQ_MAX_PARTS) mute[p] = m; }
 bool seq_engine_muted(uint8_t p)            { return p < SEQ_MAX_PARTS && mute[p]; }
 
@@ -314,6 +374,7 @@ uint32_t seq_engine_tick(void)
         }
         take_request();
         section_boundary();
+        play_click();
         play_section();
         pos++;
         sec_pos = sec_pos + 1u;

@@ -142,6 +142,9 @@ sim/main.c         <- Windows: wątek zamiast TIM2, port MIDI zamiast UART7, okn
 
 **Obsługa:** SPACJA (przytrzymaj) = USER → start/stop, `+`/`-` tempo ±1 BPM, `[`/`]` ±0,1 BPM,
 `1`–`9` mute partii, `F1`–`F4` sekcja A, B, FILL A, FILL B, `T` przełączanie na takcie / na końcu sekcji,
+`K` metronom wł./wył., `L` wyjście metronomu: MIDI + urządzenie / MIDI / urządzenie
+(MIDI: kanał 10 na OUT-A, wood block, akcent nuta 76, pozostałe miary 77; urządzenie: karta dźwiękowa PC,
+na płytce kodek i gniazdo słuchawkowe – jeszcze nieuruchomione, opóźnienie w symulatorze ok. 46 ms),
 `M` czyści monitor, menu *MIDI OUT* wybiera port (OUT-A i OUT-B idą na ten sam port Windowsa).
 Ekran: u góry bloki sekcji (bieżąca jasna, fill fioletowy, oczekująca miga na żółto), pasek postępu sekcji,
 pod spodem takt bieżącego patternu każdej partii.

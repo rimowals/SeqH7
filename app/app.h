@@ -28,6 +28,12 @@ void     app_request_section(uint8_t section);
 uint8_t  app_section_count(void);
 void     app_toggle_switch_mode(void);   /* bar line <-> end of section (FR-024) */
 
+/* Metronome on/off (FR-034). */
+void     app_toggle_click(void);
+bool     app_click_on(void);
+void     app_cycle_click_output(void);   /* MIDI+device -> MIDI -> device -> ... */
+void     app_click_text(char *buf, size_t n);
+
 /* One-line state for a status bar, e.g. "A  -> B (czeka)  [takt]". */
 void     app_section_text(char *buf, size_t n);
 

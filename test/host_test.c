@@ -33,6 +33,14 @@ void seq_port_midi_tx(uint8_t port, const uint8_t *data, uint16_t len)
     tx_busy[port] = 1;
 }
 
+static int audio_clicks, audio_accents;
+void seq_port_click(bool accent, uint8_t level)
+{
+    (void)level;
+    audio_clicks++;
+    if (accent) audio_accents++;
+}
+
 static void uart_isr(void)
 {
     for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) {
@@ -348,6 +356,67 @@ static void test_channel_port_truncate(void)
     CHECK(seq_song_bar_ticks(&s) == 3u * SEQ_PPQN, "6/8 bar ticks");
 }
 
+static void test_click(void)
+{
+    seq_click_t c;
+    reset(demo_song());
+    seq_engine_get_click(&c);
+    CHECK(!c.enabled, "metronome off by default");
+    CHECK(c.outputs == (SEQ_CLICK_OUT_MIDI | SEQ_CLICK_OUT_AUDIO), "both outputs by default");
+    audio_clicks = audio_accents = 0;
+    for (uint8_t p = 0; p < DEMO_PART_COUNT; p++) seq_engine_set_mute(p, true);
+    c.enabled = true;
+    seq_engine_set_click(&c);
+    seq_engine_request_start();
+    run(2u * BAR);
+    c.enabled = false;
+    seq_engine_set_click(&c);                   /* while playing */
+    run(BAR);
+    stop();
+    int cl, a, b;
+    parse(0, &cl, &a, &b);
+    CHECK(count_on(9, 0, 2u * BAR, 76) == 2, "accent on each bar: %d", count_on(9, 0, 2u * BAR, 76));
+    CHECK(count_on(9, 0, 2u * BAR, 77) == 6, "other beats: %d", count_on(9, 0, 2u * BAR, 77));
+    CHECK(count_on(9, SEQ_PPQN, SEQ_PPQN + 1u, 77) == 1, "beat 2 exactly on tick %u", SEQ_PPQN);
+    CHECK(count_on(9, 2u * BAR, 3u * BAR, -1) == 0, "off while playing");
+    CHECK(count_on(0, 0, 3u * BAR, -1) == 0, "parts muted, click still plays");
+
+    CHECK(audio_clicks == 8 && audio_accents == 2, "device clicks %d/%d", audio_clicks, audio_accents);
+
+    /* outputs: device only -> no MIDI notes; MIDI only -> no device clicks */
+    reset(demo_song());
+    for (uint8_t p = 0; p < DEMO_PART_COUNT; p++) seq_engine_set_mute(p, true);
+    seq_engine_get_click(&c);
+    c.enabled = true;
+    c.outputs = SEQ_CLICK_OUT_AUDIO;
+    seq_engine_set_click(&c);
+    audio_clicks = audio_accents = 0;
+    seq_engine_request_start();
+    run(BAR);
+    c.outputs = SEQ_CLICK_OUT_MIDI;
+    seq_engine_set_click(&c);
+    run(BAR);
+    stop();
+    parse(0, &cl, &a, &b);
+    CHECK(audio_clicks == 4 && audio_accents == 1, "device only, bar 1: %d", audio_clicks);
+    CHECK(count_on(9, 0, BAR, -1) == 0, "no MIDI click when output = device");
+    CHECK(count_on(9, BAR, 2u * BAR, -1) == 4, "MIDI click when output = MIDI");
+    c.outputs = SEQ_CLICK_OUT_MIDI | SEQ_CLICK_OUT_AUDIO;
+
+    /* follows section switches and fills: still one accent per bar */
+    reset(demo_song());
+    c.enabled = true;
+    seq_engine_set_click(&c);
+    for (uint8_t p = 0; p < DEMO_PART_COUNT; p++) seq_engine_set_mute(p, true);
+    seq_engine_request_start();
+    run(300);
+    seq_engine_request_section(1);
+    run(4u * BAR - 300u);
+    stop();
+    parse(0, &cl, &a, &b);
+    CHECK(count_on(9, 0, 4u * BAR, 76) == 4 && count_on(9, 0, 4u * BAR, 77) == 12, "click across fill");
+}
+
 int main(void)
 {
     test_tempo();
@@ -360,6 +429,7 @@ int main(void)
     test_stop_during_fill();
     test_mute();
     test_channel_port_truncate();
+    test_click();
     printf(failures ? "%d FAILURE(S)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }

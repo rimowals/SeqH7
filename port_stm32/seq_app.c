@@ -96,6 +96,14 @@ void seq_port_midi_tx(uint8_t port, const uint8_t *data, uint16_t len)
     }
 }
 
+/* Metronome from the board (SEQ_CLICK_OUT_AUDIO): needs the audio codec on
+ * SAI + headset jack, not brought up yet. Until then the click is MIDI only. */
+void seq_port_click(bool accent, uint8_t level)
+{
+    (void)accent;
+    (void)level;
+}
+
 void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
 {
     if (huart->Instance == UART7) {

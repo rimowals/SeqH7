@@ -19,6 +19,8 @@
  * Keys: SPACE (hold) = USER button   + / -  tempo +-1 BPM   [ / ]  +-0.1 BPM
  *       1..9 = mute part             M = clear MIDI monitor
  *       F1..F8 = request section 1..8   T = switch on bar line / section end
+ *       K = metronome on/off            L = metronome output: MIDI+device / MIDI / device
+ * The "device" click plays on the PC sound card (on the board: codec + headset jack).
  * OUT-A and OUT-B both go to the selected Windows port.
  * Command line: seqsim [--port N]    (MIDI OUT port, -1 = none)
  */
@@ -28,6 +30,7 @@
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <math.h>
 
 #include "seq_config.h"
 #include "seq_engine.h"
@@ -335,6 +338,106 @@ static int64_t now_us(void)
            (int64_t)(c.QuadPart % qpf.QuadPart) * 1000000 / qpf.QuadPart;
 }
 
+/* ---- metronome sound (SEQ_CLICK_OUT_AUDIO) ----------------------------------
+ * Stands in for the board's codec + headset jack. A continuous waveOut stream
+ * of small buffers keeps the delay constant (~AUD_BUFS x AUD_FRAMES samples,
+ * about 46 ms) instead of the random delay of one-shot sounds; the click is
+ * mixed in at the next buffer (granularity ~6 ms). */
+
+#define AUD_RATE    44100
+#define AUD_FRAMES  256
+#define AUD_BUFS    8
+#define CLICK_LEN   (AUD_RATE * 30 / 1000)      /* 30 ms */
+
+static int16_t       click_snd[2][CLICK_LEN];   /* 0 = beat, 1 = accent */
+static volatile LONG click_req;                 /* 0 none, 1 beat, 2 accent */
+static volatile LONG click_level = 100;
+static HWAVEOUT      aud_out;
+static HANDLE        aud_event, aud_thread;
+static WAVEHDR       aud_hdr[AUD_BUFS];
+static int16_t       aud_buf[AUD_BUFS][AUD_FRAMES];
+
+void seq_port_click(bool accent, uint8_t level)
+{
+    InterlockedExchange(&click_level, level);
+    InterlockedExchange(&click_req, accent ? 2 : 1);
+}
+
+static void render_clicks(void)
+{
+    for (int k = 0; k < 2; k++) {
+        double f = k ? 1760.0 : 1100.0, ph = 0.0;
+        for (int i = 0; i < CLICK_LEN; i++) {
+            double env = exp(-(double)i / (AUD_RATE * 0.006));      /* ~6 ms decay */
+            click_snd[k][i] = (int16_t)(sin(ph) * env * 30000.0);
+            ph += 2.0 * 3.14159265358979 * f / AUD_RATE;
+        }
+    }
+}
+
+static DWORD WINAPI audio_thread(LPVOID arg)
+{
+    (void)arg;
+    SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_HIGHEST);
+    int voice = -1, vpos = 0;
+    int32_t gain = 0;
+    while (!quit) {
+        WaitForSingleObject(aud_event, 20);
+        for (int b = 0; b < AUD_BUFS; b++) {
+            WAVEHDR *h = &aud_hdr[b];
+            if (!(h->dwFlags & WHDR_DONE)) continue;
+            LONG r = InterlockedExchange(&click_req, 0);
+            if (r) { voice = (int)r - 1; vpos = 0; gain = (int32_t)click_level; }
+            for (int i = 0; i < AUD_FRAMES; i++) {
+                int32_t s = 0;
+                if (voice >= 0) {
+                    s = click_snd[voice][vpos] * gain / 127;
+                    if (++vpos >= CLICK_LEN) voice = -1;
+                }
+                aud_buf[b][i] = (int16_t)s;
+            }
+            h->dwFlags &= ~(DWORD)WHDR_DONE;
+            waveOutWrite(aud_out, h, sizeof *h);
+        }
+    }
+    return 0;
+}
+
+static void audio_start(void)
+{
+    render_clicks();
+    WAVEFORMATEX wf = { 0 };
+    wf.wFormatTag = WAVE_FORMAT_PCM;
+    wf.nChannels = 1;
+    wf.nSamplesPerSec = AUD_RATE;
+    wf.wBitsPerSample = 16;
+    wf.nBlockAlign = 2;
+    wf.nAvgBytesPerSec = AUD_RATE * 2;
+    aud_event = CreateEventA(NULL, FALSE, FALSE, NULL);
+    if (waveOutOpen(&aud_out, WAVE_MAPPER, &wf, (DWORD_PTR)aud_event, 0, CALLBACK_EVENT) != MMSYSERR_NOERROR) {
+        aud_out = 0;                        /* no sound card: MIDI click still works */
+        return;
+    }
+    for (int b = 0; b < AUD_BUFS; b++) {
+        memset(aud_buf[b], 0, sizeof aud_buf[b]);
+        aud_hdr[b].lpData = (LPSTR)aud_buf[b];
+        aud_hdr[b].dwBufferLength = sizeof aud_buf[b];
+        waveOutPrepareHeader(aud_out, &aud_hdr[b], sizeof aud_hdr[b]);
+        waveOutWrite(aud_out, &aud_hdr[b], sizeof aud_hdr[b]);
+    }
+    aud_thread = CreateThread(NULL, 0, audio_thread, NULL, 0, NULL);
+}
+
+static void audio_stop(void)
+{
+    if (!aud_out) return;
+    WaitForSingleObject(aud_thread, INFINITE);
+    waveOutReset(aud_out);
+    for (int b = 0; b < AUD_BUFS; b++) waveOutUnprepareHeader(aud_out, &aud_hdr[b], sizeof aud_hdr[b]);
+    waveOutClose(aud_out);
+    CloseHandle(aud_event);
+}
+
 static DWORD WINAPI tick_thread(LPVOID arg)
 {
     (void)arg;
@@ -457,6 +560,10 @@ static void paint(HDC dc, RECT *rc)
         app_section_text(sec, sizeof sec);
         snprintf(buf, sizeof buf, "sekcja: %s", sec);
         draw_text(dc, x, y, RGB(255, 220, 120), buf); y += 20;
+        char clk[48];
+        app_click_text(clk, sizeof clk);
+        snprintf(buf, sizeof buf, "metronom: %s", clk);
+        draw_text(dc, x, y, RGB(255, 220, 120), buf); y += 20;
     }
     snprintf(buf, sizeof buf, "mute: ");
     for (uint8_t i = 0; i < app_track_count(); i++) {
@@ -541,6 +648,8 @@ static void build_menu(HWND w)
     AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "1..9   = mute partii,  M = czysc monitor");
     AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "F1..F4 = sekcja A, B, FILL A, FILL B");
     AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "T      = przelaczanie: na takcie / na koncu sekcji");
+    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "K      = metronom wl/wyl");
+    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "L      = wyjscie metronomu: MIDI+urzadzenie / MIDI / urzadzenie");
     AppendMenuA(bar, MF_POPUP, (UINT_PTR)ports, "MIDI &OUT");
     AppendMenuA(bar, MF_POPUP, (UINT_PTR)defs, "&Definicja");
     AppendMenuA(bar, MF_POPUP, (UINT_PTR)d10, "Definicja ch&10");
@@ -567,6 +676,8 @@ static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         else if (wp >= '1' && wp <= '9') app_toggle_mute((uint8_t)(wp - '1'));
         else if (wp >= VK_F1 && wp <= VK_F8) app_request_section((uint8_t)(wp - VK_F1));
         else if (wp == 'T') app_toggle_switch_mode();
+        else if (wp == 'K') app_toggle_click();
+        else if (wp == 'L') app_cycle_click_output();
         return 0;
     case WM_KEYUP:
         if (wp == VK_SPACE) button_down = false;
@@ -658,6 +769,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     build_menu(main_wnd);
     ShowWindow(main_wnd, show);
 
+    audio_start();                          /* metronome sound, like the board's codec */
     HANDLE th = CreateThread(NULL, 0, tick_thread, NULL, 0, NULL);   /* "TIM2 start" */
     SetTimer(main_wnd, TIMER_ID, 10, NULL);
 
@@ -671,6 +783,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     Sleep(30);
     quit = 1;
     WaitForSingleObject(th, INFINITE);
+    audio_stop();
     open_port(-1);
     timeEndPeriod(1);
     DeleteCriticalSection(&midi_lock);
