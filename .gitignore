@@ -1,0 +1,7 @@
+test/host_test
+fw/**/Debug/
+fw/**/Release/
+fw/.metadata/
+*.o
+build/
+backup/
