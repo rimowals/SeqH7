@@ -29,6 +29,30 @@ static uint32_t     btn_changed_ms;
 
 static uint32_t     drawn_key = 0xFFFFFFFFu;
 
+/* MIDI activity per channel of OUT-A: lit for ACT_MS after a message */
+#define ACT_MS 120u
+static uint8_t      act_seen[16];
+static uint32_t     act_until[16];
+static uint8_t      act_vel[16];
+static uint16_t     act_lit;           /* bit per channel, recomputed every poll */
+static uint16_t     act_used;          /* bit per channel that ever had activity */
+
+static void update_activity(uint32_t now)
+{
+    uint16_t lit = 0;
+    for (uint8_t ch = 0; ch < 16u; ch++) {
+        uint8_t c = midi_out_activity(SEQ_PORT_OUT_A, ch);
+        if (c != act_seen[ch]) {
+            act_seen[ch] = c;
+            act_until[ch] = now + ACT_MS;
+            act_vel[ch] = midi_out_last_velocity(SEQ_PORT_OUT_A, ch);
+            act_used |= (uint16_t)(1u << ch);
+        }
+        if ((int32_t)(act_until[ch] - now) > 0) lit |= (uint16_t)(1u << ch);
+    }
+    act_lit = lit;
+}
+
 /* ---- controls ------------------------------------------------------------ */
 
 void app_start_stop(void)
@@ -167,6 +191,29 @@ static void draw_sections(uint16_t *fb, const seq_status_t *st, bool blink)
     }
 }
 
+/* 16 boxes along the bottom: one per MIDI channel of OUT-A. A box flashes
+ * on every message of that channel, brighter for louder notes; channel 10
+ * (drums) is orange, the others cyan. A thin bar marks used channels. */
+static void draw_activity(uint16_t *fb)
+{
+    const int y = 410, h = 50, w = 44, gap = 5, x0 = 12;
+    for (uint8_t ch = 0; ch < 16u; ch++) {
+        int x = x0 + ch * (w + gap);
+        bool lit = (act_lit >> ch) & 1u;
+        uint32_t v = act_vel[ch] ? act_vel[ch] : 100u;      /* CC/PC: medium */
+        uint32_t k = 80u + (v * 175u) / 127u;               /* 80..255 */
+        uint16_t c;
+        if (!lit)            c = RGB565(34, 36, 44);
+        else if (ch == 9u)   c = RGB565(k, (k * 140u) / 255u, 20);
+        else                 c = RGB565(20, (k * 200u) / 255u, k);
+        fill(fb, x, y, w, h, c);
+        if ((act_used >> ch) & 1u) fill(fb, x, y + h + 3, w, 3, RGB565(90, 90, 110));
+        /* channel number as 1..16 tick marks: groups of 4 */
+        for (uint8_t t = 0; t <= (ch % 4u); t++) fill(fb, x + 4 + t * 6, y + 4, 3, 6, RGB565(200, 200, 210));
+        if (ch % 4u == 0u) fill(fb, x, y - 6, 3, 4, RGB565(140, 140, 160));
+    }
+}
+
 static void draw(uint32_t now_tick, bool running)
 {
     uint16_t *fb = board_fb();
@@ -182,7 +229,8 @@ static void draw(uint32_t now_tick, bool running)
     }
     uint32_t key = (running ? st.section_pos / STEP_TICKS : 0x00FFFFu) ^ (mute_mask << 8) ^
                    ((uint32_t)st.section << 26) ^ ((uint32_t)(st.pending & 0x1Fu) << 20) ^
-                   ((uint32_t)st.in_fill << 31) ^ ((st.pending != SEQ_NONE && blink) ? 0x40000000u : 0u);
+                   ((uint32_t)st.in_fill << 31) ^ ((st.pending != SEQ_NONE && blink) ? 0x40000000u : 0u) ^
+                   ((uint32_t)act_lit * 2654435761u);
     if (key == drawn_key) {
         return;                             /* nothing changed */
     }
@@ -198,6 +246,7 @@ static void draw(uint32_t now_tick, bool running)
         fill(fb, 600 + (int)b * 46, 8, 38, 24, c);
     }
     draw_sections(fb, &st, blink);
+    draw_activity(fb);
 
     /* section progress bar */
     if (st.section_len) {
@@ -208,7 +257,7 @@ static void draw(uint32_t now_tick, bool running)
 
     /* per part: 16 steps of the pattern bar that is playing now */
     const seq_section_t *sec = &song->sections[st.section];
-    for (uint8_t p = 0; p < song->part_count && p < 4u; p++) {
+    for (uint8_t p = 0; p < song->part_count && p < 3u; p++) {   /* rows above the MIDI strip */
         const seq_clip_t *c = sec->pattern[p];
         bool m = seq_engine_muted(p);
         int y = 100 + p * 95;
@@ -276,5 +325,6 @@ void app_poll(void)
     board_led(3, waiting ? ((now / 100u) & 1u) != 0u
                          : running && (tick % (4u * SEQ_PPQN)) < FLASH_TICKS);
 
+    update_activity(now);
     draw(tick, running);
 }

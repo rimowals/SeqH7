@@ -193,6 +193,11 @@ static void test_section_a(void)
     CHECK(count_on(1, 0, 4u * BAR, -1) == 32 * 2, "lead %d", count_on(1, 0, 4u * BAR, -1));
     CHECK(count_on(1, 2u * BAR, 2u * BAR + 1u, 64) == 1, "lead restarts with the section");
     CHECK(midi_out_dropped(0) == 0, "dropped %u bytes", midi_out_dropped(0));
+    /* activity counters for the display: notes on ch 1, 2, 10 only */
+    CHECK(midi_out_activity(0, 0) == (uint8_t)(16 * 4), "activity ch1 %u", midi_out_activity(0, 0));
+    CHECK(midi_out_activity(0, 9) == (uint8_t)(14 * 4), "activity ch10 %u", midi_out_activity(0, 9));
+    CHECK(midi_out_activity(0, 3) == 0 && midi_out_activity(1, 0) == 0, "no activity elsewhere");
+    CHECK(midi_out_last_velocity(0, 0) > 0 && midi_out_last_velocity(0, 0) <= 127, "last velocity ch1");
 }
 
 static void test_switch_bar(void)

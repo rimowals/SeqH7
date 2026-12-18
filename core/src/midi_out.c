@@ -16,6 +16,23 @@ typedef struct {
 } midi_port_t;
 
 static midi_port_t ports[SEQ_MIDI_PORTS];
+static volatile uint8_t activity[SEQ_MIDI_PORTS][16];
+static volatile uint8_t last_vel[SEQ_MIDI_PORTS][16];
+
+static void note_activity(uint8_t port, const uint8_t *data, uint16_t len)
+{
+    uint8_t s = data[0];
+    if (s < 0x80u || s >= 0xF0u) {
+        return;                             /* only channel messages */
+    }
+    uint8_t ch = s & 0x0Fu;
+    if ((s & 0xF0u) == 0x90u && len >= 3u && data[2] != 0u) {
+        last_vel[port][ch] = data[2];
+    } else if ((s & 0xF0u) == 0x80u || (s & 0xF0u) == 0x90u) {
+        return;                             /* note-off is not activity */
+    }
+    activity[port][ch] = (uint8_t)(activity[port][ch] + 1u);
+}
 
 static void kick(uint8_t port)
 {
@@ -39,6 +56,10 @@ void midi_out_init(void)
     for (uint8_t i = 0; i < SEQ_MIDI_PORTS; i++) {
         ports[i].head = ports[i].tail = ports[i].inflight = 0u;
         ports[i].dropped = 0u;
+        for (uint8_t c = 0; c < 16u; c++) {
+            activity[i][c] = 0u;
+            last_vel[i][c] = 0u;
+        }
     }
 }
 
@@ -57,6 +78,7 @@ bool midi_out_put(uint8_t port, const uint8_t *data, uint16_t len)
         p->buf[(uint16_t)(p->head + i) & MASK] = data[i];
     }
     p->head = (uint16_t)(p->head + len);
+    note_activity(port, data, len);
     kick(port);
     return true;
 }
@@ -86,4 +108,14 @@ void midi_out_tx_done(uint8_t port)
 uint32_t midi_out_dropped(uint8_t port)
 {
     return (port < SEQ_MIDI_PORTS) ? ports[port].dropped : 0u;
+}
+
+uint8_t midi_out_activity(uint8_t port, uint8_t channel)
+{
+    return (port < SEQ_MIDI_PORTS && channel < 16u) ? activity[port][channel] : 0u;
+}
+
+uint8_t midi_out_last_velocity(uint8_t port, uint8_t channel)
+{
+    return (port < SEQ_MIDI_PORTS && channel < 16u) ? last_vel[port][channel] : 0u;
 }

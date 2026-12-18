@@ -10,7 +10,8 @@ SeqH7/
     inc/         seq_config.h, seq_model.h, seq_engine.h, midi_out.h, seq_port.h, demo_pattern.h
     src/         seq_model.c, seq_engine.c, midi_out.c, demo_pattern.c (demo utworu)
   app/           aplikacja (przycisk, LED-y, ekran) – też bez HAL, korzysta z board.h
-  port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT, board.h na LED-ach i USER
+  port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain), board.h na LED-ach i USER,
+                 lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000
   test/          host_test.c – testy rdzenia na PC (gcc)
   sim/           symulator płytki na Windows: ten sam core/ + app/, okno zamiast HAL
   instruments/   definicje urządzeń w formacie Cakewalk/SONAR (.ins)
@@ -117,7 +118,8 @@ sim/main.c         <- Windows: wątek zamiast TIM2, port MIDI zamiast UART7, okn
 (MIDI: kanał 10 na OUT-A, wood block, akcent nuta 76, pozostałe miary 77; urządzenie: karta dźwiękowa PC,
 na płytce kodek i gniazdo słuchawkowe – jeszcze nieuruchomione, opóźnienie w symulatorze ok. 46 ms),
 `M` czyści monitor, menu *MIDI OUT* wybiera port (OUT-A i OUT-B idą na ten sam port Windowsa).
-Ekran: u góry bloki sekcji (bieżąca jasna, fill fioletowy, oczekująca miga na żółto), pasek postępu sekcji,
+Ekran (ten sam na płytce): na dole 16 pól aktywności MIDI kanałów OUT-A (błysk przy każdym komunikacie,
+jasność wg velocity, kanał 10 pomarańczowy, kreska pod polem = kanał używany); u góry bloki sekcji (bieżąca jasna, fill fioletowy, oczekująca miga na żółto), pasek postępu sekcji,
 pod spodem takt bieżącego patternu każdej partii.
 LED-y: LD1 gra, LD2 każda ćwierćnuta, LD3 zgubione bajty MIDI, LD4 każdy takt (szybko miga, gdy sekcja czeka).
 „spóźnienie tiku max” to jitter Windowsa (setki µs są normalne; na płytce < 1 µs).

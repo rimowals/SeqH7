@@ -27,4 +27,12 @@ void midi_out_tx_done(uint8_t port);
 /* Number of bytes dropped because a buffer was full (diagnostics). */
 uint32_t midi_out_dropped(uint8_t port);
 
+/* MIDI activity for displays. Every channel message queued on `port`
+ * increments the channel's counter (wraps at 255); compare with the value
+ * you saw last time. midi_out_last_velocity() is the velocity of the last
+ * note-on on that channel. Written only by the code that queues messages,
+ * so it is safe to read from the main loop. */
+uint8_t  midi_out_activity(uint8_t port, uint8_t channel);
+uint8_t  midi_out_last_velocity(uint8_t port, uint8_t channel);
+
 #endif /* MIDI_OUT_H */
