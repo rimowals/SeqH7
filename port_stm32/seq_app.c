@@ -28,24 +28,33 @@ extern TIM_HandleTypeDef  htim2;
 #define SEQ_APP_OWNS_TIM_CB 1
 #endif
 
-/* ---- board pins (UM3289) -------------------------------------------------
- * LD1 green PO1, LD2 orange PO5, LD3 red PM2, LD4 blue PM3, USER = PC13.
- * If the LEDs are lit when they should be dark, flip BOARD_LED_ACTIVE_LOW. */
-#ifndef BOARD_LED_ACTIVE_LOW
-#define BOARD_LED_ACTIVE_LOW 1
-#endif
+/* ---- board pins (BSP stm32h7s78_discovery.h) ------------------------------
+ * LD1 green PO1 and LD2 orange PO5 are lit by a HIGH level,
+ * LD3 red PM2 and LD4 blue PM3 by a LOW level. USER button = PC13. */
 #ifndef BOARD_BUTTON_ACTIVE_HIGH
 #define BOARD_BUTTON_ACTIVE_HIGH 1
 #endif
 
-typedef struct { GPIO_TypeDef *port; uint16_t pin; } pin_t;
+typedef struct { GPIO_TypeDef *port; uint16_t pin; bool active_low; } pin_t;
 static const pin_t leds[BOARD_LED_COUNT] = {
-    { GPIOO, GPIO_PIN_1 }, { GPIOO, GPIO_PIN_5 }, { GPIOM, GPIO_PIN_2 }, { GPIOM, GPIO_PIN_3 },
+    { GPIOO, GPIO_PIN_1, false }, { GPIOO, GPIO_PIN_5, false },
+    { GPIOM, GPIO_PIN_2, true  }, { GPIOM, GPIO_PIN_3, true  },
 };
 
 static void board_gpio_init(void)
 {
     GPIO_InitTypeDef g = { 0 };
+
+    /* Ports O and M sit in separate supply domains (see BSP_LED_Init):
+     * port O (LD1, LD2) is powered with the XSPIM1 I/O supply,
+     * port M (LD3, LD4) with the USB33 supply, enabled via its voltage detector. */
+    HAL_PWREx_EnableXSPIM1();
+    if (HAL_PWREx_EnableUSBVoltageDetector() == HAL_OK) {
+        uint32_t t0 = HAL_GetTick();
+        while ((PWR->CSR2 & PWR_CSR2_USB33RDY) == 0u && (HAL_GetTick() - t0) < 100u) {
+        }
+    }
+
     __HAL_RCC_GPIOO_CLK_ENABLE();
     __HAL_RCC_GPIOM_CLK_ENABLE();
     __HAL_RCC_GPIOC_CLK_ENABLE();
@@ -60,7 +69,20 @@ static void board_gpio_init(void)
     }
     g.Pin  = GPIO_PIN_13;
     g.Mode = GPIO_MODE_INPUT;
+    g.Pull = GPIO_PULLDOWN;                  /* as BSP_PB_Init: pressed = high */
     HAL_GPIO_Init(GPIOC, &g);
+
+    /* MIDI OUT (Arduino D1 = PE8 = UART7_TX). The Arduino MIDI shield powers
+     * the current loop from 5 V through 2 x 220 ohm. A push-pull 3.3 V high
+     * level would still let ~0.5 mA through the receiver's opto LED, enough
+     * to corrupt bits. Open drain turns the loop fully off on a '1', like a
+     * 5 V Arduino. PE8 is FT_h (5 V tolerant, datasheet DS14359), HSLV off. */
+    g.Pin       = GPIO_PIN_8;
+    g.Mode      = GPIO_MODE_AF_OD;
+    g.Pull      = GPIO_NOPULL;
+    g.Speed     = GPIO_SPEED_FREQ_LOW;
+    g.Alternate = GPIO_AF7_UART7;
+    HAL_GPIO_Init(GPIOE, &g);
 }
 
 /* ---- board.h ---------------------------------------------------------------- */
@@ -68,7 +90,7 @@ static void board_gpio_init(void)
 void board_led(uint8_t idx, bool on)
 {
     if (idx < BOARD_LED_COUNT) {
-        bool level = BOARD_LED_ACTIVE_LOW ? !on : on;
+        bool level = leds[idx].active_low ? !on : on;
         HAL_GPIO_WritePin(leds[idx].port, leds[idx].pin, level ? GPIO_PIN_SET : GPIO_PIN_RESET);
     }
 }

@@ -15,7 +15,7 @@ SeqH7/
   sim/           symulator płytki na Windows: ten sam core/ + app/, okno zamiast HAL
   instruments/   definicje urządzeń w formacie Cakewalk/SONAR (.ins)
   tools/         ins_dump – podgląd, co SeqH7 rozumie z pliku .ins
-  fw/            <- tu utworzysz projekt STM32CubeIDE (Boot + Appli)
+  fw/            projekt STM32CubeMX/CubeIDE: SeqH7.ioc, Boot, Appli, ExtMemLoader (z szablonu ST Template_XIP)
   backup/        lokalne kopie robocze (poza gitem, w .gitignore)
 ```
 
@@ -40,72 +40,43 @@ Po starcie płytka sama gra demo: sekcję A (bas kanał 1, lead kanał 2 w polim
 perkusja kanał 10, 120 BPM) i wysyła MIDI Clock / Start na MIDI OUT (Arduino D1 = PE8 = UART7_TX).
 OUT-B nie ma jeszcze UART-u; dane dla niego są odrzucane.
 
-### 1. Projekt w STM32CubeIDE
+### 1. Projekt `fw/` (gotowy w repo)
 
-1. File → New → STM32 Project → zakładka **Board Selector** → `STM32H7S78-DK`.
-2. Nazwa: `SeqH7`. Odznacz *Use default location* i ustaw `D:\MyGit\SeqH7\fw`.
-3. Jeśli kreator zapyta o inicjalizację peryferiów płytki – **Yes** (konfiguruje
-   zewnętrzne pamięci, z których startuje aplikacja).
-4. Seria H7RS tworzy projekt z podprojektami **Boot** (wewnętrzny flash) i **Appli**
-   (zewnętrzny flash XSPI). Cały nasz kod idzie do **Appli**.
+`fw/SeqH7.ioc` powstał z szablonu ST **Template_XIP** (pakiet STM32CubeH7RS 1.3.0) z dodanymi:
+- **UART7** (kontekst Appli): PE7 = RX = Arduino D0, PE8 = TX = Arduino D1, 31250 bodów 8N1, przerwanie włączone;
+- **TIM2** (kontekst Appli): zegar 300 MHz, Prescaler 299 (licznik 1 MHz), Counter Period 1041,
+  auto-reload preload wyłączony, przerwanie włączone.
 
-### 2. Konfiguracja w CubeMX (.ioc)
+UART7 i TIM2 mają ten sam priorytet NVIC (0), czego wymaga `midi_out` (patrz `midi_out.h`).
+Podprojekty: **Boot** (wewnętrzna flash, uruchamia Appli z pamięci XSPI), **Appli** (nasz kod, XIP z zewnętrznej
+flash), **ExtMemLoader** (loader zewnętrznej flash dla CubeProgrammera/CubeIDE).
 
-**UART7** (piny PE7 = D0/RX, PE8 = D1/TX), przypisany do kontekstu *Appli*:
-- Mode: Asynchronous
-- Baud rate: **31250**, 8 bitów, brak parzystości, 1 bit stopu
-- NVIC: **UART7 global interrupt – Enabled**, priorytet np. **5**
+Od CubeIDE 2.0 konfigurator jest osobnym programem: zmiany peryferiów rób w **STM32CubeMX**
+(otwórz `fw/SeqH7.ioc` → *Generate Code*), kod piszesz w CubeIDE. CubeMX zachowuje sekcje USER CODE.
+Kod SeqH7 jest podpięty do projektu Appli jako foldery linkowane `SeqH7/core`, `SeqH7/app`, `SeqH7/port_stm32`
+(plus ścieżki include), a w `fw/Appli/Src/main.c` w sekcjach USER CODE są wywołania
+`seq_app_init()` i `seq_app_poll()`.
 
-**TIM2** (32-bitowy), przypisany do kontekstu *Appli*:
-- Clock Source: Internal Clock
-- Prescaler: tak, żeby licznik szedł z **1 MHz** → `Prescaler = (zegar timera w MHz) − 1`.
-  Zegar timera odczytasz w zakładce *Clock Configuration* (APB1 Timer clocks),
-  np. przy 300 MHz → `299`.
-- Counter Period: `1041` (i tak zostanie nadpisany w kodzie; 480 PPQN przy 120 BPM ≈ 1042 µs na tik)
-- **auto-reload preload: Disable** (ważne!)
-- NVIC: **TIM2 global interrupt – Enabled**, priorytet **taki sam jak UART7** (5)
+### 2. Import do STM32CubeIDE
 
-Zapisz .ioc → Generate Code.
+1. *File → Import… → General → Existing Projects into Workspace*.
+2. *Select root directory*: `D:\MyGit\SeqH7\fw\STM32CubeIDE`. Zaznacz **SeqH7_Boot**, **SeqH7_Appli**,
+   **SeqH7_ExtMemLoader**. Nie zaznaczaj *Copy projects into workspace*.
 
-> Sprawdź zworki i mostki lutownicze: wg UM3289 UART7 może być kierowany
-> na STMod+ (SB1/SB5/SB7) – D0/D1 muszą być połączone z PE7/PE8.
-> Najprościej zmierzyć ciągłość PE8 ↔ pin D1 na złączu Arduino.
+### 3. Budowanie i wgrywanie
 
-### 3. Podpięcie kodu do projektu Appli
-
-W projekcie **Appli**: *Properties → C/C++ General → Paths and Symbols*:
-- **Source Location → Link Folder…** → zaznacz *Link to folder in the file system* →
-  `D:\MyGit\SeqH7\core\src`, potem tak samo `D:\MyGit\SeqH7\app` i `D:\MyGit\SeqH7\port_stm32`
-- **Includes (GNU C) → Add…** → `D:\MyGit\SeqH7\core\inc`, `D:\MyGit\SeqH7\app` oraz `D:\MyGit\SeqH7\port_stm32`
-  (zaznacz *Add to all configurations*)
-
-W `Appli/Core/Src/main.c`, tylko w sekcjach USER CODE:
-
-```c
-/* USER CODE BEGIN Includes */
-#include "seq_app.h"
-/* USER CODE END Includes */
-
-/* USER CODE BEGIN 2 */
-seq_app_init();
-/* USER CODE END 2 */
-
-/* USER CODE BEGIN 3 */   // wewnątrz while(1)
-seq_app_poll();
-/* USER CODE END 3 */
-```
-
-Jeśli przy linkowaniu pojawi się błąd *multiple definition of
-`HAL_TIM_PeriodElapsedCallback`* (CubeMX generuje go, gdy podstawą czasu HAL jest
-timer), dodaj symbol `SEQ_APP_OWNS_TIM_CB=0` (*Paths and Symbols → Symbols*)
-i w callbacku w main.c, w sekcji USER CODE, wywołaj `seq_app_tim_elapsed(htim);`.
+1. Zbuduj **SeqH7_ExtMemLoader**. Skrypt `postbuild.sh` kopiuje `SeqH7_ExtMemLoader.stldr` do folderu
+   ExternalLoader CubeProgrammera (zmienna `STM32_PRG_PATH`, ustawiana przez instalator CubeProgrammera).
+2. Zbuduj **SeqH7_Boot** i **SeqH7_Appli**.
+3. *Debug* → konfiguracja **SeqH7_Appli Debug**: wgrywa Boot do wewnętrznej flash, potem Appli przez loader
+   do zewnętrznej flash, i startuje.
 
 ### 4. Test
 
 - MIDI shield na Arduino, kabel MIDI OUT → wejście syntezatora / interfejsu.
 - Build Boot i Appli, flash (Boot do wewnętrznego, Appli do XSPI przez External Loader).
 - Oczekiwane: bas na kanale 1, linia na kanale 2, syntezator synchronizuje się do 120 BPM.
-- Bez syntezatora: oscyloskop na PE8 – ramki 32 µs/bit, MIDI Clock co ~20,8 ms (24 na ćwierćnutę).
+- Bez syntezatora: oscyloskop na PE8 (Arduino D1) – ramki 32 µs/bit, MIDI Clock co ~20,8 ms (24 na ćwierćnutę).
 
 ## Testy rdzenia na PC
 
