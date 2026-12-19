@@ -12,7 +12,7 @@ SeqH7/
     src/         seq_model.c, seq_engine.c, midi_out.c, demo_pattern.c (demo utworu),
                  project.c (format pliku projektu .sq7), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
-                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekran PARTS; touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); gfx.c = prostokąty i tekst;
+                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); gfx.c = prostokąty i tekst;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain), board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
@@ -27,7 +27,7 @@ SeqH7/
   test/          host_test.c – testy rdzenia na PC, ui_test.c – testy ekranu i sterowania bez okna
   sim/           symulator płytki na Windows: ten sam core/ + app/, okno zamiast HAL
   instruments/   definicje urządzeń w formacie Cakewalk/SONAR (.ins)
-  tools/         ins_dump – podgląd, co SeqH7 rozumie z pliku .ins; fontgen – generator czcionek
+  tools/         ins_dump – podgląd, co SeqH7 rozumie z pliku .ins; fontgen – generator czcionek; ins2c.ps1 – wbudowuje listy z instruments/ w program
   Othernfo/ux-claude/  projekt UX: opis ekranów (SeqH7-UX.md) i makiety
   fw/            projekt STM32CubeMX/CubeIDE: SeqH7.ioc, Boot, Appli, ExtMemLoader (z szablonu ST Template_XIP)
   backup/        lokalne kopie robocze (poza gitem, w .gitignore)
@@ -48,8 +48,8 @@ SeqH7/
   bieżącej sekcji i do niej wraca (według trybu zmiany BAR / END).
 - Mute działa od razu: brzmiące nuty dostają note off. CC i Program Change wyciszonej partii nadal idą.
 - Stop w trakcie fill-inu: kolejny start gra sekcję docelową, bez fill-inu.
-- Jeszcze nie ma: SysEx w klipach, Program Change z INIT, Chord Track, Song Mode, Pattern Chain, wejście MIDI.
-  Program Change nie jest w patternach demo: brzmienia na Ketronie ustaw ręcznie (kanał 1 bas, 2 lead, 10 perkusja).
+- Jeszcze nie ma: SysEx w klipach, Chord Track, Song Mode, Pattern Chain, wejście MIDI.
+  Patterny demo nie mają ustawionych brzmień: wybierz je na ekranie INIT (kanał 1 bas, 2 lead, 10 perkusja).
 
 ## Kamień milowy 1: pattern grany na MIDI DIN
 
@@ -201,7 +201,7 @@ usunąć sekcji, która gra albo czeka. Zmiany zapisuje dopiero SAVE.
   i wklejanie patternu, Redo, PANIC.
 - **UNDO** cofa 32 ostatnie zmiany utworu i pisze, co cofnęło; przytrzymane ponawia. Szybka seria zmian tej samej
   wartości (przerwy poniżej 1 s) to jeden krok. Otwarcie projektu czyści historię; tempo, mute i pliki jej nie mają.
-- NAME, TRANSP., INIT, wpisywanie liczb i edycja nut: „Coming soon”.
+- NAME, TRANSP., INIT sekcji, wpisywanie liczb i edycja nut: „Coming soon”.
 
 ### Ekran PARTS
 
@@ -217,15 +217,34 @@ na tym samym porcie i kanale. Wszystko można zmieniać podczas grania, trwając
   - PORT (OUT-A, OUT-B) i CHANNEL 1–16.
   - VOLUME 0–127 i PAN L64–R63 to CC 7 i CC 10. „—” = SeqH7 nic nie wysyła i instrument zostaje przy swoim;
     pierwszy ruch ustawia 100 albo środek, a wraca się do „—” z listy („not sent”).
-    Wartości idą do instrumentu od razu po zmianie, po otwarciu projektu i po **SEND VOL + PAN**.
+    Wartości idą do instrumentu od razu po zmianie, po otwarciu projektu i po **SEND INIT**.
   - TRANSP. −48…+48 półtonów; nuty spoza zakresu MIDI nie grają. Przesuwa wszystkie nuty partii, więc przy perkusji zostaw 0.
   - MUTE: dotknięcie włącza i wyłącza (jak na PLAY, UNDO go nie dotyczy).
-- INPUT, MIXER, INIT, PLAY FX i wpisywanie nazw: „Coming soon”.
+- INPUT, MIXER, PLAY FX i wpisywanie nazw: „Coming soon”.
+
+### Ekran INIT (PARTS → INIT)
+
+Tu wybiera się instrument partii. **LIST** to lista brzmień: GM, GS (Roland SC-88), XG (Yamaha) albo SD1000 (Ketron).
+Po lewej są grupy (rodziny brzmień, w SD1000 banki A–D, na końcu zestawy perkusyjne), po prawej brzmienia grupy;
+„More…” albo przesunięcie palcem w pionie zmienia stronę. Liczby przy nazwie to numer programu i bank.
+Niebieski pasek pod grupą pokazuje, gdzie jest obecne brzmienie partii.
+
+- **Dotknięcie brzmienia** wybiera je i od razu wysyła do instrumentu, także podczas grania: bank (CC 0, CC 32) i Program Change.
+  UNDO przywraca i wysyła poprzednie.
+- Pola u góry: SOUND (przeciąganie albo `+` `−` = następne i poprzednie brzmienie), VOLUME, PAN,
+  REVERB (CC 91), CHORUS (CC 93), CHANNEL, TRANSP. „—” = nic nie jest wysyłane.
+- **PART** w prawym górnym rogu: dotknięcie = następna partia, przytrzymanie = poprzednia (klawisze PgUp, PgDn).
+- **SEND** wysyła wszystko jeszcze raz, np. po włączeniu instrumentu. **NO SOUND** (Delete): SeqH7 nie wysyła brzmienia.
+- Klawisze: strzałki = brzmienia, Home i End = poprzednia i następna grupa, `[` `]` = pole, `+` `−` = wartość.
+- INIT wszystkich partii idzie też po otwarciu projektu. Brzmienie zapisuje się w projekcie razem z nazwą.
+- Zestawy perkusyjne GM, GS i SD1000 grają tylko na kanale 10 (program o tym przypomina); w XG na każdym.
+- Listy są wbudowane w program z plików `instruments/*.ins` (Cakewalk). Po zmianie pliku uruchom `tools/ins2c.ps1`
+  i skompiluj program. Wczytywanie własnych plików `.ins` z karty: jeszcze nie ma.
 
 ### Ekran FILES (zakładka SYSTEM) i karta SD
 
 Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7`, po jednym pliku `.sq7`. Plik zawiera sekcje,
-patterny, partie (port, kanał, głośność, panorama, transpozycja, mute), metrum, tempo, tryb zmiany i ustawienia metronomu.
+patterny, partie (port, kanał, INIT, transpozycja, mute), metrum, tempo, tryb zmiany i ustawienia metronomu.
 
 - **SAVE** (na każdym ekranie też Ctrl+S) zapisuje otwarty projekt; poprzednia wersja zostaje jako `.bak`.
 - **SAVE AS** zapisuje kopię z następnym numerem, np. „Bossa 02”. Nazwy wpisywać się jeszcze nie da.
@@ -335,7 +354,7 @@ wybór wyjść: L (MIDI + słuchawki → MIDI → słuchawki).
 
 ## Następne kroki
 
-1. Etap 2 rdzenia: Chord Track i transpozycja sekcji (FR-032), INIT (FR-005–FR-011), SysEx w klipach.
+1. Etap 2 rdzenia: Chord Track i transpozycja sekcji (FR-032), listy brzmień `.ins` z karty SD, SysEx w klipach.
 2. FreeRTOS: zadania UI / pliki / USB, sekwencer zostaje w przerwaniu timera.
 3. Import i eksport SMF na karcie.
 4. Ekran: etapy 2–4 z `Othernfo/ux-claude/SeqH7-UX.md`.
