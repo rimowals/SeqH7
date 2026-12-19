@@ -289,7 +289,7 @@ void tuh_midi_rx_cb(uint8_t idx, uint32_t xferred_bytes)
             uint8_t cin = pkt[i] & 0x0Fu;     /* code index number */
             if (cin >= 0x8u && cin <= 0xEu) { /* channel voice messages */
                 ctl_cmd_t c;
-                if (ctl_from_midi(pkt[i + 1], pkt[i + 2], pkt[i + 3], &c)) {
+                if (ctl_from_midi(pkt[i + 1], pkt[i + 2], pkt[i + 3], HAL_GetTick(), &c)) {
                     app_command(&c);
                 }
             }

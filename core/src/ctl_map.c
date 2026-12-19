@@ -1,44 +1,61 @@
 /*
- * ctl_map.c - HID keyboard and MIDI controller maps.
+ * ctl_map.c - HID keyboard and MIDI controller maps (UX design, chapter 6).
+ *
+ * The keyboard repeats the layout of the controller: F keys = upper buttons,
+ * digits = lower buttons.
  *
  * Keyboard:
- *   Space       start / stop          Esc        stop
- *   F1..F12     section 1..12         Left/Right previous / next section
- *   Up/Down,    tempo +/-1 BPM        (with Shift: +/-10 BPM)
- *   = - and keypad + -
- *   1..9, 0     mute part 1..10       T  switch mode (bar / end)
- *   K           metronome on/off      L  metronome outputs
+ *   Space       start / stop          Ctrl+Space  all notes off
+ *   F1..F8      section 1..8 in bank  F9 / F10    previous / next section bank
+ *   F11         fill                  F12         PLAY screen
+ *   1..8        mute part 1..8 in bank
+ *   9 / 0, PgUp / PgDn  previous / next part bank    Home / End  first / last
+ *   Left/Right  previous / next section              Delete      cancel request
+ *   Up/Down, + -  tempo +/-1 BPM (Shift 10, Ctrl 0.01)
+ *   T  switch mode   K  metronome on/off   L  metronome outputs
+ *   Ctrl+1..6   screens               Esc         back
  *
- * nanoKONTROL, original (factory scene 1, CC on any channel, buttons act on press):
- *   PLAY 45 start      STOP 46 stop      LOOP 49 metronome on/off
- *   REC 44 metronome outputs
- *   REW 47 previous section              FF 48 next section
- *   upper buttons 23..31  section 1..9   lower buttons 33..41 mute part 1..9
- *   knob 1 (CC14)  tempo 60..187 BPM
+ * nanoKONTROL, original (factory scene 1, CC on any channel):
+ *   upper 1..8 (23..30) section 1..8 in bank    upper 9 (31) next section bank
+ *   lower 1..8 (33..40) mute part 1..8 in bank  lower 9 (41) next part bank
+ *   REW 47 / FF 48  previous / next section     PLAY 45, STOP 46
+ *   LOOP 49  switch mode on release; held 0.6 s: metronome on/off
+ *   knob 9 (22)  tempo, 1 BPM per step          fader 9 (13) tempo, whole range
  *
- * nanoKONTROL2 (factory scene, CC on any channel, buttons act on press):
- *   PLAY 41 start      STOP 42 stop      CYCLE 46 metronome on/off
- *   REC 45 metronome outputs             SET 60 switch mode
- *   << 43, TRACK< 58  previous section   >> 44, TRACK> 59 next section
- *   S 32..39  section 1..8               R 64..71 section 9..16
- *   M 48..55  mute part 1..8
- *   knob 1 (CC16)  tempo 60..187 BPM
+ * nanoKONTROL2 (factory scene, CC on any channel):
+ *   S (32..39) section 1..8 in bank             M (48..55) mute 1..8 in bank
+ *   TRACK < > (58, 59) part bank                MARKER < > (61, 62) section bank
+ *   REW 43 / FF 44, PLAY 41, STOP 42            CYCLE 46 switch mode
+ *   MARKER SET 60 metronome on/off on release; SET + knob 8 (23) tempo
+ *
+ * REC, R buttons, faders 1..8 and knobs 1..8 wait for later stages.
  */
 #include "ctl_map.h"
 
 /* HID usage codes */
-#define K_A        0x04u
 #define K_K        0x0Eu
 #define K_L        0x0Fu
 #define K_T        0x17u
 #define K_1        0x1Eu
+#define K_6        0x23u
+#define K_8        0x25u
+#define K_9        0x26u
 #define K_0        0x27u
 #define K_ESC      0x29u
 #define K_SPACE    0x2Cu
 #define K_MINUS    0x2Du
 #define K_EQUAL    0x2Eu
 #define K_F1       0x3Au
+#define K_F8       0x41u
+#define K_F9       0x42u
+#define K_F10      0x43u
+#define K_F11      0x44u
 #define K_F12      0x45u
+#define K_HOME     0x4Au
+#define K_PGUP     0x4Bu
+#define K_DELETE   0x4Cu
+#define K_END      0x4Du
+#define K_PGDN     0x4Eu
 #define K_RIGHT    0x4Fu
 #define K_LEFT     0x50u
 #define K_DOWN     0x51u
@@ -53,34 +70,70 @@ static bool set(ctl_cmd_t *cmd, ctl_action_t a, int v)
     return true;
 }
 
-bool ctl_from_hid_key(uint8_t usage, uint8_t modifiers, ctl_cmd_t *cmd)
+static bool none(ctl_cmd_t *cmd)
 {
-    int step = (modifiers & CTL_HID_MOD_SHIFT) ? 1000 : 100;
-
-    if (usage >= K_F1 && usage <= K_F12) return set(cmd, CTL_SECTION, usage - K_F1);
-    if (usage >= K_1 && usage <= K_0)    return set(cmd, CTL_MUTE_TOGGLE, usage - K_1);   /* '0' = part 10 */
-
-    switch (usage) {
-    case K_SPACE:                   return set(cmd, CTL_START_STOP, 0);
-    case K_ESC:                     return set(cmd, CTL_STOP, 0);
-    case K_LEFT:                    return set(cmd, CTL_SECTION_PREV, 0);
-    case K_RIGHT:                   return set(cmd, CTL_SECTION_NEXT, 0);
-    case K_UP: case K_EQUAL: case K_KP_PLUS:    return set(cmd, CTL_TEMPO_DELTA, step);
-    case K_DOWN: case K_MINUS: case K_KP_MINUS: return set(cmd, CTL_TEMPO_DELTA, -step);
-    case K_T:                       return set(cmd, CTL_SWITCH_MODE, 0);
-    case K_K:                       return set(cmd, CTL_CLICK_TOGGLE, 0);
-    case K_L:                       return set(cmd, CTL_CLICK_OUTPUT, 0);
-    default:                        break;
-    }
     cmd->action = CTL_NONE;
     cmd->value = 0;
     return false;
 }
 
+bool ctl_from_hid_key(uint8_t usage, uint8_t modifiers, ctl_cmd_t *cmd)
+{
+    bool ctrl = (modifiers & CTL_HID_MOD_CTRL) != 0u;
+    int step = ctrl ? 1 : (modifiers & CTL_HID_MOD_SHIFT) ? 1000 : 100;
+
+    switch (usage) {
+    case K_UP: case K_EQUAL: case K_KP_PLUS:    return set(cmd, CTL_TEMPO_DELTA, step);
+    case K_DOWN: case K_MINUS: case K_KP_MINUS: return set(cmd, CTL_TEMPO_DELTA, -step);
+    default: break;
+    }
+    if (ctrl) {
+        if (usage == K_SPACE)              return set(cmd, CTL_PANIC, 0);
+        if (usage >= K_1 && usage <= K_6)  return set(cmd, CTL_TAB, usage - K_1);
+        return none(cmd);                  /* the other Ctrl combinations come later */
+    }
+    if (usage >= K_F1 && usage <= K_F8) return set(cmd, CTL_SECTION, usage - K_F1);
+    if (usage >= K_1 && usage <= K_8)   return set(cmd, CTL_MUTE_TOGGLE, usage - K_1);
+
+    switch (usage) {
+    case K_SPACE:          return set(cmd, CTL_START_STOP, 0);
+    case K_F9:             return set(cmd, CTL_SECTION_BANK, -1);
+    case K_F10:            return set(cmd, CTL_SECTION_BANK, 1);
+    case K_F11:            return set(cmd, CTL_FILL, 0);
+    case K_F12:            return set(cmd, CTL_TAB, 0);
+    case K_9: case K_PGUP: return set(cmd, CTL_PART_BANK, -1);
+    case K_0: case K_PGDN: return set(cmd, CTL_PART_BANK, 1);
+    case K_HOME:           return set(cmd, CTL_PART_BANK_SET, 0);
+    case K_END:            return set(cmd, CTL_PART_BANK_SET, 3);
+    case K_LEFT:           return set(cmd, CTL_SECTION_PREV, 0);
+    case K_RIGHT:          return set(cmd, CTL_SECTION_NEXT, 0);
+    case K_DELETE:         return set(cmd, CTL_CANCEL, 0);
+    case K_T:              return set(cmd, CTL_SWITCH_MODE, 0);
+    case K_K:              return set(cmd, CTL_CLICK_TOGGLE, 0);
+    case K_L:              return set(cmd, CTL_CLICK_OUTPUT, 0);
+    case K_ESC:            return set(cmd, CTL_BACK, 0);
+    default:               return none(cmd);
+    }
+}
+
+/* ---- MIDI controllers ------------------------------------------------------- */
+
 static ctl_midi_map_t midi_map = CTL_MIDI_NANOKONTROL2;
 
-void           ctl_set_midi_map(ctl_midi_map_t map) { midi_map = map; }
-ctl_midi_map_t ctl_midi_map(void)                   { return midi_map; }
+/* LOOP (nanoKONTROL) / SET (nanoKONTROL2): acts on release unless it was
+ * used for something else while down */
+static bool     held, held_used;
+static uint32_t held_since;
+static int16_t  knob_pos = -1;                /* tempo knob, -1 = not known */
+
+void ctl_set_midi_map(ctl_midi_map_t map)
+{
+    midi_map = map;
+    held = held_used = false;
+    knob_pos = -1;
+}
+
+ctl_midi_map_t ctl_midi_map(void) { return midi_map; }
 
 ctl_midi_map_t ctl_midi_map_for_usb(uint16_t vid, uint16_t pid)
 {
@@ -90,85 +143,121 @@ ctl_midi_map_t ctl_midi_map_for_usb(uint16_t vid, uint16_t pid)
     return CTL_MIDI_NANOKONTROL2;
 }
 
-static bool from_nanokontrol(uint8_t d1, uint8_t d2, ctl_cmd_t *cmd)
+static bool tempo_knob(uint8_t pos, bool act, ctl_cmd_t *cmd)
 {
-    if (d1 == 14u) {                                  /* knob 1: continuous */
-        return set(cmd, CTL_TEMPO_SET, (60 + d2) * 100);
-    }
-    if (d2 < 64u) {                                   /* button released */
+    int d = knob_pos < 0 ? 0 : (int)pos - knob_pos;
+    knob_pos = pos;
+    return act && d != 0 && set(cmd, CTL_TEMPO_DELTA, d * 100);
+}
+
+/* returns true when the button was released without having been used */
+static bool held_button(bool down, uint32_t now_ms)
+{
+    if (down) {
+        if (!held) {
+            held = true;
+            held_used = false;
+            held_since = now_ms;
+        }
         return false;
     }
-    if (d1 >= 23u && d1 <= 31u) return set(cmd, CTL_SECTION, d1 - 23u);
-    if (d1 >= 33u && d1 <= 41u) return set(cmd, CTL_MUTE_TOGGLE, d1 - 33u);
+    bool click = held && !held_used;
+    held = false;
+    return click;
+}
+
+static bool from_nanokontrol(uint8_t d1, uint8_t d2, uint32_t now_ms, ctl_cmd_t *cmd)
+{
+    bool down = d2 >= 64u;
+
+    if (d1 == 22u) return tempo_knob(d2, true, cmd);
+    if (d1 == 13u) return set(cmd, CTL_TEMPO_FADER, d2);
+    if (d1 == 49u) return held_button(down, now_ms) && set(cmd, CTL_SWITCH_MODE, 0);   /* held: ctl_midi_hold() */
+    if (!down) return false;
+    if (d1 >= 23u && d1 <= 30u) return set(cmd, CTL_SECTION, d1 - 23u);
+    if (d1 >= 33u && d1 <= 40u) return set(cmd, CTL_MUTE_TOGGLE, d1 - 33u);
 
     switch (d1) {
+    case 31u: return set(cmd, CTL_SECTION_BANK, 1);
+    case 41u: return set(cmd, CTL_PART_BANK, 1);
     case 45u: return set(cmd, CTL_START, 0);
     case 46u: return set(cmd, CTL_STOP, 0);
     case 47u: return set(cmd, CTL_SECTION_PREV, 0);
     case 48u: return set(cmd, CTL_SECTION_NEXT, 0);
-    case 49u: return set(cmd, CTL_CLICK_TOGGLE, 0);
-    case 44u: return set(cmd, CTL_CLICK_OUTPUT, 0);
-    default:  break;
+    default:  return false;
     }
-    return false;
 }
 
-static bool from_nanokontrol2(uint8_t d1, uint8_t d2, ctl_cmd_t *cmd)
+static bool from_nanokontrol2(uint8_t d1, uint8_t d2, uint32_t now_ms, ctl_cmd_t *cmd)
 {
-    if (d1 == 16u) {                                  /* knob 1: continuous */
-        return set(cmd, CTL_TEMPO_SET, (60 + d2) * 100);
+    bool down = d2 >= 64u;
+
+    if (d1 == 23u) {
+        if (held) held_used = true;
+        return tempo_knob(d2, held, cmd);
     }
-    if (d2 < 64u) {                                   /* button released */
-        return false;
-    }
+    if (d1 == 60u) return held_button(down, now_ms) && set(cmd, CTL_CLICK_TOGGLE, 0);
+    if (!down) return false;
     if (d1 >= 32u && d1 <= 39u) return set(cmd, CTL_SECTION, d1 - 32u);
-    if (d1 >= 64u && d1 <= 71u) return set(cmd, CTL_SECTION, d1 - 64u + 8u);
     if (d1 >= 48u && d1 <= 55u) return set(cmd, CTL_MUTE_TOGGLE, d1 - 48u);
 
     switch (d1) {
-    case 41u:            return set(cmd, CTL_START, 0);
-    case 42u:            return set(cmd, CTL_STOP, 0);
-    case 43u: case 58u:  return set(cmd, CTL_SECTION_PREV, 0);
-    case 44u: case 59u:  return set(cmd, CTL_SECTION_NEXT, 0);
-    case 45u:            return set(cmd, CTL_CLICK_OUTPUT, 0);
-    case 46u:            return set(cmd, CTL_CLICK_TOGGLE, 0);
-    case 60u:            return set(cmd, CTL_SWITCH_MODE, 0);
-    default:             break;
+    case 41u: return set(cmd, CTL_START, 0);
+    case 42u: return set(cmd, CTL_STOP, 0);
+    case 43u: return set(cmd, CTL_SECTION_PREV, 0);
+    case 44u: return set(cmd, CTL_SECTION_NEXT, 0);
+    case 46u: return set(cmd, CTL_SWITCH_MODE, 0);
+    case 58u: return set(cmd, CTL_PART_BANK, -1);
+    case 59u: return set(cmd, CTL_PART_BANK, 1);
+    case 61u: return set(cmd, CTL_SECTION_BANK, -1);
+    case 62u: return set(cmd, CTL_SECTION_BANK, 1);
+    default:  return false;
     }
-    return false;
 }
 
-bool ctl_from_midi(uint8_t status, uint8_t d1, uint8_t d2, ctl_cmd_t *cmd)
+bool ctl_from_midi(uint8_t status, uint8_t d1, uint8_t d2, uint32_t now_ms, ctl_cmd_t *cmd)
 {
-    cmd->action = CTL_NONE;
-    cmd->value = 0;
     if ((status & 0xF0u) != 0xB0u || d1 > 127u || d2 > 127u) {
-        return false;
+        return none(cmd);
     }
-    bool ok = midi_map == CTL_MIDI_NANOKONTROL ? from_nanokontrol(d1, d2, cmd)
-                                                : from_nanokontrol2(d1, d2, cmd);
-    if (!ok) {
-        cmd->action = CTL_NONE;
-        cmd->value = 0;
+    bool ok = midi_map == CTL_MIDI_NANOKONTROL ? from_nanokontrol(d1, d2, now_ms, cmd)
+                                                : from_nanokontrol2(d1, d2, now_ms, cmd);
+    return ok || none(cmd);
+}
+
+bool ctl_midi_hold(uint32_t now_ms, ctl_cmd_t *cmd)
+{
+    if (midi_map == CTL_MIDI_NANOKONTROL && held && !held_used &&
+        (uint32_t)(now_ms - held_since) >= CTL_HOLD_MS) {
+        held_used = true;                     /* nothing more on release */
+        return set(cmd, CTL_CLICK_TOGGLE, 0);
     }
-    return ok;
+    return none(cmd);
 }
 
 const char *ctl_action_name(ctl_action_t a)
 {
     switch (a) {
-    case CTL_START_STOP:   return "START/STOP";
-    case CTL_START:        return "START";
-    case CTL_STOP:         return "STOP";
-    case CTL_TEMPO_DELTA:  return "TEMPO +/-";
-    case CTL_TEMPO_SET:    return "TEMPO";
-    case CTL_SECTION:      return "SEKCJA";
-    case CTL_SECTION_PREV: return "SEKCJA <";
-    case CTL_SECTION_NEXT: return "SEKCJA >";
-    case CTL_MUTE_TOGGLE:  return "MUTE";
-    case CTL_SWITCH_MODE:  return "TRYB ZMIANY";
-    case CTL_CLICK_TOGGLE: return "METRONOM";
-    case CTL_CLICK_OUTPUT: return "METRONOM WYJ";
-    default:               return "-";
+    case CTL_START_STOP:    return "START/STOP";
+    case CTL_START:         return "START";
+    case CTL_STOP:          return "STOP";
+    case CTL_PANIC:         return "PANIC";
+    case CTL_TEMPO_DELTA:   return "TEMPO +/-";
+    case CTL_TEMPO_FADER:   return "TEMPO";
+    case CTL_SECTION:       return "SECTION";
+    case CTL_SECTION_PREV:  return "SECTION <";
+    case CTL_SECTION_NEXT:  return "SECTION >";
+    case CTL_SECTION_BANK:  return "SECTION BANK";
+    case CTL_FILL:          return "FILL";
+    case CTL_CANCEL:        return "CANCEL";
+    case CTL_MUTE_TOGGLE:   return "MUTE";
+    case CTL_PART_BANK:     return "PART BANK";
+    case CTL_PART_BANK_SET: return "PART BANK";
+    case CTL_SWITCH_MODE:   return "SWITCH MODE";
+    case CTL_CLICK_TOGGLE:  return "METRONOME";
+    case CTL_CLICK_OUTPUT:  return "METRONOME OUT";
+    case CTL_TAB:           return "SCREEN";
+    case CTL_BACK:          return "BACK";
+    default:                return "-";
     }
 }

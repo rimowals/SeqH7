@@ -14,6 +14,51 @@ uint32_t seq_section_ticks(const seq_song_t *s, uint8_t section)
     return seq_song_bar_ticks(s) * s->sections[section].bars;
 }
 
+const char *seq_section_name(const seq_song_t *s, uint8_t section)
+{
+    return (section < s->section_count && s->sections[section].name) ? s->sections[section].name : "";
+}
+
+const char *seq_part_name(const seq_song_t *s, uint8_t part)
+{
+    return (part < s->part_count && s->parts[part].name) ? s->parts[part].name : "";
+}
+
+bool seq_section_is_fill(const seq_song_t *s, uint8_t section)
+{
+    for (uint8_t i = 0; i < s->section_count; i++) {
+        if (s->sections[i].fill == section) return true;
+    }
+    return false;
+}
+
+uint8_t seq_slot_count(const seq_song_t *s)
+{
+    uint8_t n = 0;
+    for (uint8_t i = 0; i < s->section_count; i++) {
+        if (!seq_section_is_fill(s, i)) n++;
+    }
+    return n;
+}
+
+uint8_t seq_slot_section(const seq_song_t *s, uint8_t slot)
+{
+    for (uint8_t i = 0; i < s->section_count; i++) {
+        if (!seq_section_is_fill(s, i) && slot-- == 0u) return i;
+    }
+    return SEQ_NONE;
+}
+
+uint8_t seq_section_slot(const seq_song_t *s, uint8_t section)
+{
+    uint8_t slot = 0;
+    if (section >= s->section_count || seq_section_is_fill(s, section)) return SEQ_NONE;
+    for (uint8_t i = 0; i < section; i++) {
+        if (!seq_section_is_fill(s, i)) slot++;
+    }
+    return slot;
+}
+
 static bool clip_ok(const seq_song_t *s, const seq_clip_t *c)
 {
     if (c->length == 0u || c->length > seq_song_bar_ticks(s) * SEQ_MAX_BARS) {

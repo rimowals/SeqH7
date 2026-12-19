@@ -14,7 +14,14 @@
  *   - the switch happens on the next bar line or at the end of the section,
  *     depending on the switch mode (FR-024),
  *   - entering a section that has a fill-in plays the fill once, then the
- *     section (FR-023). A request during a fill changes the fill's target.
+ *     section (FR-023). A request during a fill changes the fill's target,
+ *   - a waiting request can be cancelled; cancelling during a fill makes the
+ *     fill lead back to the section that played before it,
+ *   - a fill on demand plays the fill-in of the current section and returns.
+ *
+ * Mute acts at once: notes of the part that are sounding get their note-off
+ * on the next tick and no new ones start. Controllers and Program Changes of
+ * a muted part are still sent, so the sound is right after unmuting.
  *
  * All seq_engine_* setters are safe to call from the main loop while the
  * timer interrupt runs; they take effect on the next tick.
@@ -60,7 +67,21 @@ typedef struct {
     uint8_t  fill_target;   /* section that follows the fill, valid when in_fill */
     uint32_t section_pos;   /* ticks since the section started */
     uint32_t section_len;   /* ticks */
+    uint8_t  fill_from;     /* section that played before the fill, valid when in_fill */
+    uint32_t position;      /* ticks since start = next tick to play */
+    uint32_t bar_len;       /* ticks in a bar */
+    uint32_t beat_len;      /* ticks in a beat of the meter */
 } seq_status_t;
+
+/* What comes next and when. Positions are ticks since start. */
+typedef struct {
+    uint8_t  target;        /* section the change leads to */
+    uint8_t  fill;          /* fill-in still to be played before it, or SEQ_NONE */
+    uint32_t change_pos;    /* the sound changes here: the fill or the target starts */
+    uint32_t target_pos;    /* the target section starts */
+    uint32_t ticks_left;    /* until change_pos, counted from the tick sounding now (>= 1) */
+    uint32_t beats_left;    /* the same in beats, rounded up */
+} seq_change_t;
 
 void     seq_engine_init(void);
 
@@ -76,6 +97,19 @@ void     seq_engine_set_clock_out(uint8_t port, bool enable);
 
 /* While stopped: selects the start section. While playing: pending section. */
 void     seq_engine_request_section(uint8_t section);
+
+/* Drop the waiting request (see above for a fill that already plays). */
+void     seq_engine_cancel_request(void);
+
+/* Play the fill-in of the current section, then return to it. Follows the
+ * switch mode like any request. Ignored while stopped, during a fill and
+ * when the section has no fill-in. */
+void     seq_engine_request_fill(void);
+
+/* All notes off now: pending note-offs plus CC 123 on every channel of every
+ * port. Works while stopped too; playback goes on. */
+void     seq_engine_request_panic(void);
+
 void     seq_engine_set_switch_mode(seq_switch_t mode);
 seq_switch_t seq_engine_switch_mode(void);
 
@@ -95,6 +129,14 @@ uint32_t seq_engine_period_us(void);
 
 bool     seq_engine_running(void);
 uint32_t seq_engine_position(void);   /* ticks since start */
+/* Consistent snapshot (all fields from the same tick). Main loop only. */
 void     seq_engine_status(seq_status_t *st);
+
+/* The coming change: a waiting request or the end of a fill. False when
+ * nothing waits or the engine is stopped. */
+bool     seq_engine_change(seq_change_t *c);
+
+/* The change that requesting `section` now would give. False when stopped. */
+bool     seq_engine_preview(uint8_t section, seq_change_t *c);
 
 #endif /* SEQ_ENGINE_H */

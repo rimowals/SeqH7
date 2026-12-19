@@ -17,18 +17,26 @@
 
 typedef enum {
     CTL_NONE = 0,
-    CTL_START_STOP,       /* toggle                                   */
+    CTL_START_STOP,       /* toggle                                           */
     CTL_START,
-    CTL_STOP,
-    CTL_TEMPO_DELTA,      /* value: BPM x100, signed                  */
-    CTL_TEMPO_SET,        /* value: BPM x100                          */
-    CTL_SECTION,          /* value: section index 0..                 */
+    CTL_STOP,             /* already stopped: all notes off                   */
+    CTL_PANIC,            /* all notes off                                    */
+    CTL_TEMPO_DELTA,      /* value: BPM x100, signed                          */
+    CTL_TEMPO_FADER,      /* value: 0..127 = whole range; only while stopped  */
+    CTL_SECTION,          /* value: button 0..7 in the current section bank   */
     CTL_SECTION_PREV,
     CTL_SECTION_NEXT,
-    CTL_MUTE_TOGGLE,      /* value: part index 0..                    */
-    CTL_SWITCH_MODE,      /* bar line <-> end of section (FR-024)     */
-    CTL_CLICK_TOGGLE,     /* metronome on/off (FR-034)                */
-    CTL_CLICK_OUTPUT      /* cycle metronome outputs                  */
+    CTL_SECTION_BANK,     /* value: -1 previous, +1 next bank with sections   */
+    CTL_FILL,             /* fill-in of the current section, then back to it  */
+    CTL_CANCEL,           /* drop the waiting request                         */
+    CTL_MUTE_TOGGLE,      /* value: button 0..7 in the current part bank      */
+    CTL_PART_BANK,        /* value: -1 previous, +1 next bank                 */
+    CTL_PART_BANK_SET,    /* value: bank 0..3                                 */
+    CTL_SWITCH_MODE,      /* bar line <-> end of section (FR-024)             */
+    CTL_CLICK_TOGGLE,     /* metronome on/off (FR-034)                        */
+    CTL_CLICK_OUTPUT,     /* cycle metronome outputs                          */
+    CTL_TAB,              /* value: screen 0..5 (PLAY, SECTIONS, ... SYSTEM)  */
+    CTL_BACK              /* close the layer / back to PLAY                   */
 } ctl_action_t;
 
 typedef struct ctl_cmd {
@@ -36,8 +44,12 @@ typedef struct ctl_cmd {
     int16_t      value;
 } ctl_cmd_t;
 
-/* HID keyboard modifier bits (byte 0 of a boot report) */
-#define CTL_HID_MOD_SHIFT  0x22u   /* left | right shift */
+#define CTL_BANK_SIZE      8u
+#define CTL_HOLD_MS        600u    /* press-and-hold */
+
+/* HID keyboard modifier bits (byte 0 of a boot report), left | right */
+#define CTL_HID_MOD_CTRL   0x11u
+#define CTL_HID_MOD_SHIFT  0x22u
 
 /* A key went down. usage = HID usage code (0x04 = 'A' ...).
  * Returns true and fills *cmd when the key has a function. */
@@ -49,18 +61,24 @@ typedef enum {
     CTL_MIDI_NANOKONTROL         /* original model, with scenes */
 } ctl_midi_map_t;
 
-void           ctl_set_midi_map(ctl_midi_map_t map);
+void           ctl_set_midi_map(ctl_midi_map_t map);    /* also forgets held buttons and knob positions */
 ctl_midi_map_t ctl_midi_map(void);
 
 /* Map for a USB device (Korg VID 0x0944): PID 0x0117 = nanoKONTROL2,
  * other Korg PIDs = original nanoKONTROL. */
 ctl_midi_map_t ctl_midi_map_for_usb(uint16_t vid, uint16_t pid);
 
-/* One complete channel message (status, data1, data2).
- * Returns true and fills *cmd when it has a function. */
-bool ctl_from_midi(uint8_t status, uint8_t d1, uint8_t d2, ctl_cmd_t *cmd);
+/* One complete channel message (status, data1, data2) received at now_ms.
+ * Returns true and fills *cmd when it has a function.
+ * Knobs send their position; the tempo knob acts by the difference from the
+ * last position, so its first movement only tells where it stands. */
+bool ctl_from_midi(uint8_t status, uint8_t d1, uint8_t d2, uint32_t now_ms, ctl_cmd_t *cmd);
 
-/* Short label for the on-screen log, e.g. "START". */
+/* Call every main loop pass: gives the command of a button that has just
+ * been held for CTL_HOLD_MS. */
+bool ctl_midi_hold(uint32_t now_ms, ctl_cmd_t *cmd);
+
+/* Short name, e.g. for a log. */
 const char *ctl_action_name(ctl_action_t a);
 
 #endif /* CTL_MAP_H */

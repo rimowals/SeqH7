@@ -164,7 +164,7 @@ void app_command(const struct ctl_cmd *cmd)
     case CTL_START:        if (!seq_engine_running()) seq_engine_request_start(); break;
     case CTL_STOP:         if (seq_engine_running()) seq_engine_request_stop(); break;
     case CTL_TEMPO_DELTA:  app_tempo_nudge(cmd->value); break;
-    case CTL_TEMPO_SET:    app_tempo_set((uint16_t)cmd->value); break;
+    case CTL_TEMPO_FADER:  break;
     case CTL_SECTION:      if ((uint8_t)cmd->value < song->section_count) app_request_section((uint8_t)cmd->value); break;
     case CTL_SECTION_PREV: step_section(-1); break;
     case CTL_SECTION_NEXT: step_section(1); break;

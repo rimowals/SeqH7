@@ -87,15 +87,16 @@ static seq_section_t sections[DEMO_SECTION_COUNT] = {
 
 static const seq_song_t song = {
     .parts = {
-        { SEQ_PORT_OUT_A, 0u, false },   /* bass  ch1  */
-        { SEQ_PORT_OUT_A, 1u, false },   /* lead  ch2  */
-        { SEQ_PORT_OUT_A, 9u, false },   /* drums ch10 */
+        { SEQ_PORT_OUT_A, 0u, false, "Bass" },   /* bass  ch1  */
+        { SEQ_PORT_OUT_A, 1u, false, "Lead" },   /* lead  ch2  */
+        { SEQ_PORT_OUT_A, 9u, false, "Drums" },   /* drums ch10 */
     },
     .part_count = DEMO_PART_COUNT,
     .sections = sections,
     .section_count = DEMO_SECTION_COUNT,
     .meter_num = 4u,
     .meter_den = 4u,
+    .name = "Demo",
 };
 
 const seq_song_t *demo_song(void)

@@ -41,6 +41,7 @@ typedef struct {
     uint8_t port;       /* SEQ_PORT_OUT_A / SEQ_PORT_OUT_B */
     uint8_t channel;    /* 0..15 */
     bool    mute;
+    const char *name;   /* UTF-8, up to 12 characters on the display; may be NULL */
 } seq_part_t;
 
 typedef struct {
@@ -57,6 +58,7 @@ typedef struct {
     uint8_t        section_count;
     uint8_t        meter_num;   /* beats per bar, e.g. 4 */
     uint8_t        meter_den;   /* beat unit: 2, 4, 8 or 16 */
+    const char    *name;        /* project name, UTF-8; may be NULL */
 } seq_song_t;
 
 typedef enum {
@@ -74,6 +76,19 @@ uint32_t  seq_song_bar_ticks(const seq_song_t *s);
 
 /* Length of a section in ticks. */
 uint32_t  seq_section_ticks(const seq_song_t *s, uint8_t section);
+
+/* Names for the display; never NULL ("" when there is none). */
+const char *seq_section_name(const seq_song_t *s, uint8_t section);
+const char *seq_part_name(const seq_song_t *s, uint8_t part);
+
+/* True when some section uses `section` as its fill-in. */
+bool      seq_section_is_fill(const seq_song_t *s, uint8_t section);
+
+/* Sections as the player sees them: slots 0, 1, 2... hold the sections that
+ * are not fill-ins, in song order. Each returns SEQ_NONE when there is none. */
+uint8_t   seq_slot_count(const seq_song_t *s);
+uint8_t   seq_slot_section(const seq_song_t *s, uint8_t slot);
+uint8_t   seq_section_slot(const seq_song_t *s, uint8_t section);
 
 /* Check the song against the spec rules. `where` (optional) gets the index
  * of the offending section or part. */

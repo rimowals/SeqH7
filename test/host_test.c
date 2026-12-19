@@ -423,43 +423,258 @@ static void test_click(void)
     CHECK(count_on(9, 0, 4u * BAR, 76) == 4 && count_on(9, 0, 4u * BAR, 77) == 12, "click across fill");
 }
 
+/* UX stage 1a: names, slots, cancel, fill on demand, time to the change */
+static void test_slots(void)
+{
+    const seq_song_t *d = demo_song();
+    CHECK(seq_section_is_fill(d, 2) && seq_section_is_fill(d, 3) && !seq_section_is_fill(d, 0), "fills found");
+    CHECK(seq_slot_count(d) == 2, "2 sections without fills");
+    CHECK(seq_slot_section(d, 1) == 1 && seq_slot_section(d, 2) == SEQ_NONE, "slot -> section");
+    CHECK(seq_section_slot(d, 1) == 1 && seq_section_slot(d, 2) == SEQ_NONE, "section -> slot");
+    CHECK(strcmp(seq_part_name(d, 2), "Drums") == 0 && seq_part_name(d, 20)[0] == 0, "part names");
+    CHECK(strcmp(seq_section_name(d, 1), "B") == 0 && seq_section_name(d, 99)[0] == 0, "section names");
+
+    /* a fill in the middle of the list does not use up a slot */
+    seq_section_t secs[4];
+    seq_song_t s = *d;
+    memcpy(secs, d->sections, sizeof secs);
+    secs[0].fill = 1; secs[1].fill = SEQ_NONE; secs[2].fill = SEQ_NONE; secs[3].fill = SEQ_NONE;
+    s.sections = secs;
+    CHECK(seq_slot_count(&s) == 3 && seq_slot_section(&s, 1) == 2 && seq_section_slot(&s, 3) == 2, "fill in the middle");
+}
+
+static void test_cancel(void)
+{
+    seq_status_t st;
+    seq_change_t ch;
+    reset(demo_song());
+    seq_engine_request_start();
+    run(100);
+    CHECK(!seq_engine_change(&ch), "nothing waits");
+    seq_engine_request_section(1);
+    run(10);
+    CHECK(seq_engine_change(&ch) && ch.target == 1, "B waits");
+    seq_engine_cancel_request();
+    run(1);
+    CHECK(!seq_engine_change(&ch), "cancelled");
+    run(2u * BAR);
+    seq_engine_status(&st);
+    CHECK(st.section == 0 && !st.in_fill, "A goes on after cancel");
+
+    /* cancel while the fill plays: it leads back to the old section */
+    seq_engine_request_section(1);
+    run(BAR);
+    seq_engine_status(&st);
+    CHECK(st.in_fill && st.fill_target == 1 && st.fill_from == 0, "in FILL B");
+    seq_engine_cancel_request();
+    run(BAR);
+    seq_engine_status(&st);
+    CHECK(st.section == 0 && !st.in_fill, "back to A after a cancelled fill (sec %u)", st.section);
+
+    /* request and cancel within one tick: the last one wins */
+    seq_engine_request_section(1);
+    seq_engine_cancel_request();
+    run(2u * BAR);
+    seq_engine_status(&st);
+    CHECK(st.section == 0, "request + cancel");
+    stop();
+    int c, a, b;
+    parse(0, &c, &a, &b);
+}
+
+static void test_fill_on_demand(void)
+{
+    seq_status_t st;
+    seq_change_t ch;
+    reset(demo_song());
+    seq_engine_request_fill();                  /* stopped: ignored */
+    seq_engine_request_start();
+    run(100);
+    seq_engine_status(&st);
+    CHECK(st.pending == SEQ_NONE, "fill request while stopped is ignored");
+    seq_engine_request_section(1);
+    run(5);
+    seq_engine_request_fill();                  /* replaces the request for B */
+    run(1);
+    CHECK(seq_engine_change(&ch) && ch.target == 0 && ch.fill == 2 && ch.change_pos == BAR && ch.target_pos == 2u * BAR,
+          "fill of A waits");
+    run(BAR - 105u);
+    seq_engine_status(&st);
+    CHECK(st.in_fill && st.section == 2 && st.fill_target == 0, "FILL A plays at the bar line");
+    seq_engine_request_fill();                  /* during a fill: ignored */
+    run(BAR);
+    seq_engine_status(&st);
+    CHECK(st.section == 0 && !st.in_fill && st.pending == SEQ_NONE, "back in A");
+
+    /* a section without a fill-in: nothing happens */
+    seq_section_t secs[4];
+    seq_song_t s = *demo_song();
+    memcpy(secs, s.sections, sizeof secs);
+    secs[0].fill = SEQ_NONE;
+    s.sections = secs;
+    stop();
+    reset(&s);
+    seq_engine_request_start();
+    run(10);
+    seq_engine_request_fill();
+    run(10);
+    CHECK(!seq_engine_change(&ch), "no fill-in, no request");
+    stop();
+}
+
+static void test_time_to_change(void)
+{
+    seq_change_t ch, pv;
+    seq_status_t st;
+    reset(demo_song());
+    CHECK(!seq_engine_preview(1, &pv), "no preview while stopped");
+    seq_engine_set_switch_mode(SEQ_SWITCH_BAR);
+    seq_engine_request_start();
+    run(BAR / 4u + 1u);                         /* tick 480 played = 1.2 */
+    CHECK(seq_engine_preview(1, &pv) && pv.target == 1 && pv.fill == 3, "preview B");
+    seq_engine_request_section(1);
+    run(1);
+    CHECK(seq_engine_change(&ch) && ch.change_pos == pv.change_pos && ch.target_pos == pv.target_pos, "preview was right");
+    CHECK(ch.change_pos == BAR && ch.target_pos == 2u * BAR, "fill at bar 2, B at bar 3");
+    CHECK(ch.beats_left == 3, "beat 2 of 4: 3 beats left, got %u", ch.beats_left);
+    run(2u * SEQ_PPQN - 1u);                    /* first tick of beat 4 played */
+    CHECK(seq_engine_change(&ch) && ch.beats_left == 1 && ch.ticks_left == SEQ_PPQN, "last beat: %u", ch.beats_left);
+    run(SEQ_PPQN);                              /* first tick of the fill */
+    seq_engine_status(&st);
+    CHECK(st.in_fill && seq_engine_change(&ch) && ch.target == 1 && ch.fill == SEQ_NONE &&
+          ch.beats_left == 4 && ch.target_pos == 2u * BAR, "in the fill: 4 beats to B");
+    run(BAR);
+    CHECK(!seq_engine_change(&ch), "B plays, nothing waits");
+
+    /* END mode: counted to the end of the section; B is 2 bars long */
+    seq_engine_set_switch_mode(SEQ_SWITCH_END);
+    seq_engine_request_section(0);
+    run(1);
+    CHECK(seq_engine_change(&ch) && ch.change_pos == 4u * BAR && ch.beats_left == 8, "END: %u beats", ch.beats_left);
+    stop();
+    CHECK(!seq_engine_change(&ch), "stopped: nothing waits");
+}
+
+static void test_mute_now(void)
+{
+    static const seq_event_t ev[] = { { 0, 2u * BAR, 0x90, 60, 100 }, { STEP, 0, 0xB0, 7, 90 } };
+    static const seq_clip_t clip = { ev, 2, 2u * BAR };
+    static seq_section_t sec[1];
+    static seq_song_t s;
+    memset(&s, 0, sizeof s);
+    sec[0].pattern[0] = &clip; sec[0].bars = 2; sec[0].fill = SEQ_NONE;
+    s.part_count = 1; s.sections = sec; s.section_count = 1; s.meter_num = 4; s.meter_den = 4;
+    reset(&s);
+    seq_engine_request_start();
+    run(50);
+    seq_engine_set_mute(0, true);
+    run(200);
+    int off = 0, cc = 0;
+    for (uint32_t i = 0; i + 2 < wire_len[0]; i++) {
+        if (wire[0][i].b == 0x80 && wire[0][i + 1].b == 60) { off++; CHECK(wire[0][i].tick == 50, "off at tick %u", wire[0][i].tick); }
+        if (wire[0][i].b == 0xB0 && wire[0][i + 1].b == 7) cc++;
+    }
+    CHECK(off == 1, "mute cuts the sounding note");
+    CHECK(cc == 1, "controllers of a muted part are still sent");
+    stop();
+    int c, a, b;
+    parse(0, &c, &a, &b);
+}
+
+static void test_panic(void)
+{
+    reset(demo_song());
+    seq_engine_request_start();
+    run(5);
+    seq_engine_request_panic();
+    run(1);
+    CHECK(seq_engine_running(), "panic does not stop the song");
+    run(50);
+    stop();
+    seq_engine_request_panic();                 /* works while stopped */
+    run(1);
+    int c, a, b, n[SEQ_MIDI_PORTS] = { 0 };
+    for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) {
+        parse(p, &c, &a, &b);
+        for (int i = 0; i < nmsgs; i++) if ((msgs[i].s & 0xF0) == 0xB0 && msgs[i].d1 == 123) n[p]++;
+        CHECK(n[p] == 32, "all notes off on 16 channels, twice: %d", n[p]);
+        CHECK(midi_out_dropped(p) == 0, "panic fits in the buffer");
+    }
+}
+
+static bool key(uint8_t usage, uint8_t mods, ctl_action_t a, int v)
+{
+    ctl_cmd_t c;
+    return ctl_from_hid_key(usage, mods, &c) && c.action == a && c.value == v;
+}
+static bool cc(uint8_t d1, uint8_t d2, uint32_t ms, ctl_action_t a, int v)
+{
+    ctl_cmd_t c;
+    return ctl_from_midi(0xB0, d1, d2, ms, &c) && c.action == a && c.value == v;
+}
+
 static void test_ctl_map(void)
 {
     ctl_cmd_t c;
     /* keyboard */
-    CHECK(ctl_from_hid_key(0x2C, 0, &c) && c.action == CTL_START_STOP, "space");
-    CHECK(ctl_from_hid_key(0x3A, 0, &c) && c.action == CTL_SECTION && c.value == 0, "F1");
-    CHECK(ctl_from_hid_key(0x45, 0, &c) && c.action == CTL_SECTION && c.value == 11, "F12");
-    CHECK(ctl_from_hid_key(0x1E, 0, &c) && c.action == CTL_MUTE_TOGGLE && c.value == 0, "1");
-    CHECK(ctl_from_hid_key(0x27, 0, &c) && c.action == CTL_MUTE_TOGGLE && c.value == 9, "0");
-    CHECK(ctl_from_hid_key(0x52, 0, &c) && c.action == CTL_TEMPO_DELTA && c.value == 100, "up");
-    CHECK(ctl_from_hid_key(0x51, 0x20, &c) && c.action == CTL_TEMPO_DELTA && c.value == -1000, "shift down");
+    CHECK(key(0x2C, 0, CTL_START_STOP, 0), "space");
+    CHECK(key(0x2C, 0x01, CTL_PANIC, 0) && key(0x2C, 0x10, CTL_PANIC, 0), "Ctrl+Space, both Ctrl keys");
+    CHECK(key(0x3A, 0, CTL_SECTION, 0) && key(0x41, 0, CTL_SECTION, 7), "F1, F8");
+    CHECK(key(0x42, 0, CTL_SECTION_BANK, -1) && key(0x43, 0, CTL_SECTION_BANK, 1), "F9, F10");
+    CHECK(key(0x44, 0, CTL_FILL, 0) && key(0x45, 0, CTL_TAB, 0), "F11, F12");
+    CHECK(key(0x1E, 0, CTL_MUTE_TOGGLE, 0) && key(0x25, 0, CTL_MUTE_TOGGLE, 7), "1, 8");
+    CHECK(key(0x26, 0, CTL_PART_BANK, -1) && key(0x27, 0, CTL_PART_BANK, 1), "9, 0");
+    CHECK(key(0x4B, 0, CTL_PART_BANK, -1) && key(0x4E, 0, CTL_PART_BANK, 1), "PgUp, PgDn");
+    CHECK(key(0x4A, 0, CTL_PART_BANK_SET, 0) && key(0x4D, 0, CTL_PART_BANK_SET, 3), "Home, End");
+    CHECK(key(0x1E, 0x01, CTL_TAB, 0) && key(0x23, 0x01, CTL_TAB, 5), "Ctrl+1, Ctrl+6");
+    CHECK(!ctl_from_hid_key(0x24, 0x01, &c), "Ctrl+7 unmapped");
+    CHECK(key(0x52, 0, CTL_TEMPO_DELTA, 100) && key(0x51, 0x20, CTL_TEMPO_DELTA, -1000), "up, shift down");
+    CHECK(key(0x2E, 0x01, CTL_TEMPO_DELTA, 1) && key(0x56, 0, CTL_TEMPO_DELTA, -100), "Ctrl+plus, keypad minus");
+    CHECK(key(0x50, 0, CTL_SECTION_PREV, 0) && key(0x4F, 0, CTL_SECTION_NEXT, 0), "left, right");
+    CHECK(key(0x4C, 0, CTL_CANCEL, 0), "Delete");
+    CHECK(key(0x29, 0, CTL_BACK, 0), "Esc = back, not stop");
+    CHECK(key(0x17, 0, CTL_SWITCH_MODE, 0) && key(0x0E, 0, CTL_CLICK_TOGGLE, 0) && key(0x0F, 0, CTL_CLICK_OUTPUT, 0), "T, K, L");
     CHECK(!ctl_from_hid_key(0x04, 0, &c) && c.action == CTL_NONE, "A unmapped");
     /* nanoKONTROL2 */
-    CHECK(ctl_from_midi(0xB0, 41, 127, &c) && c.action == CTL_START, "play");
-    CHECK(!ctl_from_midi(0xB0, 41, 0, &c), "play release ignored");
-    CHECK(ctl_from_midi(0xB5, 42, 127, &c) && c.action == CTL_STOP, "stop, any channel");
-    CHECK(ctl_from_midi(0xB0, 33, 127, &c) && c.action == CTL_SECTION && c.value == 1, "S2");
-    CHECK(ctl_from_midi(0xB0, 71, 127, &c) && c.action == CTL_SECTION && c.value == 15, "R8");
-    CHECK(ctl_from_midi(0xB0, 55, 127, &c) && c.action == CTL_MUTE_TOGGLE && c.value == 7, "M8");
-    CHECK(ctl_from_midi(0xB0, 16, 0, &c) && c.action == CTL_TEMPO_SET && c.value == 6000, "knob min");
-    CHECK(ctl_from_midi(0xB0, 16, 127, &c) && c.value == 18700, "knob max");
-    CHECK(!ctl_from_midi(0x90, 41, 127, &c), "note on is not a control");
-    CHECK(!ctl_from_midi(0xB0, 1, 127, &c), "fader unmapped");
+    ctl_set_midi_map(CTL_MIDI_NANOKONTROL2);
+    CHECK(cc(41, 127, 0, CTL_START, 0), "play");
+    CHECK(!ctl_from_midi(0xB0, 41, 0, 0, &c) && c.action == CTL_NONE, "play release ignored");
+    CHECK(ctl_from_midi(0xB5, 42, 127, 0, &c) && c.action == CTL_STOP, "stop, any channel");
+    CHECK(cc(32, 127, 0, CTL_SECTION, 0) && cc(39, 127, 0, CTL_SECTION, 7), "S1, S8");
+    CHECK(cc(48, 127, 0, CTL_MUTE_TOGGLE, 0) && cc(55, 127, 0, CTL_MUTE_TOGGLE, 7), "M1, M8");
+    CHECK(!ctl_from_midi(0xB0, 64, 127, 0, &c), "R1 has no function yet");
+    CHECK(cc(58, 127, 0, CTL_PART_BANK, -1) && cc(59, 127, 0, CTL_PART_BANK, 1), "TRACK");
+    CHECK(cc(61, 127, 0, CTL_SECTION_BANK, -1) && cc(62, 127, 0, CTL_SECTION_BANK, 1), "MARKER");
+    CHECK(cc(46, 127, 0, CTL_SWITCH_MODE, 0), "CYCLE");
+    CHECK(!ctl_from_midi(0xB0, 60, 127, 0, &c) && cc(60, 0, 50, CTL_CLICK_TOGGLE, 0), "SET acts on release");
+    CHECK(!ctl_from_midi(0xB0, 23, 50, 60, &c) && !ctl_from_midi(0xB0, 23, 52, 70, &c), "knob 8 without SET");
+    CHECK(!ctl_from_midi(0xB0, 60, 127, 100, &c) && cc(23, 55, 110, CTL_TEMPO_DELTA, 300), "SET + knob 8: +3 BPM");
+    CHECK(!ctl_midi_hold(5000, &c), "holding SET does nothing by itself");
+    CHECK(!ctl_from_midi(0xB0, 60, 0, 5000, &c), "SET used with the knob: no metronome on release");
+    CHECK(!ctl_from_midi(0x90, 41, 127, 0, &c), "note on is not a control");
+    CHECK(!ctl_from_midi(0xB0, 1, 127, 0, &c), "fader unmapped");
     /* original nanoKONTROL */
     CHECK(ctl_midi_map_for_usb(0x0944, 0x0117) == CTL_MIDI_NANOKONTROL2, "PID nanoKONTROL2");
     CHECK(ctl_midi_map_for_usb(0x0944, 0x0104) == CTL_MIDI_NANOKONTROL, "other Korg PID");
     CHECK(ctl_midi_map_for_usb(0x1234, 0x0001) == CTL_MIDI_NANOKONTROL2, "not Korg");
     ctl_set_midi_map(CTL_MIDI_NANOKONTROL);
-    CHECK(ctl_from_midi(0xB0, 45, 127, &c) && c.action == CTL_START, "v1 play");
-    CHECK(ctl_from_midi(0xB0, 46, 127, &c) && c.action == CTL_STOP, "v1 stop");
-    CHECK(ctl_from_midi(0xB0, 47, 127, &c) && c.action == CTL_SECTION_PREV, "v1 rew");
-    CHECK(ctl_from_midi(0xB0, 48, 127, &c) && c.action == CTL_SECTION_NEXT, "v1 ff");
-    CHECK(ctl_from_midi(0xB0, 49, 127, &c) && c.action == CTL_CLICK_TOGGLE, "v1 loop");
-    CHECK(ctl_from_midi(0xB0, 23, 127, &c) && c.action == CTL_SECTION && c.value == 0, "v1 upper 1");
-    CHECK(ctl_from_midi(0xB0, 41, 127, &c) && c.action == CTL_MUTE_TOGGLE && c.value == 8, "v1 lower 9");
-    CHECK(ctl_from_midi(0xB0, 14, 64, &c) && c.action == CTL_TEMPO_SET && c.value == 12400, "v1 knob 1");
-    CHECK(!ctl_from_midi(0xB0, 16, 64, &c), "v1: CC16 unmapped");
+    CHECK(cc(45, 127, 0, CTL_START, 0) && cc(46, 127, 0, CTL_STOP, 0), "v1 play, stop");
+    CHECK(cc(47, 127, 0, CTL_SECTION_PREV, 0) && cc(48, 127, 0, CTL_SECTION_NEXT, 0), "v1 rew, ff");
+    CHECK(cc(23, 127, 0, CTL_SECTION, 0) && cc(30, 127, 0, CTL_SECTION, 7), "v1 upper 1, 8");
+    CHECK(cc(31, 127, 0, CTL_SECTION_BANK, 1), "v1 upper 9");
+    CHECK(cc(33, 127, 0, CTL_MUTE_TOGGLE, 0) && cc(40, 127, 0, CTL_MUTE_TOGGLE, 7), "v1 lower 1, 8");
+    CHECK(cc(41, 127, 0, CTL_PART_BANK, 1), "v1 lower 9");
+    CHECK(!ctl_from_midi(0xB0, 49, 127, 1000, &c) && !ctl_midi_hold(1500, &c) && cc(49, 0, 1550, CTL_SWITCH_MODE, 0),
+          "v1 LOOP short = switch mode on release");
+    CHECK(!ctl_from_midi(0xB0, 49, 127, 2000, &c) && ctl_midi_hold(2600, &c) && c.action == CTL_CLICK_TOGGLE,
+          "v1 LOOP held 0.6 s = metronome");
+    CHECK(!ctl_midi_hold(3000, &c) && !ctl_from_midi(0xB0, 49, 0, 3100, &c), "v1 LOOP: once, nothing on release");
+    CHECK(!ctl_from_midi(0xB0, 22, 64, 0, &c), "v1 knob 9: first position only");
+    CHECK(cc(22, 66, 0, CTL_TEMPO_DELTA, 200) && cc(22, 65, 0, CTL_TEMPO_DELTA, -100), "v1 knob 9 by difference");
+    ctl_set_midi_map(CTL_MIDI_NANOKONTROL);
+    CHECK(!ctl_from_midi(0xB0, 22, 10, 0, &c), "reconnected: position forgotten");
+    CHECK(cc(13, 127, 0, CTL_TEMPO_FADER, 127), "v1 fader 9");
+    CHECK(!ctl_from_midi(0xB0, 14, 64, 0, &c), "v1 knob 1 has no function yet");
     ctl_set_midi_map(CTL_MIDI_NANOKONTROL2);
 }
 
@@ -476,6 +691,12 @@ int main(void)
     test_mute();
     test_channel_port_truncate();
     test_click();
+    test_slots();
+    test_cancel();
+    test_fill_on_demand();
+    test_time_to_change();
+    test_mute_now();
+    test_panic();
     test_ctl_map();
     printf(failures ? "%d FAILURE(S)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
