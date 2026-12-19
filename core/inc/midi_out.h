@@ -24,6 +24,9 @@ bool midi_out_put3(uint8_t port, uint8_t b0, uint8_t b1, uint8_t b2);
 /* Platform calls this from its "transmission complete" interrupt. */
 void midi_out_tx_done(uint8_t port);
 
+/* Bytes that wait or are being sent now. */
+uint16_t midi_out_pending(uint8_t port);
+
 /* Number of bytes dropped because a buffer was full (diagnostics). */
 uint32_t midi_out_dropped(uint8_t port);
 

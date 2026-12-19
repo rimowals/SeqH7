@@ -704,7 +704,9 @@ static size_t image(uint8_t *buf, size_t cap)
 static void edit_anything(void)
 {
     uint8_t n = edit_song()->section_count, s = (uint8_t)rnd(n);
-    switch (rnd(10)) {
+    uint8_t pc = edit_song()->part_count, p = (uint8_t)rnd(pc);
+    seq_part_t v = edit_song()->parts[p];
+    switch (rnd(14)) {
     case 0: edit_set_bars(s, (uint8_t)(1u + rnd(64))); break;
     case 1: edit_set_fill(s, rnd(3) ? (uint8_t)rnd(n) : SEQ_NONE); break;
     case 2: edit_set_is_fill(s, rnd(2) != 0u); break;
@@ -713,7 +715,15 @@ static void edit_anything(void)
     case 5: edit_new_fill(s); break;
     case 6: edit_duplicate(s); break;
     case 7: case 8: edit_delete(s); break;
-    default: edit_set_pattern(s, (uint8_t)rnd(3), rnd(2) ? edit_empty_clip((uint8_t)(1u + rnd(8))) : NULL, "pattern"); break;
+    case 9:
+        v.port = (uint8_t)rnd(2); v.channel = (uint8_t)rnd(16); v.volume = (uint8_t)rnd(129);
+        v.pan = (uint8_t)rnd(129); v.transpose = (int8_t)((int)rnd(97) - 48);
+        edit_set_part(p, &v, "part");
+        break;
+    case 10: edit_set_part_name(p, rnd(2) ? "Bass" : "Pad"); break;
+    case 11: edit_new_part(); break;
+    case 12: edit_delete_part(p); break;
+    default: edit_set_pattern(s, p, rnd(2) ? edit_empty_clip((uint8_t)(1u + rnd(8))) : NULL, "pattern"); break;
     }
 }
 
@@ -779,25 +789,25 @@ static void test_edit_playing(void)
     seq_engine_request_start();
     run(BAR + 100u);
     uint8_t s = edit_new_section(SEQ_NONE);
-    seq_engine_change_song(edit_song(), edit_map());
+    seq_engine_change_song(edit_song(), edit_map(), edit_part_map());
     CHECK(edit_move(s, 0) && seq_section_is_fill(edit_song(), 3), "move before the first one");
-    seq_engine_change_song(edit_song(), edit_map());        /* two changes before the next tick */
+    seq_engine_change_song(edit_song(), edit_map(), edit_part_map());        /* two changes before the next tick */
     run(1);
     seq_engine_status(&st);
     CHECK(st.song == edit_song() && st.section == 1 && st.section_pos == BAR + 101u, "A plays on as the second one: %u %lu",
           st.section, (unsigned long)st.section_pos);
     seq_engine_request_section(2);                          /* B, then everything moves again */
     edit_undo(-1);
-    seq_engine_change_song(edit_song(), edit_map());
+    seq_engine_change_song(edit_song(), edit_map(), edit_part_map());
     edit_undo(-1);
-    seq_engine_change_song(edit_song(), edit_map());
+    seq_engine_change_song(edit_song(), edit_map(), edit_part_map());
     run(1);
     seq_engine_status(&st);
     CHECK(st.section == 0 && st.pending == 1, "back, B still waits: %u %u", st.section, st.pending);
     seq_engine_cancel_request();
     run(1);
     edit_set_bars(0, 1);                                    /* shorter than the place we are at */
-    seq_engine_change_song(edit_song(), edit_map());
+    seq_engine_change_song(edit_song(), edit_map(), edit_part_map());
     run(1);
     seq_engine_status(&st);
     CHECK(st.section_len == BAR && st.section_pos == 104u, "wrapped on the same beat: %lu", (unsigned long)st.section_pos);
@@ -805,7 +815,7 @@ static void test_edit_playing(void)
     for (int i = 0; i < 3000; i++) {                        /* anything goes, also deleting what plays */
         const seq_song_t *before = edit_song();
         if (rnd(4)) edit_anything(); else edit_undo(rnd(2) ? 1 : -1);
-        if (edit_song() != before) seq_engine_change_song(edit_song(), edit_map());
+        if (edit_song() != before) seq_engine_change_song(edit_song(), edit_map(), edit_part_map());
         if (rnd(3) == 0) seq_engine_request_section((uint8_t)rnd(edit_song()->section_count));
         if (rnd(5) == 0) seq_engine_request_fill();
         run(rnd(40));
@@ -817,6 +827,49 @@ static void test_edit_playing(void)
     int c, a, b;
     parse(0, &c, &a, &b);
     CHECK(a == 1 && b == 1, "one start and stop");
+    edit_init(NULL);
+    seq_engine_init();
+    free(m);
+}
+
+/* Parts: volume and pan, transposition, and a part deleted while it sounds. */
+static void test_parts(void)
+{
+    int c, a, b;
+    void *m = malloc(edit_memory_size());
+    edit_init(m);
+    reset(edit_load(demo_song()));
+    seq_engine_set_mute(2, true);
+    seq_engine_request_start();
+    run(BAR + 20u);
+    CHECK(edit_delete_part(0), "bass deleted");
+    seq_engine_change_song(edit_song(), edit_map(), edit_part_map());
+    run(1);
+    CHECK(!seq_engine_muted(0) && seq_engine_muted(1) && !seq_engine_muted(2), "the mute moved with the drums");
+    uint32_t from = now_tick + 1u;
+    run(2u * BAR);
+    edit_undo(-1);
+    seq_engine_change_song(edit_song(), edit_map(), edit_part_map());
+    run(1);
+    CHECK(!seq_engine_muted(0) && !seq_engine_muted(1) && seq_engine_muted(2), "and back");
+    uint32_t back = now_tick + 1u;
+    run(2u * BAR);
+    seq_part_t v = edit_song()->parts[0];
+    v.transpose = 12; v.port = SEQ_PORT_OUT_B; v.channel = 4;
+    CHECK(edit_set_part(0, &v, "x"), "part changed");
+    seq_engine_change_song(edit_song(), edit_map(), edit_part_map());
+    for (int i = 0; i < 40; i++) CHECK(seq_engine_send_cc(0, 1, 7, (uint8_t)i), "room for 40 changes");
+    run(2u * BAR);
+    stop();
+    parse(0, &c, &a, &b);
+    CHECK(count_on(0, from, back - 2u, -1) == 0 && count_on(0, back, back + 2u * BAR, -1) > 4, "bass gone, then back");
+    int cc = 0;
+    for (int i = 0; i < nmsgs; i++) if (msgs[i].s == 0xB1 && msgs[i].d1 == 7 && msgs[i].d2 == cc) cc++;
+    CHECK(cc == 40, "control changes in order: %d", cc);
+    int low = 127;
+    parse(1, &c, &a, &b);
+    for (int i = 0; i < nmsgs; i++) if (msgs[i].s == 0x94 && msgs[i].d1 < low) low = msgs[i].d1;
+    CHECK(low >= 40 && low < 64, "an octave higher on OUT-B channel 5 (%d)", low);
     edit_init(NULL);
     seq_engine_init();
     free(m);
@@ -844,6 +897,7 @@ int main(void)
     test_ctl_map();
     test_edit();
     test_edit_playing();
+    test_parts();
     printf(failures ? "%d FAILURE(S)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }

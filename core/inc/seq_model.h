@@ -19,6 +19,7 @@
 #include "seq_config.h"
 
 #define SEQ_NONE 0xFFu      /* no section / no fill */
+#define SEQ_MAX_TRANSPOSE 48
 
 /* One event of a clip. For note-on (0x9n, velocity > 0) `gate` is the note
  * length in ticks; the engine sends the note-off itself. Other channel
@@ -42,6 +43,10 @@ typedef struct {
     uint8_t channel;    /* 0..15 */
     bool    mute;
     const char *name;   /* UTF-8, up to 12 characters on the display; may be NULL */
+    int8_t  transpose;  /* semitones; notes that fall outside 0..127 are not played */
+    /* CC 7 and CC 10 as value + 1; 0 = SeqH7 sends nothing, the instrument keeps its own */
+    uint8_t volume;
+    uint8_t pan;
 } seq_part_t;
 
 typedef struct {
@@ -64,7 +69,7 @@ typedef struct {
 
 typedef enum {
     SEQ_OK = 0,
-    SEQ_ERR_PARTS,          /* part_count 0 or > 32, bad port/channel */
+    SEQ_ERR_PARTS,          /* part_count 0 or > 32, bad port, channel or value */
     SEQ_ERR_SECTIONS,       /* section_count 0 or too many */
     SEQ_ERR_METER,
     SEQ_ERR_BARS,           /* section length outside 1..64 */

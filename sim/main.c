@@ -717,7 +717,7 @@ static void build_menu(HWND w)
         "F11 = fill,  Delete = anuluj zadanie,  strzalki lewo / prawo = sekcja",
         "1..8 = mute partii w banku,  9 / 0 = bank partii",
         "+ / -, strzalki gora / dol = tempo (Shift 10, Ctrl 0.01)",
-        "SECTIONS: strzalki, Enter, Insert, Delete, [ ] = pole, + / - = zmiana",
+        "SECTIONS, PARTS: strzalki, Enter, Insert, Delete, [ ] = pole, + / - = zmiana",
         "Ctrl+Z / Ctrl+Y = cofnij / ponow,  Ctrl+C / X / V = pattern,  M = menu",
         "T = zmiana na takcie / na koncu sekcji,  K = metronom,  L = wyjscia metronomu",
         "Ctrl+1..6 = ekrany,  Esc = wstecz,  Backspace = czysc monitor",

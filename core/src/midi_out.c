@@ -83,6 +83,11 @@ bool midi_out_put(uint8_t port, const uint8_t *data, uint16_t len)
     return true;
 }
 
+uint16_t midi_out_pending(uint8_t port)
+{
+    return port < SEQ_MIDI_PORTS ? (uint16_t)(ports[port].head - ports[port].tail) : 0u;
+}
+
 bool midi_out_put1(uint8_t port, uint8_t b0)
 {
     return midi_out_put(port, &b0, 1u);
