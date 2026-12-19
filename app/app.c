@@ -41,6 +41,7 @@ static uint16_t     act_used;          /* bit per channel that ever had activity
 /* USB host / control devices */
 #define CTL_FLASH_MS 150u
 static uint8_t      usb_flags;
+static int8_t       audio_ok = -1;      /* -1 unknown (simulator), 0 failed, 1 ok */
 static uint32_t     ctl_flash_until;
 
 static void update_activity(uint32_t now)
@@ -185,6 +186,12 @@ void app_usb_status(uint8_t flags)
     }
 }
 
+void app_audio_status(bool ok)
+{
+    audio_ok = ok ? 1 : 0;
+    drawn_key = 0xFFFFFFFFu;
+}
+
 static const char *sec_name(uint8_t s)
 {
     return (s < song->section_count && song->sections[s].name) ? song->sections[s].name : "?";
@@ -282,6 +289,21 @@ static void draw_usb(uint16_t *fb, bool flash)
     }
 }
 
+/* top bar, next to USB: metronome. Two boxes, MIDI (orange) and device
+ * (green), lit when the metronome is on and that output is selected; the
+ * device box has a red frame when the board audio failed to start. */
+static void draw_click(uint16_t *fb)
+{
+    seq_click_t c;
+    seq_engine_get_click(&c);
+    const int x = 160;
+    bool midi = c.enabled && (c.outputs & SEQ_CLICK_OUT_MIDI);
+    bool dev  = c.enabled && (c.outputs & SEQ_CLICK_OUT_AUDIO);
+    fill(fb, x, 8, 24, 24, midi ? RGB565(255, 150, 30) : RGB565(40, 40, 48));
+    if (audio_ok == 0) fill(fb, x + 30, 6, 28, 28, RGB565(230, 40, 40));
+    fill(fb, x + 32, 8, 24, 24, dev ? RGB565(60, 220, 120) : RGB565(40, 40, 48));
+}
+
 static void draw(uint32_t now_tick, bool running)
 {
     uint16_t *fb = board_fb();
@@ -300,7 +322,10 @@ static void draw(uint32_t now_tick, bool running)
                    ((uint32_t)st.in_fill << 31) ^ ((st.pending != SEQ_NONE && blink) ? 0x40000000u : 0u) ^
                    ((uint32_t)act_lit * 2654435761u);
     bool flash = (int32_t)(ctl_flash_until - board_millis()) > 0;
-    key ^= ((uint32_t)usb_flags << 12) ^ (flash ? 0x00800000u : 0u);
+    seq_click_t ck;
+    seq_engine_get_click(&ck);
+    key ^= ((uint32_t)usb_flags << 12) ^ (flash ? 0x00800000u : 0u) ^
+           ((uint32_t)(ck.enabled ? 1u + ck.outputs : 0u) << 16) ^ ((uint32_t)(audio_ok + 1) << 24);
     if (key == drawn_key) {
         return;                             /* nothing changed */
     }
@@ -316,6 +341,7 @@ static void draw(uint32_t now_tick, bool running)
         fill(fb, 600 + (int)b * 46, 8, 38, 24, c);
     }
     draw_usb(fb, flash);
+    draw_click(fb);
     draw_sections(fb, &st, blink);
     draw_activity(fb);
 

@@ -13,7 +13,9 @@ SeqH7/
   app/           aplikacja (przycisk, LED-y, ekran) – też bez HAL, korzysta z board.h
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain), board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
-                 usb_host.c = host USB na CN18 (TinyUSB: hub, MIDI, klawiatura HID), tusb_config.h
+                 usb_host.c = host USB na CN18 (TinyUSB: hub, MIDI, klawiatura HID), tusb_config.h,
+                 audio_h7s78.c = klik metronomu na kodeku WM8904 (I2S6, gniazdo słuchawkowe),
+                 i2c1.c = wspólna magistrala I2C1 (TCPP03, WM8904), wm8904/ = sterownik ST
   lib/tinyusb/   TinyUSB 0.21.0 (tylko src/ z portem DWC2), nie edytować
   test/          host_test.c – testy rdzenia na PC (gcc)
   sim/           symulator płytki na Windows: ten sam core/ + app/, okno zamiast HAL
@@ -164,6 +166,14 @@ PLAY start, STOP stop, REW/FF poprzednia/następna sekcja, LOOP metronom, REC wy
 górne przyciski 1–9 = sekcje, dolne 1–9 = mute, pokrętło 1 = tempo.
 
 Obie mapy zakładają fabryczną scenę (CC na dowolnym kanale, przyciski w trybie momentary). Strzałki, Esc i F9–F12 działają też w symulatorze, przez tę samą mapę.
+
+## Metronom z płytki (gniazdo słuchawkowe)
+
+Wyjście „urządzenie” metronomu (FR-034) gra na kodeku WM8904 płytki – gniazdo słuchawkowe.
+I2S6 (MCK PA3, CK PA5, WS PA4, SDO PB5), zegar z PLL3Q 50 MHz → MCLK 12,5 MHz, fs ≈ 48,8 kHz,
+bez DMA (przerwanie SPI6 dopełnia FIFO). Dźwięk jak w symulatorze: gasnący sinus
+1760 Hz (akcent) / 1100 Hz. Włączanie: K na klawiaturze albo LOOP na nanoKONTROL,
+wybór wyjść: L / REC (MIDI + urządzenie → MIDI → urządzenie).
 
 ## Następne kroki
 

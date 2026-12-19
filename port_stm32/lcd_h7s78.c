@@ -80,7 +80,7 @@ static bool lcd_clock(void)
     osc.PLL3.PLLState       = RCC_PLL_ON;
     osc.PLL3.PLLSource      = RCC_PLLSOURCE_HSI;
     osc.PLL3.PLLM = 4;  osc.PLL3.PLLN = 25;
-    osc.PLL3.PLLP = 2;  osc.PLL3.PLLQ = 1;  osc.PLL3.PLLR = 16;
+    osc.PLL3.PLLP = 2;  osc.PLL3.PLLQ = 8;  osc.PLL3.PLLR = 16;   /* Q 50 MHz: I2S6 audio */
     osc.PLL3.PLLS = 1;  osc.PLL3.PLLT = 1;
     osc.PLL3.PLLFractional  = 0;
     if (HAL_RCC_OscConfig(&osc) != HAL_OK) {

@@ -47,6 +47,9 @@ void     app_tempo_set(uint16_t bpm_x100);
 #define APP_USB_KBD   0x08u      /* keyboard connected               */
 void     app_usb_status(uint8_t flags);
 
+/* Board audio (metronome "device" output) ready? Shown in the top bar. */
+void     app_audio_status(bool ok);
+
 /* One-line state for a status bar, e.g. "A  -> B (czeka)  [takt]". */
 void     app_section_text(char *buf, size_t n);
 

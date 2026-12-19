@@ -18,9 +18,10 @@
 #include "tusb.h"
 #include "ctl_map.h"
 #include "app.h"
+#include "i2c1.h"
 #include <string.h>
 
-/* ---- TCPP03 over I2C1, register level (HAL I2C module is not enabled) ---- */
+/* ---- TCPP03 over I2C1 (shared with the audio codec, see i2c1.c) ---------- */
 
 #define TCPP_ADDR7          0x34u
 #define TCPP_REG_CTRL       0x00u
@@ -29,71 +30,15 @@
 #define TCPP_GDC_OPEN       0x08u   /* consumer gate: VBUS in off    */
 #define TCPP_MODE_NORMAL    0x10u
 
-#define I2C_TIMEOUT_MS      5u
-
-static bool i2c_wait(uint32_t flag)
-{
-    uint32_t t0 = HAL_GetTick();
-    while ((I2C1->ISR & flag) == 0u) {
-        if (I2C1->ISR & I2C_ISR_NACKF) {
-            I2C1->ICR = I2C_ICR_NACKCF | I2C_ICR_STOPCF;
-            return false;
-        }
-        if ((HAL_GetTick() - t0) > I2C_TIMEOUT_MS) {
-            return false;
-        }
-    }
-    return true;
-}
-
-static void i2c1_init(void)
-{
-    GPIO_InitTypeDef g = {0};
-    __HAL_RCC_GPIOB_CLK_ENABLE();
-    g.Pin = GPIO_PIN_6 | GPIO_PIN_9;
-    g.Mode = GPIO_MODE_AF_OD;
-    g.Pull = GPIO_NOPULL;
-    g.Speed = GPIO_SPEED_FREQ_LOW;
-    g.Alternate = GPIO_AF4_I2C1;
-    HAL_GPIO_Init(GPIOB, &g);
-
-    __HAL_RCC_I2C1_I3C1_CONFIG(RCC_I2C1_I3C1CLKSOURCE_HSI);   /* 64 MHz, independent of bus clocks */
-    __HAL_RCC_I2C1_CLK_ENABLE();
-    I2C1->CR1 = 0;
-    /* 100 kHz from 64 MHz: PRESC 15 -> 4 MHz tick, SCLL 20 + SCLH 16 + edges */
-    I2C1->TIMINGR = (15u << I2C_TIMINGR_PRESC_Pos) | (19u << I2C_TIMINGR_SCLL_Pos) |
-                    (15u << I2C_TIMINGR_SCLH_Pos) | (2u << I2C_TIMINGR_SDADEL_Pos) |
-                    (4u << I2C_TIMINGR_SCLDEL_Pos);
-    I2C1->CR1 = I2C_CR1_PE;
-}
-
 static bool tcpp_write(uint8_t reg, uint8_t val)
 {
-    I2C1->ICR = 0xFFFFFFFFu;
-    I2C1->CR2 = (TCPP_ADDR7 << 1) | (2u << I2C_CR2_NBYTES_Pos) | I2C_CR2_AUTOEND | I2C_CR2_START;
-    if (!i2c_wait(I2C_ISR_TXIS)) return false;
-    I2C1->TXDR = reg;
-    if (!i2c_wait(I2C_ISR_TXIS)) return false;
-    I2C1->TXDR = val;
-    if (!i2c_wait(I2C_ISR_STOPF)) return false;
-    I2C1->ICR = I2C_ICR_STOPCF;
-    return true;
+    const uint8_t b[2] = { reg, val };
+    return i2c1_write(TCPP_ADDR7, b, 2u);
 }
 
 static bool tcpp_read(uint8_t reg, uint8_t *val)
 {
-    I2C1->ICR = 0xFFFFFFFFu;
-    I2C1->CR2 = (TCPP_ADDR7 << 1) | (1u << I2C_CR2_NBYTES_Pos) | I2C_CR2_START;
-    if (!i2c_wait(I2C_ISR_TXIS)) return false;
-    I2C1->TXDR = reg;
-    if (!i2c_wait(I2C_ISR_TC)) return false;
-    I2C1->CR2 = (TCPP_ADDR7 << 1) | I2C_CR2_RD_WRN | (1u << I2C_CR2_NBYTES_Pos) |
-                I2C_CR2_AUTOEND | I2C_CR2_START;
-    if (!i2c_wait(I2C_ISR_RXNE)) return false;
-    *val = (uint8_t)I2C1->RXDR;
-    if (!i2c_wait(I2C_ISR_STOPF)) return false;
-    I2C1->ICR = I2C_ICR_STOPCF;
-    return true;
+    return i2c1_read_reg(TCPP_ADDR7, reg, val, 1u);
 }
 
 #define TCPP_REG_FLAG       0x02u
