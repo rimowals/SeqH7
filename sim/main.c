@@ -717,6 +717,8 @@ static void build_menu(HWND w)
         "F11 = fill,  Delete = anuluj zadanie,  strzalki lewo / prawo = sekcja",
         "1..8 = mute partii w banku,  9 / 0 = bank partii",
         "+ / -, strzalki gora / dol = tempo (Shift 10, Ctrl 0.01)",
+        "SECTIONS: strzalki, Enter, Insert, Delete, [ ] = pole, + / - = zmiana",
+        "Ctrl+Z / Ctrl+Y = cofnij / ponow,  Ctrl+C / X / V = pattern,  M = menu",
         "T = zmiana na takcie / na koncu sekcji,  K = metronom,  L = wyjscia metronomu",
         "Ctrl+1..6 = ekrany,  Esc = wstecz,  Backspace = czysc monitor",
     };
@@ -743,6 +745,9 @@ static uint8_t hid_usage(WPARAM vk)
     case VK_SPACE:       return 0x2C;
     case VK_OEM_MINUS:   return 0x2D;
     case VK_OEM_PLUS:    return 0x2E;
+    case VK_OEM_4:       return 0x2F;                   /* [ ] */
+    case VK_OEM_6:       return 0x30;
+    case VK_INSERT:      return 0x49;
     case VK_HOME:        return 0x4A;
     case VK_PRIOR:       return 0x4B;
     case VK_DELETE:      return 0x4C;
@@ -766,7 +771,7 @@ static void key_down(WPARAM vk, bool repeat)
     if (GetKeyState(VK_SHIFT) & 0x8000)   mods |= 0x02;
     if (vk == VK_BACK) { mon_clear_at = mon_head; return; }
     /* the board sees no key repeat; here it is handy for the tempo */
-    if (ctl_from_hid_key(hid_usage(vk), mods, &c) && (!repeat || c.action == CTL_TEMPO_DELTA || c.action == CTL_UP || c.action == CTL_DOWN)) app_command(&c);
+    if (ctl_from_hid_key(hid_usage(vk), mods, &c) && (!repeat || c.action == CTL_VALUE_DELTA || c.action == CTL_UP || c.action == CTL_DOWN)) app_command(&c);
 }
 
 static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)

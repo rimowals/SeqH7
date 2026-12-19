@@ -2,7 +2,6 @@
  * projects.c - see projects.h.
  */
 #include "projects.h"
-#include "board.h"
 #include <stdio.h>
 #include <string.h>
 
@@ -24,9 +23,11 @@ static uint8_t          loaded;                 /* pool for the next project */
 static projects_entry_t list[PROJECTS_MAX];
 static int              count;
 
-void projects_init(void)
+size_t projects_memory_size(void) { return (sizeof(memory_t) + 31u) & ~(size_t)31u; }
+
+void projects_init(void *memory)
 {
-    mem = board_memory(sizeof *mem);
+    mem = memory;
     loaded = 0u;
     count = 0;
 }

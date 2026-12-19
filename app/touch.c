@@ -11,6 +11,7 @@ typedef struct {
     ui_target_t target;
     int         arg;
     int16_t     x, y;           /* last position */
+    int16_t     from_x, from_y; /* where it came down */
     int         anchor;         /* x - y where the last drag step was made */
     uint32_t    since;
 } finger_t;
@@ -60,6 +61,12 @@ void touch_update(const board_touch_t *t, int n, uint32_t now, touch_handler_t h
             f->anchor += steps * TOUCH_DRAG_STEP;
             if (handler(TOUCH_DRAG, f->target, f->arg, steps)) f->phase = DRAGGED;
         }
+        int dx = f->from_x - f->x, dy = f->from_y - f->y, ax = dx < 0 ? -dx : dx, ay = dy < 0 ? -dy : dy;
+        if (f->phase == PRESSED && (ax >= TOUCH_SWIPE || ay >= TOUCH_SWIPE)) {
+            bool used = ax > ay ? handler(TOUCH_SWIPE_X, f->target, f->arg, dx > 0 ? 1 : -1)
+                                : handler(TOUCH_SWIPE_Y, f->target, f->arg, dy > 0 ? 1 : -1);
+            if (used) f->phase = DONE;
+        }
         if (f->phase == PRESSED && (uint32_t)(now - f->since) >= TOUCH_HOLD_MS && on_target(f)) {
             if (handler(TOUCH_HOLD, f->target, f->arg, 0)) f->phase = DONE;
         }
@@ -76,6 +83,8 @@ void touch_update(const board_touch_t *t, int n, uint32_t now, touch_handler_t h
         slot->id = t[k].id;
         slot->x = t[k].x;
         slot->y = t[k].y;
+        slot->from_x = slot->x;
+        slot->from_y = slot->y;
         slot->anchor = slot->x - slot->y;
         slot->since = now;
         slot->target = ui_hit(slot->x, slot->y, &slot->arg);

@@ -17,6 +17,9 @@
 #include "ui.h"
 #include "touch.h"
 #include "projects.h"
+#include "sections.h"
+#include "song_edit.h"
+#include "app_priv.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
@@ -71,12 +74,19 @@ static bool         ask_destructive;
 static char         ask_name[PROJECT_NAME_BYTES], ask_title[96];
 static const char  *ask_line1, *ask_line2;
 
+static bool           menu_open;
+static ui_menu_item_t menu[UI_MENU_MAX];
+static int            menu_count, menu_sel;
+
+static uint8_t      start_soon = SEQ_NONE;          /* start when the engine has taken this section */
+
 static ui_model_t   model;
 static uint32_t     ui_at;
 
 /* ---- messages ------------------------------------------------------------- */
 
-static void say(const char *fmt, ...)
+#define say app_say
+void app_say(const char *fmt, ...)
 {
     va_list ap;
     va_start(ap, fmt);
@@ -90,6 +100,41 @@ const char *app_message(void) { return message; }
 static const char *sec_name(uint8_t s) { return seq_section_name(song, s); }
 
 static unsigned long bar_of(uint32_t pos) { return pos / seq_song_bar_ticks(song) + 1u; }
+
+/* ---- changes of the song (song_edit.h) ------------------------------------- */
+
+const seq_song_t *app_song(void) { return song; }
+
+void app_edited(void)
+{
+    seq_status_t st;
+    seq_engine_status(&st);
+    song = edit_song();
+    seq_engine_change_song(song, edit_map());
+    unsaved = true;
+    /* the section it would start with is gone (only possible while stopped) */
+    if (!st.running && st.section < SEQ_MAX_SECTIONS && edit_map()[st.section] == SEQ_NONE) {
+        seq_engine_request_section(seq_slot_section(song, 0));
+    }
+    while (section_bank > 0u && section_bank * CTL_BANK_SIZE >= seq_slot_count(song)) section_bank--;
+}
+
+bool app_sections_free(const uint8_t *map, const char *what)
+{
+    seq_status_t st;
+    seq_engine_status(&st);
+    if (!st.running) return true;
+    const uint8_t used[4] = { st.section, st.pending, st.in_fill ? st.fill_target : SEQ_NONE, st.in_fill ? st.fill_from : SEQ_NONE };
+    for (int i = 0; i < 4; i++) {
+        if (used[i] >= SEQ_MAX_SECTIONS || map[used[i]] != SEQ_NONE) continue;
+        say("%s: %s %s", what, sec_name(used[i]), i == 0 ? "plays now" : "is waiting to play");
+        return false;
+    }
+    return true;
+}
+
+uint8_t app_part_bank(void) { return part_bank; }
+void    app_show_part_bank(uint8_t bank) { part_bank = bank; }
 
 /* ---- controls ------------------------------------------------------------ */
 
@@ -138,6 +183,28 @@ static void request_section(uint8_t s)
     seq_engine_request_section(s);
     if (playing) say("%s: enters at bar %lu", sec_name(s), bar_of(c.target_pos));
     else         say("Start section: %s", sec_name(s));
+}
+
+void app_start_section(uint8_t s)
+{
+    if (opening) return;
+    if (seq_section_is_fill(song, s)) {
+        say("%s is a fill: it plays before a change of section", sec_name(s));
+        return;
+    }
+    bool playing = seq_engine_running();
+    request_section(s);
+    if (!playing) start_soon = s;           /* the engine takes the section first */
+}
+
+static void start_waiting(void)
+{
+    seq_status_t st;
+    if (start_soon == SEQ_NONE) return;
+    seq_engine_status(&st);
+    if (!st.running && !opening && st.section != start_soon) return;
+    start_soon = SEQ_NONE;
+    if (!st.running && !opening) transport(true);
 }
 
 static void section_button(int button)          /* 0..7 in the bank */
@@ -339,7 +406,12 @@ static void finish_open(void)
         return;
     }
     projects_use();
-    song = s;
+    song = edit_load(s);                    /* s is in use until here, not the version this overwrites */
+    (void)seq_engine_set_song(song);
+    sections_reset();
+    if (screen == UI_SCREEN_SECTION) screen = UI_SCREEN_SECTIONS;
+    sections_layer(false);
+    menu_open = false;
     use_settings(&opening_set);
     snprintf(project, sizeof project, "%s", s->name);
     saved = true;
@@ -443,27 +515,137 @@ static void check_card(uint32_t now)
     }
 }
 
+/* ---- menu ----------------------------------------------------------------- */
+
+static void show_tab(int tab);
+
+/* The last command is always PANIC, the one before it REDO. */
+static const struct { const char *name; section_op_t op; } section_menu[] = {
+    { "New section", SEC_NEW },             { "New fill", SEC_NEW_FILL },
+    { "Duplicate section", SEC_DUPLICATE }, { "Start section", SEC_START },
+    { "Clear section", SEC_CLEAR },         { "Delete section", SEC_DELETE },
+    { "Copy pattern", SEC_COPY },           { "Paste pattern", SEC_PASTE },
+    { "Cut pattern", SEC_CUT },             { "Clear pattern", SEC_ERASE },
+};
+#define SECTION_MENU (int)(sizeof section_menu / sizeof section_menu[0])
+
+static bool on_sections(void) { return screen == UI_SCREEN_SECTIONS || screen == UI_SCREEN_SECTION; }
+
+static void menu_add(const char *name, bool on)
+{
+    menu[menu_count].name = name;
+    menu[menu_count++].off = !on;
+}
+
+static void toggle_menu(void)
+{
+    if (ask != ASK_NOTHING) return;
+    menu_open = !menu_open;
+    if (!menu_open) return;
+    menu_count = menu_sel = 0;
+    if (on_sections()) {
+        for (int i = 0; i < SECTION_MENU; i++) menu_add(section_menu[i].name, true);
+    } else {
+        menu_add("Save project", card == STORAGE_READY);
+        menu_add("Save as a new project", card == STORAGE_READY);
+        menu_add("Open a project", card == STORAGE_READY);
+        menu_add("Unmute all parts", true);
+    }
+    menu_add("Redo", edit_undo_map(1) != 0);
+    menu_add("PANIC: all notes off", true);
+}
+
+static void menu_do(int i)
+{
+    if (i >= menu_count) return;
+    menu_open = false;
+    if (i == menu_count - 1) {
+        seq_engine_request_panic();
+        say("PANIC: all notes off");
+    } else if (i == menu_count - 2) {
+        sections_undo(1);
+    } else if (on_sections()) {
+        sections_do(section_menu[i].op);
+    } else if (i == 0) {
+        save_project(false);
+    } else if (i == 1) {
+        save_project(true);
+    } else if (i == 2) {
+        show_tab(5);
+    } else {
+        for (uint8_t p = 0; p < song->part_count; p++) seq_engine_set_mute(p, false);
+        say("All parts play");
+    }
+}
+
+static void menu_key(int action)
+{
+    int i = menu_sel + (action == CTL_LEFT ? -1 : action == CTL_RIGHT ? 1 : action == CTL_UP ? -2 : action == CTL_DOWN ? 2 : 0);
+    if (i >= 0 && i < menu_count) menu_sel = i;
+    if (action == CTL_ENTER) menu_do(menu_sel);
+}
+
+static void undo(int dir)
+{
+    if (ask != ASK_NOTHING || opening) return;
+    menu_open = false;
+    sections_undo(dir);
+}
+
 /* ---- screens -------------------------------------------------------------- */
 
 static void show_tab(int tab)
 {
     static const char *name[6] = { "PLAY", "SECTIONS", "PATTERN", "SONG", "PARTS", "SYSTEM" };
-    if (tab != 0 && tab != 5) {
+    if (tab != 0 && tab != 1 && tab != 5) {
         say("%s: Coming soon", name[tab]);
         return;
     }
     ask = ASK_NOTHING;
+    menu_open = false;
     if (tab == 5 && screen != UI_SCREEN_FILES && card == STORAGE_READY) {
         int i = projects_find(project);
         if (i >= 0) file_sel = i;
     }
-    screen = tab == 5 ? UI_SCREEN_FILES : UI_SCREEN_PLAY;
+    screen = tab == 5 ? UI_SCREEN_FILES : tab == 1 ? UI_SCREEN_SECTIONS : UI_SCREEN_PLAY;
+    sections_layer(false);
 }
 
 static void back(void)
 {
     if (ask != ASK_NOTHING) answer(false);
-    else                    screen = UI_SCREEN_PLAY;
+    else if (menu_open)     menu_open = false;
+    else                    show_tab(screen == UI_SCREEN_SECTION ? 1 : 0);
+}
+
+static void open_layer(void)
+{
+    screen = UI_SCREEN_SECTION;
+    sections_layer(true);
+}
+
+static void section_key(const struct ctl_cmd *cmd)
+{
+    int v = cmd->value;
+    switch (cmd->action) {
+    case CTL_UP:          sections_move(0, -1); break;
+    case CTL_DOWN:        sections_move(0, 1); break;
+    case CTL_LEFT:        sections_move(-1, 0); break;
+    case CTL_RIGHT:       sections_move(1, 0); break;
+    case CTL_PAGE:        sections_page(v); break;
+    case CTL_FIRST:       sections_end(-1); break;
+    case CTL_LAST:        sections_end(1); break;
+    case CTL_ENTER:       if (sections_enter()) open_layer(); break;
+    case CTL_INSERT:      sections_do(SEC_INSERT); break;
+    case CTL_DELETE:      sections_do(SEC_ERASE); break;
+    case CTL_COPY:        sections_do(SEC_COPY); break;
+    case CTL_CUT:         sections_do(SEC_CUT); break;
+    case CTL_PASTE:       sections_do(SEC_PASTE); break;
+    case CTL_PARAM:       sections_next_param(v); break;
+    case CTL_KNOB:        sections_change(cmd->index, v, VALUE_KNOB); break;
+    case CTL_VALUE_DELTA: sections_change(-1, v / 100 ? v / 100 : v > 0 ? 1 : -1, VALUE_KEY); break;
+    default:              break;
+    }
 }
 
 /* Keys that depend on the screen. */
@@ -473,8 +655,14 @@ static void key(const struct ctl_cmd *cmd)
         if (cmd->action == (ask_destructive ? CTL_DELETE : CTL_ENTER)) answer(true);
         return;
     }
+    if (menu_open)     { menu_key(cmd->action); return; }
+    if (on_sections()) { section_key(cmd); return; }
     bool play = screen == UI_SCREEN_PLAY;
     switch (cmd->action) {
+    case CTL_VALUE_DELTA: nudge_tempo(cmd->value); break;
+    case CTL_PAGE:   if (play) set_part_bank(part_bank + cmd->value); else move_file(cmd->value * UI_FILE_ROWS); break;
+    case CTL_FIRST:  if (play) set_part_bank(0); else move_file(-PROJECTS_MAX); break;
+    case CTL_LAST:   if (play) set_part_bank((int)PART_BANKS - 1); else move_file(PROJECTS_MAX); break;
     case CTL_UP:     if (play) nudge_tempo(cmd->value); else move_file(-1); break;
     case CTL_DOWN:   if (play) nudge_tempo(cmd->value); else move_file(1); break;
     case CTL_LEFT:   if (play) step_section(-1); else move_file(-UI_FILE_ROWS); break;
@@ -509,7 +697,12 @@ void app_command(const struct ctl_cmd *cmd)
     case CTL_TAB:           show_tab(cmd->value); break;
     case CTL_BACK:          back(); break;
     case CTL_SAVE:          if (ask == ASK_NOTHING) save_project(false); break;
+    case CTL_UNDO:          undo(-1); break;
+    case CTL_REDO:          undo(1); break;
+    case CTL_MENU:          toggle_menu(); break;
     case CTL_UP: case CTL_DOWN: case CTL_LEFT: case CTL_RIGHT: case CTL_ENTER: case CTL_DELETE:
+    case CTL_INSERT: case CTL_COPY: case CTL_CUT: case CTL_PASTE: case CTL_PARAM: case CTL_KNOB:
+    case CTL_VALUE_DELTA: case CTL_PAGE: case CTL_FIRST: case CTL_LAST:
                             key(cmd); break;
     default:                break;
     }
@@ -548,8 +741,8 @@ static void on_tap(ui_target_t target, int arg)
     case UI_PART_BANK:    set_part_bank(arg); break;
     case UI_TAB:
         if (arg < 6)       show_tab(arg);
-        else if (arg == 6) say("UNDO: Coming soon");
-        else if (arg == 7) say("MENU: Coming soon");
+        else if (arg == 6) undo(-1);
+        else if (arg == 7) toggle_menu();
         else               back();
         break;
     case UI_FILE: {
@@ -562,16 +755,32 @@ static void on_tap(ui_target_t target, int arg)
     case UI_FILE_ACTION:  file_action(arg); break;
     case UI_VIEW:         if (arg) say("%s: Coming soon", ui_view_name[arg]); break;
     case UI_CONFIRM:      answer(arg == 1); break;
+    case UI_PARAM:        sections_param(arg); break;
+    case UI_CORNER:       if (screen == UI_SCREEN_SECTION) sections_page(1); else set_part_bank(part_bank + 1); break;
+    case UI_CELL:         if (sections_tap(arg / 9, arg % 9)) open_layer(); break;
+    case UI_LAYER_PART:   sections_tap_part(arg); break;
+    case UI_SECTION_OP: {
+        static const section_op_t op[4] = { SEC_START, SEC_DUPLICATE, SEC_CLEAR, SEC_DELETE };
+        sections_do(op[arg]);
+        break;
+    }
+    case UI_MENU_ITEM:    menu_do(arg); break;
     default:              break;
     }
 }
 
-static bool on_hold(ui_target_t target)
+static bool on_hold(ui_target_t target, int arg)
 {
     switch (target) {
     case UI_CLICK:        cycle_click_output(); return true;
     case UI_SECTION_BANK: step_section_bank(-1); return true;
-    case UI_SECTION:      show_tab(1); return true;
+    case UI_SECTION:
+        sections_select(seq_slot_section(song, (uint8_t)(section_bank * CTL_BANK_SIZE + (unsigned)arg)));
+        show_tab(1);
+        return true;
+    case UI_CELL:         sections_pick(arg / 9, arg % 9); toggle_menu(); return true;
+    case UI_LAYER_PART:   if (arg != model.sel_part) sections_tap_part(arg); toggle_menu(); return true;
+    case UI_TAB:          if (arg != 6) return false; undo(1); return true;
     case UI_PART:         show_tab(4); return true;
     default:              return false;         /* still a tap when the finger goes up */
     }
@@ -582,8 +791,20 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
     switch (e) {
     case TOUCH_DOWN: return on_down(target, arg);
     case TOUCH_TAP:  on_tap(target, arg); return true;
-    case TOUCH_HOLD: return on_hold(target);
+    case TOUCH_HOLD: return on_hold(target, arg);
+    case TOUCH_SWIPE_Y:
+        if (target != UI_CELL) return false;
+        sections_page(steps);
+        return true;
+    case TOUCH_SWIPE_X:
+        if (target != UI_CELL) return false;
+        set_part_bank(part_bank + steps);
+        return true;
     case TOUCH_DRAG:
+        if (target == UI_PARAM) {
+            sections_change(arg, steps, VALUE_DRAG);
+            return true;
+        }
         if (target != UI_TEMPO) return false;
         nudge_tempo(steps * 100);
         return true;
@@ -663,6 +884,10 @@ static void draw(uint32_t now)
     if (notice && (uint32_t)(now - notice_at) >= NOTICE_MS) notice = 0;
 
     model.screen = screen;
+    sections_model(&model);
+    model.menu = menu_open ? menu : 0;
+    model.menu_count = menu_count;
+    model.menu_sel = menu_sel;
     model.confirm.title = ask != ASK_NOTHING ? ask_title : 0;
     model.confirm.line1 = ask_line1;
     model.confirm.line2 = ask_line2;
@@ -676,6 +901,7 @@ static void draw(uint32_t now)
     model.file = file_sel;
     model.song = song;
     seq_engine_status(&model.st);
+    if (model.st.song != song) return;      /* changed a moment ago: section numbers of two versions */
     model.has_change = seq_engine_change(&model.change);
     model.switch_mode = seq_engine_switch_mode();
     seq_engine_get_click(&model.click);
@@ -703,7 +929,11 @@ static void draw(uint32_t now)
 
 static void setup(const seq_song_t *s)
 {
-    song = s;
+    song = edit_load(s);
+    sections_reset();
+    sections_layer(false);
+    menu_open = false;
+    start_soon = SEQ_NONE;
     snprintf(project, sizeof project, "%s", s->name ? s->name : "Project");
     saved = unsaved = false;
     ask = ASK_NOTHING;
@@ -726,7 +956,10 @@ static void setup(const seq_song_t *s)
 
 static void setup_card(void)
 {
-    projects_init();
+    size_t n = projects_memory_size();
+    uint8_t *mem = board_memory((uint32_t)(n + edit_memory_size()));
+    projects_init(mem);
+    edit_init(mem ? mem + n : 0);
     file_sel = 0;
     card = storage_state();
     card_at = board_millis();
@@ -807,6 +1040,7 @@ void app_poll(void)
 
     check_card(now);
     finish_open();
+    start_waiting();
 
     leds(now);
     update_activity(now);

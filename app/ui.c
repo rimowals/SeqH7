@@ -17,6 +17,8 @@
 
 static const ui_model_t *m;
 static uint32_t tick;               /* the tick sounding now */
+static uint8_t  order[SEQ_MAX_SECTIONS];    /* SECTIONS: the list, fills at the end */
+static int      sel_row;                    /* the chosen section in it */
 
 static int col(int c) { return 4 + 88 * c; }       /* c = 0..8 */
 
@@ -58,7 +60,7 @@ static void z_tempo(int arg)
     (void)arg;
     char b[24];
     gfx_rect(268, 2, 84, 48, C_PANEL1);
-    gfx_frame(268, 2, 84, 48, 2, C_CYAN);           /* PLAY: tempo is the active parameter */
+    if (m->screen == UI_SCREEN_PLAY) gfx_frame(268, 2, 84, 48, 2, C_CYAN);      /* tempo is the active parameter */
     snprintf(b, sizeof b, "%u.%02u", m->tempo_x100 / 100u, m->tempo_x100 % 100u);
     gfx_text(310, 4, 24, C_WHITE, GFX_CENTER, 0, b);
     snprintf(b, sizeof b, "%u/%u INT", m->song->meter_num, m->song->meter_den);
@@ -76,10 +78,20 @@ static void z_project(int arg)
                  m->unsaved ? "not saved" : m->saved ? "saved" : "built-in song");
         return;
     }
-    gfx_text(364, 6, 24, C_WHITE, GFX_LEFT, 13, seq_section_name(m->song, m->st.section));
-    if (m->has_change) snprintf(b, sizeof b, "→%s", seq_section_name(m->song, m->change.target));
-    else               snprintf(b, sizeof b, "%s", m->st.running ? "playing" : "stopped");
-    gfx_text(364, 30, 16, m->has_change ? C_AMBER : C_DIM, GFX_LEFT, 20, b);
+    gfx_text(364, 6, 24, !m->st.running ? C_WHITE : m->st.in_fill ? C_VIOLET : C_GREEN, GFX_LEFT, 13,
+             seq_section_name(m->song, m->st.section));
+    if (!m->has_change) {
+        gfx_text(364, 30, 16, C_DIM, GFX_LEFT, 20, m->st.running ? "playing" : "stopped");
+        return;
+    }
+    char left[24];
+    bool bars = m->change.beats_left > 8u;
+    unsigned long n = bars ? (m->change.ticks_left + m->st.bar_len - 1u) / m->st.bar_len : m->change.beats_left;
+    snprintf(left, sizeof left, " in %lu %s%s", n, bars ? "bar" : "beat", n == 1u ? "" : "s");
+    snprintf(b, sizeof b, "→%s", seq_section_name(m->song, m->change.target));
+    int room = 20 - gfx_len(left), len = gfx_len(b) < room ? gfx_len(b) : room;
+    gfx_text(364, 30, 16, C_AMBER, GFX_LEFT, room, b);
+    gfx_text(364 + 8 * len, 30, 16, C_AMBER, GFX_LEFT, 0, left);
 }
 
 static void z_switch(int arg)
@@ -317,12 +329,17 @@ const char *const ui_file_action_name[UI_FILE_ACTIONS] = {
 };
 const char *const ui_view_name[6] = { "FILES", "METRONOME", "MIDI/SYNC", "MAPPING", "DEVICES", "DISPLAY" };
 
-static void param(int c, const char *label, const char *value, bool big)
+static void param_color(int c, const char *label, const char *value, bool big, uint16_t bg, uint16_t fg)
 {
     int x = col(c);
-    gfx_rect(x, 56, 84, 48, C_PANEL2);
-    gfx_text(x + 42, 60, 16, C_DIM, GFX_CENTER, 0, label);
-    gfx_text(x + 42, big ? 78 : 82, big ? 24 : 16, C_WHITE, GFX_CENTER, big ? 6 : 10, value);
+    gfx_rect(x, 56, 84, 48, bg);
+    gfx_text(x + 42, 60, 16, bg == C_CYAN ? C_BLACK : C_DIM, GFX_CENTER, 0, label);
+    gfx_text(x + 42, big ? 78 : 82, big ? 24 : 16, fg, GFX_CENTER, big ? 6 : 10, value);
+}
+
+static void param(int c, const char *label, const char *value, bool big)
+{
+    param_color(c, label, value, big, C_PANEL2, C_WHITE);
 }
 
 static void z_file_params(int arg)
@@ -388,6 +405,201 @@ static void z_view(int i)
     gfx_text(750, y + 14, 16, i == 0 ? C_BLACK : C_EMPTY, GFX_CENTER, 0, ui_view_name[i]);
 }
 
+/* ---- SECTIONS ---------------------------------------------------------------------------- */
+
+static const char *const bank_name[4] = { "1–8", "9–16", "17–24", "25–32" };
+
+static bool part_muted(int p) { return (m->mute_mask >> p) & 1u; }
+
+/* "4 bar", "3 beat"; other lengths in sixteenths or ticks */
+static void length_text(char *b, size_t n, uint32_t ticks)
+{
+    uint32_t bar = m->st.bar_len, beat = m->st.beat_len, step = SEQ_PPQN / 4u;
+    if (ticks % bar == 0u)       snprintf(b, n, "%lu bar", (unsigned long)(ticks / bar));
+    else if (ticks % beat == 0u) snprintf(b, n, "%lu beat", (unsigned long)(ticks / beat));
+    else if (ticks % step == 0u) snprintf(b, n, "%lu/16", (unsigned long)(ticks / step));
+    else                         snprintf(b, n, "%lu tick", (unsigned long)ticks);
+}
+
+/* the length of the section divided into repeats of the pattern */
+static void repeats_bar(int x, int y, int h, uint32_t section, uint32_t clip, uint16_t c)
+{
+    uint32_t n = (section + clip - 1u) / clip;
+    if (n > 19u) {                              /* too many to see */
+        gfx_rect(x, y, 76, h, c);
+        return;
+    }
+    for (uint32_t i = 0; i < n; i++) {
+        int from = (int)((uint64_t)78u * i * clip / section);
+        int to = i + 1u == n ? 78 : (int)((uint64_t)78u * (i + 1u) * clip / section);
+        gfx_rect(x + from, y, to - from > 2 ? to - from - 2 : 1, h, c);
+    }
+}
+
+static void z_param(int i)
+{
+    static const char *const label[UI_PARAMS] = { "NAME", "LENGTH", "FILL", "TRANSP.", "INIT", "POSITION", "TYPE", "HOTKEY" };
+    char b[80];
+    uint8_t s = m->sel_section;
+    const seq_section_t *sec = &m->song->sections[s];
+    bool fill = seq_section_is_fill(m->song, s), dim = false;
+    int slots = seq_slot_count(m->song);
+    switch (i) {
+    case UI_P_NAME:     snprintf(b, sizeof b, "%s", seq_section_name(m->song, s)); break;
+    case UI_P_LENGTH:   snprintf(b, sizeof b, "%u bar", sec->bars); break;
+    case UI_P_FILL:     snprintf(b, sizeof b, "%s", fill ? "—" : sec->fill == SEQ_NONE ? "none" : seq_section_name(m->song, sec->fill)); break;
+    case UI_P_TRANSP:   snprintf(b, sizeof b, "0"); dim = true; break;
+    case UI_P_INIT:     snprintf(b, sizeof b, "none"); dim = true; break;
+    case UI_P_POSITION: snprintf(b, sizeof b, "%d", fill ? sel_row - slots + 1 : sel_row + 1); break;
+    case UI_P_TYPE:     snprintf(b, sizeof b, "%s", fill ? "fill" : "section"); break;
+    default:
+        dim = true;
+        if (fill)             snprintf(b, sizeof b, "—");
+        else if (sel_row < 8) snprintf(b, sizeof b, "F%d", sel_row + 1);
+        else                  snprintf(b, sizeof b, "%d: F%d", sel_row / 8 + 1, sel_row % 8 + 1);      /* bank, key */
+        break;
+    }
+    bool on = i == m->param;
+    param_color(i, label[i], b, i != UI_P_TYPE && gfx_len(b) <= 6, on ? C_CYAN : C_PANEL2, on ? C_BLACK : dim ? C_DIM : C_WHITE);
+}
+
+static void z_corner(int arg)
+{
+    (void)arg;
+    char b[24];
+    if (m->screen == UI_SCREEN_SECTIONS) {
+        param_color(8, "PARTS", bank_name[m->part_bank], false, C_PANEL1, C_WHITE);
+        return;
+    }
+    snprintf(b, sizeof b, "%d of %u", sel_row + 1, m->song->section_count);
+    param_color(8, "SECTION", b, false, C_PANEL1, C_WHITE);
+}
+
+static void z_head(int c)
+{
+    char b[80];
+    int p = m->part_bank * 8 + c;
+    if (c == 8) {
+        gfx_text(750, 116, 16, C_DIM, GFX_CENTER, 0, "SECTION");
+        return;
+    }
+    gfx_rect(col(c), 112, 84, 24, C_PANEL1);
+    if (p < m->song->part_count) snprintf(b, sizeof b, "%d %s", p + 1, seq_part_name(m->song, (uint8_t)p));
+    else                         snprintf(b, sizeof b, "%d", p + 1);
+    gfx_text(col(c) + 4, 116, 16, p >= m->song->part_count || part_muted(p) ? C_EMPTY : C_WHITE, GFX_LEFT, 10, b);
+}
+
+static void section_name_cell(int y, int i)
+{
+    char b[80];
+    if (i == m->song->section_count) {
+        gfx_frame(708, y, 84, 48, 1, C_PANEL2);
+        gfx_text(750, y + 16, 16, C_DIM, GFX_CENTER, 0, "+ NEW");
+        return;
+    }
+    if (i > m->song->section_count) return;
+    uint8_t s = order[i];
+    bool fill = seq_section_is_fill(m->song, s), sel = i == sel_row;
+    bool playing = m->st.running && m->st.section == s, waits = m->has_change && m->change.target == s;
+    uint16_t bg = sel && m->on_name ? C_CYAN : playing ? (m->st.in_fill ? C_VIOLET : C_GREEN) : C_PANEL1;
+    uint16_t fg = bg != C_PANEL1 ? C_BLACK : waits ? C_AMBER : fill ? C_VIOLET : C_WHITE;
+    gfx_rect(708, y, 84, 48, bg);
+    if (sel)        gfx_frame(708, y, 84, 48, 2, C_CYAN);
+    else if (waits) gfx_frame(708, y, 84, 48, 2, C_AMBER);
+    if (fill) snprintf(b, sizeof b, "%s", seq_section_name(m->song, s));
+    else      snprintf(b, sizeof b, "%d %s", i + 1, seq_section_name(m->song, s));
+    gfx_text(713, y + 5, 16, fg, GFX_LEFT, 9, b);
+    snprintf(b, sizeof b, "%u bar", m->song->sections[s].bars);
+    gfx_text(786, y + 27, 16, bg != C_PANEL1 ? C_BLACK : C_DIM, GFX_RIGHT, 0, b);
+    if (sel && m->on_name && playing) gfx_play(713, y + 27, 14, C_BLACK);       /* the cyan hides the green */
+}
+
+static void z_cell(int arg)
+{
+    char b[24];
+    int row = arg / 9, c = arg % 9, y = 140 + 52 * row, i = sel_row / UI_SECTION_ROWS * UI_SECTION_ROWS + row;
+    if (c == 8) {
+        section_name_cell(y, i);
+        return;
+    }
+    if (i >= m->song->section_count) return;
+    int x = col(c), p = m->part_bank * 8 + c;
+    uint8_t s = order[i];
+    const seq_clip_t *clip = m->song->sections[s].pattern[p];
+    bool sel = i == sel_row && !m->on_name && p == m->sel_part, mute = part_muted(p);
+    if (clip == 0) {
+        if (sel) gfx_rect(x, y, 84, 48, C_CYAN);
+        else     gfx_frame(x, y, 84, 48, 1, C_PANEL1);
+        if (p < m->song->part_count) gfx_text(x + 42, y + 16, 16, sel ? C_BLACK : C_EMPTY, GFX_CENTER, 0, "+");
+        return;
+    }
+    uint32_t len = seq_section_ticks(m->song, s);
+    uint16_t fg = sel ? C_BLACK : mute ? C_EMPTY : C_WHITE;
+    gfx_rect(x, y, 84, 48, sel ? C_CYAN : mute ? C_PANEL1 : C_PANEL2);
+    length_text(b, sizeof b, clip->length);
+    gfx_text(x + 4, y + 5, 16, fg, GFX_LEFT, 0, b);
+    if (len % clip->length != 0u) gfx_text(x + 80, y + 5, 16, fg, GFX_RIGHT, 0, "≠");
+    repeats_bar(x + 4, y + 30, 10, len, clip->length, sel ? C_BLACK : mute ? C_LINE : C_DATA);
+}
+
+/* one section, all 32 parts */
+static void z_layer_part(int p)
+{
+    char b[80];
+    int x = col(p % 8), y = 112 + 60 * (p / 8);
+    const seq_clip_t *clip = m->song->sections[m->sel_section].pattern[p];
+    bool sel = p == m->sel_part, exists = p < m->song->part_count, off = part_muted(p) || !exists;
+    uint16_t fg = sel ? C_BLACK : off ? C_EMPTY : C_WHITE, dim = sel ? C_BLACK : off ? C_EMPTY : C_DIM;
+    if (sel)       gfx_rect(x, y, 84, 56, C_CYAN);
+    else if (clip) gfx_rect(x, y, 84, 56, off ? C_PANEL1 : C_PANEL2);
+    else           gfx_frame(x, y, 84, 56, 1, C_PANEL1);
+    snprintf(b, sizeof b, "%d", p + 1);
+    gfx_text(x + 4, y + 3, 16, dim, GFX_LEFT, 0, b);
+    if (exists) gfx_text(x + 4 + (p >= 9 ? 18 : 10), y + 3, 16, clip ? fg : dim, GFX_LEFT, p >= 9 ? 7 : 8, seq_part_name(m->song, (uint8_t)p));
+    if (clip == 0) {
+        if (exists) gfx_text(x + 42, y + 26, 16, dim, GFX_CENTER, 0, "+");
+        return;
+    }
+    uint32_t len = seq_section_ticks(m->song, m->sel_section);
+    length_text(b, sizeof b, clip->length);
+    gfx_text(x + 4, y + 21, 16, fg, GFX_LEFT, 0, b);
+    if (len % clip->length != 0u) snprintf(b, sizeof b, "≠");
+    else                          snprintf(b, sizeof b, "×%lu", (unsigned long)(len / clip->length));
+    gfx_text(x + 80, y + 21, 16, fg, GFX_RIGHT, 0, b);
+    repeats_bar(x + 4, y + 42, 10, len, clip->length, sel ? C_BLACK : off ? C_LINE : C_DATA);
+}
+
+static void z_layer_bank(int i)
+{
+    bool on = i == m->part_bank;
+    int y = 112 + 60 * i;
+    if (on) gfx_frame(708, y, 84, 56, 2, C_CYAN);
+    else    gfx_rect(708, y, 84, 56, C_PANEL1);
+    gfx_text(750, y + 20, 16, on ? C_CYAN : C_DIM, GFX_CENTER, 0, bank_name[i]);
+}
+
+static void z_section_op(int i)
+{
+    static const char *const t[4] = { "START", "DUPLICATE", "CLEAR", "DELETE" };
+    int x = 4 + 176 * i;
+    gfx_frame(x, 352, 172, 48, 2, i == 3 ? C_RED : C_DIM);
+    gfx_text(x + 86, 368, 16, i == 3 ? C_RED : C_WHITE, GFX_CENTER, 0, t[i]);
+}
+
+/* ---- MENU -------------------------------------------------------------------------------- */
+
+static void z_menu_item(int i)
+{
+    if (i >= m->menu_count) return;
+    const ui_menu_item_t *it = &m->menu[i];
+    int x = i % 2 ? 356 : 4, y = 56 + 58 * (i / 2);
+    bool sel = i == m->menu_sel, red = i == m->menu_count - 1;
+    if (sel)      gfx_rect(x, y, 348, 54, C_CYAN);
+    else if (red) gfx_frame(x, y, 348, 54, 2, C_RED);
+    else          gfx_rect(x, y, 348, 54, it->off ? C_PANEL1 : C_PANEL2);
+    gfx_text(x + 16, y + 15, 24, sel ? C_BLACK : red ? C_RED : it->off ? C_EMPTY : C_WHITE, GFX_LEFT, 27, it->name);
+}
+
 /* ---- CONFIRM ---------------------------------------------------------------------------- */
 
 static void z_confirm_text(int arg)
@@ -422,6 +634,17 @@ static void z_ribbon(int arg)
         gfx_text(12, 406, 24, C_BLACK, GFX_LEFT, 65, m->message);
         return;
     }
+    bool table = m->screen == UI_SCREEN_SECTIONS, layer = m->screen == UI_SCREEN_SECTION;
+    if (!m->confirm.title && (m->menu || ((table || layer) && !m->controller))) {
+        const char *k = m->menu ? (m->keyboard ? "arrows: choose | Enter: do it | Esc, M: close" : "tap a command | BACK: close")
+                      : !m->keyboard ? (table ? "tap: choose | again: open | hold: MENU | swipe: next page | drag a field: change"
+                                              : "tap: choose | again: open | hold: MENU | drag a field: change")
+                      : table ? "arrows | Enter: open | Insert, Delete | [ ]: field | + -: change | M: MENU"
+                              : "arrows | PgUp PgDn: section | Insert, Delete | [ ]: field | + -: change";
+        gfx_rect(4, 406, 792, 24, C_PANEL1);
+        gfx_text(12, 410, 16, C_DIM, GFX_LEFT, 0, k);
+        return;
+    }
     if (m->confirm.title || m->screen == UI_SCREEN_FILES) {
         const char *k = !m->confirm.title ? (m->keyboard ? "Up/Down: choose | Enter: OPEN | Delete: DELETE | Ctrl+S: SAVE | Esc: PLAY"
                                                          : "tap: choose | tap again: OPEN | BACK: PLAY")
@@ -434,6 +657,8 @@ static void z_ribbon(int arg)
     const char *t = !m->controller ? "F1–F8: SECTIONS | 1–8: MUTE | F11: FILL | Up/Down: TEMPO"
                   : m->controller2 ? "S: SECTIONS | M: MUTE | SET + knob 8: TEMPO"
                                    : "upper: SECTIONS | lower: MUTE | knob 9: TEMPO";
+    if (table || layer) t = m->controller2 ? "knobs: row NAME–HOTKEY | S: SECTIONS | M: MUTE | SET + knob 8: TEMPO"
+                                           : "knobs: row NAME–HOTKEY | upper: SECTIONS | lower: MUTE | knob 9: TEMPO";
     bool tap = m->touch && !m->controller && !m->keyboard;
     if (tap) t = "tap: SECTIONS, MUTE, FILL | drag: TEMPO | tap NEXT: cancel";
     int w = m->controller ? 28 : 36;
@@ -447,8 +672,14 @@ static void z_tab(int i)
 {
     static const char *t[9] = { "PLAY", "SECTIONS", "PATTERN", "SONG", "PARTS", "SYSTEM", "UNDO", "MENU", "BACK" };
     int x = col(i);
-    bool play = m->screen == UI_SCREEN_PLAY, open = i == (play ? 0 : 5);
-    bool ready = i == 0 || i == 5 || (i == 8 && (!play || m->confirm.title));   /* the rest: later stages, dimmed */
+    bool play = m->screen == UI_SCREEN_PLAY, open = i == (play ? 0 : m->screen == UI_SCREEN_FILES ? 5 : 1);
+    /* PATTERN, SONG, PARTS: later stages, dimmed */
+    bool ready = i <= 1 || i == 5 || (i == 6 && m->can_undo) || i == 7 || (i == 8 && (!play || m->menu || m->confirm.title));
+    if (i == 7 && m->menu && !m->confirm.title) {
+        gfx_rect(x, 434, 84, 44, C_CYAN);
+        gfx_text(x + 42, 448, 16, C_BLACK, GFX_CENTER, 0, t[i]);
+        return;
+    }
     if (open)        gfx_rect(x, 434, 84, 44, C_WHITE);
     else if (i < 6)  gfx_rect(x, 434, 84, 44, ready ? C_PANEL2 : C_PANEL1);
     else             gfx_frame(x, 434, 84, 44, 2, ready ? C_DIM : C_PANEL2);
@@ -498,13 +729,48 @@ static const zone_arg_t confirm_zones[] = {
     { { 92, 264, 264, 88, z_confirm_button }, 0 }, { { 444, 264, 264, 88, z_confirm_button }, 1 },
 };
 
-enum { L_PLAY = 0, L_FILES, L_CONFIRM };
+enum { L_PLAY = 0, L_FILES, L_CONFIRM, L_SECTIONS, L_SECTION, L_MENU };
 static int layout;
+
+/* SECTIONS: 8 fields, the corner, then the table or the 32 parts of a section */
+#define N_TABLE   (9 + 9 + 9 * UI_SECTION_ROWS)
+#define N_LAYER   (9 + 32 + 4 + 4)
+
+static zone_t sections_zone(int i, int *arg)
+{
+    int x, y, w = 88, h;
+    void (*draw)(int);
+    if (i < 9) {
+        x = col(i); y = 56; h = 52; draw = i == 8 ? z_corner : z_param;
+        if (i == 8) { w = 92; i = 0; }
+    } else if (layout == L_SECTIONS && i < 18) {
+        i -= 9;
+        x = col(i); y = 112; h = 28; draw = z_head;
+        if (i == 8) w = 92;
+    } else if (layout == L_SECTIONS) {
+        i -= 18;
+        x = col(i % 9); y = 140 + 52 * (i / 9); h = 52; draw = z_cell;
+        if (i % 9 == 8) w = 92;
+    } else if (i < 9 + 32) {
+        i -= 9;
+        x = col(i % 8); y = 112 + 60 * (i / 8); h = 60; draw = z_layer_part;
+    } else if (i < 9 + 32 + 4) {
+        i -= 9 + 32;
+        x = 708; y = 112 + 60 * i; w = 92; h = 60; draw = z_layer_bank;
+    } else {
+        i -= 9 + 32 + 4;
+        x = 4 + 176 * i; y = 352; w = 176; h = 52; draw = z_section_op;
+    }
+    *arg = i;
+    zone_t z = { (int16_t)x, (int16_t)y, (int16_t)w, (int16_t)h, draw };
+    return z;
+}
 
 static int zone_count(void)
 {
     int own = layout == L_FILES ? (int)(sizeof files_zones / sizeof files_zones[0])
-                                : (int)(sizeof confirm_zones / sizeof confirm_zones[0]);
+            : layout == L_SECTIONS ? N_TABLE : layout == L_SECTION ? N_LAYER : layout == L_MENU ? UI_MENU_MAX
+            : (int)(sizeof confirm_zones / sizeof confirm_zones[0]);
     return layout == L_PLAY ? Z_COUNT : N_TOP + own + 1 + 9;
 }
 
@@ -516,6 +782,12 @@ static zone_t zone(int i, int *arg)
         int own = zone_count() - N_TOP - 10;
         if (i < N_TOP) return single[i];
         i -= N_TOP;
+        if (i < own && (layout == L_SECTIONS || layout == L_SECTION)) return sections_zone(i, arg);
+        if (i < own && layout == L_MENU) {
+            *arg = i;
+            z = (zone_t){ (int16_t)(i % 2 ? 356 : 4), (int16_t)(56 + 58 * (i / 2)), 352, 58, z_menu_item };
+            return z;
+        }
         if (i < own) {
             const zone_arg_t *a = layout == L_FILES ? &files_zones[i] : &confirm_zones[i];
             *arg = a->arg;
@@ -555,6 +827,8 @@ ui_target_t ui_hit(int x, int y, int *arg)
         { z_section, UI_SECTION }, { z_section_bank, UI_SECTION_BANK }, { z_part, UI_PART },
         { z_part_bank, UI_PART_BANK }, { z_tab, UI_TAB }, { z_file, UI_FILE }, { z_file_page, UI_FILE_PAGE },
         { z_file_action, UI_FILE_ACTION }, { z_view, UI_VIEW }, { z_confirm_button, UI_CONFIRM },
+        { z_param, UI_PARAM }, { z_corner, UI_CORNER }, { z_cell, UI_CELL }, { z_layer_part, UI_LAYER_PART },
+        { z_layer_bank, UI_PART_BANK }, { z_section_op, UI_SECTION_OP }, { z_menu_item, UI_MENU_ITEM },
     };
     if (x < 4) x = 4;                               /* the margins belong to columns 1 and 9 */
     if (x > 795) x = 795;
@@ -602,7 +876,13 @@ void ui_draw(const ui_model_t *model)
     m = model;
     tick = m->st.running && m->st.position ? m->st.position - 1u : 0u;
 
-    int l = m->confirm.title ? L_CONFIRM : m->screen == UI_SCREEN_FILES ? L_FILES : L_PLAY;
+    int l = m->confirm.title ? L_CONFIRM : m->menu ? L_MENU : m->screen == UI_SCREEN_FILES ? L_FILES
+          : m->screen == UI_SCREEN_SECTIONS ? L_SECTIONS : m->screen == UI_SCREEN_SECTION ? L_SECTION : L_PLAY;
+    if (l == L_SECTIONS || l == L_SECTION) {
+        seq_section_order(m->song, order);
+        sel_row = 0;
+        while (sel_row < m->song->section_count - 1 && order[sel_row] != m->sel_section) sel_row++;
+    }
     if (l != layout) {                         /* other zones: start from an empty screen */
         layout = l;
         ui_invalidate();
