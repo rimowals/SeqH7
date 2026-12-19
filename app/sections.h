@@ -31,6 +31,13 @@ void sections_tap_part(int part);               /* in the layer */
 
 void sections_param(int param);                 /* this field is changed from now on */
 void sections_next_param(int dir);
+
+/* Values to choose from a list (TYPE, FILL). Returns how many there are; 0,
+ * with a message, when this field has no list now. */
+int  sections_choices(int param);
+void sections_choice(int param, int i, ui_menu_item_t *item);
+void sections_choose(int param, int i);
+const char *sections_choice_title(int param);
 typedef enum { VALUE_KEY = 0, VALUE_KNOB, VALUE_DRAG } value_source_t;
 void sections_change(int param, int steps, value_source_t from);    /* param -1: the chosen one */
 

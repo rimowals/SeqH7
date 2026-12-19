@@ -194,6 +194,9 @@ usunąć sekcji, która gra albo czeka. Zmiany zapisuje dopiero SAVE.
 - **Pola u góry** dotyczą wybranej sekcji: LENGTH 1–64 takty, FILL, POSITION (kolejność, a więc też klawisz F),
   TYPE (sekcja / fill). Zmienia się je przeciąganiem palca (8 px = 1 takt, listy 3 razy wolniej), klawiszami
   `[` `]` (które pole) i `+` `−`, albo pokrętłami 1–8 (listy: 4 kroki = 1 pozycja).
+  Przytrzymanie **TYPE** albo **FILL** otwiera listę wartości: section / fill albo none, wszystkie fille i „+ New fill”
+  (nowy, pusty fill od razu przypisany do sekcji). Obecna wartość ma dopisek „now”, niedostępna jest przygaszona
+  i po wybraniu mówi, dlaczego.
 - **MENU** (też przytrzymanie pola): nowa sekcja, nowy fill, duplikat, start, czyszczenie, usuwanie, kopiowanie
   i wklejanie patternu, Redo, PANIC.
 - **UNDO** cofa 32 ostatnie zmiany utworu i pisze, co cofnęło; przytrzymane ponawia. Szybka seria zmian tej samej
@@ -237,7 +240,7 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | plik na liście | wybór, drugie dotknięcie = OPEN | – |
 | SECTIONS: pattern, nazwa sekcji | wybór, drugie dotknięcie = otwarcie | menu |
 | SECTIONS: przesunięcie palcem po tabeli | w górę / w dół = strona, w lewo / w prawo = bank partii | – |
-| SECTIONS: pole u góry | staje się aktywne; przeciąganie zmienia wartość | – |
+| SECTIONS: pole u góry | staje się aktywne; przeciąganie zmienia wartość | TYPE, FILL: lista do wyboru |
 | UNDO | cofnij | ponów |
 | MENU | otwórz / zamknij menu | – |
 | BACK | zamknij pytanie, menu albo warstwę, potem wróć do PLAY | – |

@@ -379,7 +379,7 @@ static void down(int i, int x, int y)       /* finger i comes down or moves */
     poll(10); ticks(2);
 }
 static void up(void) { n_fingers = 0; poll(10); ticks(2); }
-static void tap(int x, int y) { down(0, x, y); up(); }
+static void tap(int x, int y) { down(0, x, y); up(); poll(10); }     /* the result is drawn before the next one */
 static void hold(int x, int y, uint32_t t) { down(0, x, y); poll(t); ticks(2); }
 
 /* every point of the zones in makiety/strefy.csv gives the right target */
@@ -727,6 +727,37 @@ static void test_sections(void)
     hold(660, 160, 650); up(); check_screen("28-hold-menu"); resync();
     tap(660, 450); run(2500);
     CHECK(ui_hit(750, 160, &arg) == UI_CELL && app_message()[0] == 0, "MENU closes the menu");
+
+    /* TYPE and FILL: holding opens a list */
+    key(0x4A, 0);
+    run(2500);
+    int fills = playing_song()->section_count - seq_slot_count(playing_song());
+    uint8_t first = seq_slot_section(playing_song(), 0), had = SEC(first)->fill;
+    tap(570, 80); SAYS("TYPE: hold to choose from a list, or drag up or down");
+    hold(224, 80, 650); up(); check_screen("29-list-of-fills"); resync();
+    CHECK(ui_hit(100, 80, &arg) == UI_MENU_ITEM && arg == 0, "the list is open");
+    tap(100, 80); SAYS("Verse: no fill");
+    CHECK(SEC(first)->fill == SEQ_NONE, "none chosen");
+    tap(570, 450); CHECK(SEC(first)->fill == had, "undo of a choice");
+    hold(224, 80, 650); up(); tap(500, 140);                       /* none, 1, 2, 3: the third fill */
+    CHECK(SEC(first)->fill != had && SEC(first)->fill != SEQ_NONE, "another fill chosen");
+    hold(224, 80, 650); up(); tap(fills % 2 ? 100 : 500, 80 + 58 * ((fills + 1) / 2));
+    CHECK(strncmp(app_message(), "New: FILL", 9) == 0 && SEC(first)->fill == playing_song()->section_count - 1, "new fill: %s", app_message());
+    uint8_t count = playing_song()->section_count;
+    tap(570, 450); CHECK(playing_song()->section_count == count - 1, "one undo step takes it all back");
+    hold(570, 80, 650); up(); tap(500, 80); SAYS("TYPE: it has a fill of its own, set FILL to none first");
+    hold(224, 80, 650); up(); tap(100, 80);          /* FILL: none */
+    hold(570, 80, 650); up(); check_screen("30-list-of-types"); resync();
+    tap(500, 80); SAYS("Verse: fill");
+    CHECK(SEC(first)->is_fill, "a fill now");
+    hold(570, 80, 650); up(); tap(100, 80); SAYS("Verse: section");
+    tap(570, 450); tap(570, 450); tap(570, 450);
+    key(0x4A, 0);
+    for (int i = 0; i < 12; i++) { key(0x10, 0); key(0x4F, 0); key(0x28, 0); key(0x4A, 0); }       /* many fills: pages */
+    hold(224, 80, 650); up(); check_screen("31-many-fills"); resync();
+    tap(500, 370); check_screen("32-many-fills-2"); resync();
+    key(0x29, 0); poll(10);
+    for (int i = 0; i < 12; i++) key(0x1D, 0x01);
 
     /* saved and opened it is the same */
     static uint8_t a[PROJECT_MAX_FILE], b[PROJECT_MAX_FILE];

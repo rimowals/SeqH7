@@ -23,7 +23,12 @@ typedef enum {
     UI_P_NAME = 0, UI_P_LENGTH, UI_P_FILL, UI_P_TRANSP, UI_P_INIT, UI_P_POSITION, UI_P_TYPE, UI_P_HOTKEY, UI_PARAMS
 } ui_param_t;
 
-typedef struct { const char *name; bool off; } ui_menu_item_t;      /* off: dimmed, says why when chosen */
+typedef struct {
+    const char *name;
+    bool        off;                /* dimmed, says why when chosen */
+    bool        now;                /* a list of values: the one set now */
+    bool        red;
+} ui_menu_item_t;
 
 /* A question over the screen; title NULL = none. */
 typedef struct {
@@ -34,7 +39,8 @@ typedef struct {
 typedef struct {
     ui_screen_t   screen;
     ui_confirm_t  confirm;
-    const ui_menu_item_t *menu;     /* commands over the screen, NULL = none; the last one is red */
+    const ui_menu_item_t *menu;     /* commands or values over the screen, NULL = none */
+    const char   *menu_title;       /* what the values are for, NULL = commands */
     int           menu_count, menu_sel;
     /* SECTIONS */
     uint8_t       sel_section, sel_part;

@@ -77,6 +77,8 @@ static const char  *ask_line1, *ask_line2;
 static bool           menu_open;
 static ui_menu_item_t menu[UI_MENU_MAX];
 static int            menu_count, menu_sel;
+static int            choice = -1;                  /* the menu is a list of values of this field */
+static int            choice_page, choice_count;
 
 static uint8_t      start_soon = SEQ_NONE;          /* start when the engine has taken this section */
 
@@ -533,14 +535,14 @@ static bool on_sections(void) { return screen == UI_SCREEN_SECTIONS || screen ==
 
 static void menu_add(const char *name, bool on)
 {
-    menu[menu_count].name = name;
-    menu[menu_count++].off = !on;
+    menu[menu_count++] = (ui_menu_item_t){ name, !on, false, false };
 }
 
 static void toggle_menu(void)
 {
     if (ask != ASK_NOTHING) return;
     menu_open = !menu_open;
+    choice = -1;
     if (!menu_open) return;
     menu_count = menu_sel = 0;
     if (on_sections()) {
@@ -553,11 +555,58 @@ static void toggle_menu(void)
     }
     menu_add("Redo", edit_undo_map(1) != 0);
     menu_add("PANIC: all notes off", true);
+    menu[menu_count - 1].red = true;
+}
+
+/* ---- a list of values in place of the menu ---- */
+
+#define CHOICE_ROWS (choice_count > UI_MENU_MAX ? UI_MENU_MAX - 1 : UI_MENU_MAX)
+
+static void fill_choices(void)
+{
+    int first = choice_page * CHOICE_ROWS;
+    menu_count = menu_sel = 0;
+    for (int i = first; i < choice_count && i < first + CHOICE_ROWS; i++) {
+        sections_choice(choice, i, &menu[menu_count]);
+        if (menu[menu_count].now) menu_sel = menu_count;
+        menu_count++;
+    }
+    if (choice_count > UI_MENU_MAX) menu_add("More…", true);
+}
+
+/* true when the field has a list, or said why not */
+static bool open_choices(int param)
+{
+    if (ask != ASK_NOTHING || (param != UI_P_TYPE && param != UI_P_FILL)) return false;
+    sections_param(param);
+    choice_count = sections_choices(param);
+    if (choice_count == 0) return true;
+    choice = param;
+    choice_page = 0;
+    menu_open = true;
+    message[0] = 0;
+    for (int i = 0; i < choice_count; i++) {        /* the page with the value set now */
+        ui_menu_item_t it;
+        sections_choice(param, i, &it);
+        if (it.now) choice_page = i / CHOICE_ROWS;
+    }
+    fill_choices();
+    return true;
 }
 
 static void menu_do(int i)
 {
     if (i >= menu_count) return;
+    if (choice >= 0) {
+        if (choice_count > UI_MENU_MAX && i == menu_count - 1) {
+            choice_page = (choice_page + 1) * CHOICE_ROWS < choice_count ? choice_page + 1 : 0;
+            fill_choices();
+            return;
+        }
+        menu_open = false;
+        sections_choose(choice, choice_page * CHOICE_ROWS + i);
+        return;
+    }
     menu_open = false;
     if (i == menu_count - 1) {
         seq_engine_request_panic();
@@ -778,6 +827,7 @@ static bool on_hold(ui_target_t target, int arg)
         sections_select(seq_slot_section(song, (uint8_t)(section_bank * CTL_BANK_SIZE + (unsigned)arg)));
         show_tab(1);
         return true;
+    case UI_PARAM:        return open_choices(arg);
     case UI_CELL:         sections_pick(arg / 9, arg % 9); toggle_menu(); return true;
     case UI_LAYER_PART:   if (arg != model.sel_part) sections_tap_part(arg); toggle_menu(); return true;
     case UI_TAB:          if (arg != 6) return false; undo(1); return true;
@@ -886,6 +936,7 @@ static void draw(uint32_t now)
     model.screen = screen;
     sections_model(&model);
     model.menu = menu_open ? menu : 0;
+    model.menu_title = choice >= 0 ? sections_choice_title(choice) : 0;
     model.menu_count = menu_count;
     model.menu_sel = menu_sel;
     model.confirm.title = ask != ASK_NOTHING ? ask_title : 0;

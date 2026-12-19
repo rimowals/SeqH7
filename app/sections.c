@@ -299,6 +299,10 @@ void sections_param(int p)
     case UI_P_TRANSP: app_say("TRANSPOSE: Coming soon"); break;
     case UI_P_INIT:   app_say("INIT: Coming soon"); break;
     case UI_P_HOTKEY: app_say("The F key follows POSITION"); break;
+    case UI_P_LENGTH: app_say("LENGTH: drag up or down to change it"); break;
+    case UI_P_POSITION: app_say("POSITION: drag up or down to move the section"); break;
+    case UI_P_FILL:   app_say("FILL: hold to choose from a list, or drag up or down"); break;
+    case UI_P_TYPE:   app_say("TYPE: hold to choose from a list, or drag up or down"); break;
     default: break;
     }
 }
@@ -366,6 +370,86 @@ static void change_type(int d)
         app_edited();
     }
     app_say("%s: %s", name(), want ? "fill" : "section");
+}
+
+/* ---- lists of values ---- */
+
+static bool used_as_fill(uint8_t s)
+{
+    const seq_song_t *g = app_song();
+    for (uint8_t i = 0; i < g->section_count; i++) if (g->sections[i].fill == s) return true;
+    return false;
+}
+
+/* TYPE: section, fill. FILL: none, every fill, a new one. */
+int sections_choices(int p)
+{
+    const seq_song_t *s = app_song();
+    if (p == UI_P_TYPE) return 2;
+    if (p != UI_P_FILL) return 0;
+    if (seq_section_is_fill(s, sel)) { app_say("A fill has no fill of its own"); return 0; }
+    return s->section_count - seq_slot_count(s) + 2;
+}
+
+void sections_choice(int p, int i, ui_menu_item_t *item)
+{
+    const seq_song_t *s = app_song();
+    const seq_section_t *sec = &s->sections[sel];
+    bool is = seq_section_is_fill(s, sel);
+    memset(item, 0, sizeof *item);
+    if (p == UI_P_TYPE) {
+        item->name = i ? "fill" : "section";
+        item->now = is == (i == 1);
+        item->off = !item->now && (i ? sec->fill != SEQ_NONE || seq_slot_count(s) < 2u : used_as_fill(sel));
+        return;
+    }
+    if (i == 0) {
+        item->name = "none";
+        item->now = sec->fill == SEQ_NONE;
+    } else if (i == sections_choices(p) - 1) {
+        item->name = "+ New fill";
+    } else {
+        (void)row_of(sel);
+        uint8_t f = order[seq_slot_count(s) + i - 1];
+        item->name = seq_section_name(s, f);
+        item->now = sec->fill == f;
+    }
+}
+
+void sections_choose(int p, int i)
+{
+    const seq_song_t *before = app_song();
+    param = p;
+    last.param = -1;                            /* its own undo step */
+    if (p == UI_P_TYPE) {
+        change_type(i ? 1 : -1);
+    } else if (i > 0 && i == sections_choices(p) - 1) {
+        uint8_t f = edit_new_fill(sel);
+        if (f == SEQ_NONE) { failed("New fill"); return; }
+        if (edit_song()->sections[sel].fill != f) {     /* it had another one */
+            app_edited();
+            edit_join(true);
+            if (!edit_set_fill(sel, f)) { failed("FILL"); return; }
+        }
+        app_edited();
+        app_say("New: %s, fill of %s, still empty", seq_section_name(app_song(), f), name());
+    } else {
+        uint8_t f = SEQ_NONE;
+        (void)row_of(sel);
+        if (i > 0) f = order[seq_slot_count(before) + i - 1];
+        if (f != before->sections[sel].fill) {
+            if (!edit_set_fill(sel, f)) { failed("FILL"); return; }
+            app_edited();
+        }
+        app_say("%s: %s", name(), f == SEQ_NONE ? "no fill" : seq_section_name(app_song(), f));
+    }
+}
+
+const char *sections_choice_title(int p)
+{
+    static char t[EDIT_NAME_BYTES + 12u];
+    snprintf(t, sizeof t, "%s of %s", p == UI_P_TYPE ? "TYPE" : "FILL", name());
+    return t;
 }
 
 void sections_change(int p, int steps, value_source_t from)

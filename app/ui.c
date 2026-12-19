@@ -593,11 +593,12 @@ static void z_menu_item(int i)
     if (i >= m->menu_count) return;
     const ui_menu_item_t *it = &m->menu[i];
     int x = i % 2 ? 356 : 4, y = 56 + 58 * (i / 2);
-    bool sel = i == m->menu_sel, red = i == m->menu_count - 1;
+    bool sel = i == m->menu_sel, red = it->red;
     if (sel)      gfx_rect(x, y, 348, 54, C_CYAN);
     else if (red) gfx_frame(x, y, 348, 54, 2, C_RED);
     else          gfx_rect(x, y, 348, 54, it->off ? C_PANEL1 : C_PANEL2);
-    gfx_text(x + 16, y + 15, 24, sel ? C_BLACK : red ? C_RED : it->off ? C_EMPTY : C_WHITE, GFX_LEFT, 27, it->name);
+    gfx_text(x + 16, y + 15, 24, sel ? C_BLACK : red ? C_RED : it->off ? C_EMPTY : C_WHITE, GFX_LEFT, it->now ? 22 : 27, it->name);
+    if (it->now) gfx_text(x + 336, y + 19, 16, sel ? C_BLACK : C_CYAN, GFX_RIGHT, 0, "now");
 }
 
 /* ---- CONFIRM ---------------------------------------------------------------------------- */
@@ -636,13 +637,18 @@ static void z_ribbon(int arg)
     }
     bool table = m->screen == UI_SCREEN_SECTIONS, layer = m->screen == UI_SCREEN_SECTION;
     if (!m->confirm.title && (m->menu || ((table || layer) && !m->controller))) {
-        const char *k = m->menu ? (m->keyboard ? "arrows: choose | Enter: do it | Esc, M: close" : "tap a command | BACK: close")
-                      : !m->keyboard ? (table ? "tap: choose | again: open | hold: MENU | swipe: next page | drag a field: change"
-                                              : "tap: choose | again: open | hold: MENU | drag a field: change")
+        const char *k = m->menu ? (m->keyboard ? "arrows: choose | Enter: do it | Esc, M: close" : m->menu_title ? "tap: set it | BACK: close" : "tap a command | BACK: close")
+                      : !m->keyboard ? (table ? "tap: choose | again: open | hold: MENU | swipe: next page | field: drag or hold"
+                                              : "tap: choose | again: open | hold: MENU | field: drag or hold")
                       : table ? "arrows | Enter: open | Insert, Delete | [ ]: field | + -: change | M: MENU"
                               : "arrows | PgUp PgDn: section | Insert, Delete | [ ]: field | + -: change";
         gfx_rect(4, 406, 792, 24, C_PANEL1);
-        gfx_text(12, 410, 16, C_DIM, GFX_LEFT, 0, k);
+        int x = 12;
+        if (m->menu && m->menu_title) {
+            gfx_text(x, 410, 16, C_WHITE, GFX_LEFT, 40, m->menu_title);
+            x += 8 * ((gfx_len(m->menu_title) < 40 ? gfx_len(m->menu_title) : 40) + 2);
+        }
+        gfx_text(x, 410, 16, C_DIM, GFX_LEFT, 0, k);
         return;
     }
     if (m->confirm.title || m->screen == UI_SCREEN_FILES) {
