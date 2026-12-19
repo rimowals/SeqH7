@@ -1,0 +1,2 @@
+TinyUSB 0.21.0 (github.com/hathach/tinyusb, tag 0.21.0, commit dae3f9a)
+Only src/ with the DWC2 port is kept. Do not edit; update by replacing the folder.

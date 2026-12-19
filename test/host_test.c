@@ -12,6 +12,7 @@
 #include "midi_out.h"
 #include "demo_pattern.h"
 #include "seq_config.h"
+#include "ctl_map.h"
 
 #define BAR   (4u * SEQ_PPQN)
 #define STEP  (SEQ_PPQN / 4u)
@@ -422,6 +423,46 @@ static void test_click(void)
     CHECK(count_on(9, 0, 4u * BAR, 76) == 4 && count_on(9, 0, 4u * BAR, 77) == 12, "click across fill");
 }
 
+static void test_ctl_map(void)
+{
+    ctl_cmd_t c;
+    /* keyboard */
+    CHECK(ctl_from_hid_key(0x2C, 0, &c) && c.action == CTL_START_STOP, "space");
+    CHECK(ctl_from_hid_key(0x3A, 0, &c) && c.action == CTL_SECTION && c.value == 0, "F1");
+    CHECK(ctl_from_hid_key(0x45, 0, &c) && c.action == CTL_SECTION && c.value == 11, "F12");
+    CHECK(ctl_from_hid_key(0x1E, 0, &c) && c.action == CTL_MUTE_TOGGLE && c.value == 0, "1");
+    CHECK(ctl_from_hid_key(0x27, 0, &c) && c.action == CTL_MUTE_TOGGLE && c.value == 9, "0");
+    CHECK(ctl_from_hid_key(0x52, 0, &c) && c.action == CTL_TEMPO_DELTA && c.value == 100, "up");
+    CHECK(ctl_from_hid_key(0x51, 0x20, &c) && c.action == CTL_TEMPO_DELTA && c.value == -1000, "shift down");
+    CHECK(!ctl_from_hid_key(0x04, 0, &c) && c.action == CTL_NONE, "A unmapped");
+    /* nanoKONTROL2 */
+    CHECK(ctl_from_midi(0xB0, 41, 127, &c) && c.action == CTL_START, "play");
+    CHECK(!ctl_from_midi(0xB0, 41, 0, &c), "play release ignored");
+    CHECK(ctl_from_midi(0xB5, 42, 127, &c) && c.action == CTL_STOP, "stop, any channel");
+    CHECK(ctl_from_midi(0xB0, 33, 127, &c) && c.action == CTL_SECTION && c.value == 1, "S2");
+    CHECK(ctl_from_midi(0xB0, 71, 127, &c) && c.action == CTL_SECTION && c.value == 15, "R8");
+    CHECK(ctl_from_midi(0xB0, 55, 127, &c) && c.action == CTL_MUTE_TOGGLE && c.value == 7, "M8");
+    CHECK(ctl_from_midi(0xB0, 16, 0, &c) && c.action == CTL_TEMPO_SET && c.value == 6000, "knob min");
+    CHECK(ctl_from_midi(0xB0, 16, 127, &c) && c.value == 18700, "knob max");
+    CHECK(!ctl_from_midi(0x90, 41, 127, &c), "note on is not a control");
+    CHECK(!ctl_from_midi(0xB0, 1, 127, &c), "fader unmapped");
+    /* original nanoKONTROL */
+    CHECK(ctl_midi_map_for_usb(0x0944, 0x0117) == CTL_MIDI_NANOKONTROL2, "PID nanoKONTROL2");
+    CHECK(ctl_midi_map_for_usb(0x0944, 0x0104) == CTL_MIDI_NANOKONTROL, "other Korg PID");
+    CHECK(ctl_midi_map_for_usb(0x1234, 0x0001) == CTL_MIDI_NANOKONTROL2, "not Korg");
+    ctl_set_midi_map(CTL_MIDI_NANOKONTROL);
+    CHECK(ctl_from_midi(0xB0, 45, 127, &c) && c.action == CTL_START, "v1 play");
+    CHECK(ctl_from_midi(0xB0, 46, 127, &c) && c.action == CTL_STOP, "v1 stop");
+    CHECK(ctl_from_midi(0xB0, 47, 127, &c) && c.action == CTL_SECTION_PREV, "v1 rew");
+    CHECK(ctl_from_midi(0xB0, 48, 127, &c) && c.action == CTL_SECTION_NEXT, "v1 ff");
+    CHECK(ctl_from_midi(0xB0, 49, 127, &c) && c.action == CTL_CLICK_TOGGLE, "v1 loop");
+    CHECK(ctl_from_midi(0xB0, 23, 127, &c) && c.action == CTL_SECTION && c.value == 0, "v1 upper 1");
+    CHECK(ctl_from_midi(0xB0, 41, 127, &c) && c.action == CTL_MUTE_TOGGLE && c.value == 8, "v1 lower 9");
+    CHECK(ctl_from_midi(0xB0, 14, 64, &c) && c.action == CTL_TEMPO_SET && c.value == 12400, "v1 knob 1");
+    CHECK(!ctl_from_midi(0xB0, 16, 64, &c), "v1: CC16 unmapped");
+    ctl_set_midi_map(CTL_MIDI_NANOKONTROL2);
+}
+
 int main(void)
 {
     test_tempo();
@@ -435,6 +476,7 @@ int main(void)
     test_mute();
     test_channel_port_truncate();
     test_click();
+    test_ctl_map();
     printf(failures ? "%d FAILURE(S)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }

@@ -13,6 +13,7 @@
 #include "seq_engine.h"
 #include "midi_out.h"
 #include "demo_pattern.h"
+#include "ctl_map.h"
 #include <stdio.h>
 
 #define STEP_TICKS   (SEQ_PPQN / 4u)
@@ -36,6 +37,11 @@ static uint32_t     act_until[16];
 static uint8_t      act_vel[16];
 static uint16_t     act_lit;           /* bit per channel, recomputed every poll */
 static uint16_t     act_used;          /* bit per channel that ever had activity */
+
+/* USB host / control devices */
+#define CTL_FLASH_MS 150u
+static uint8_t      usb_flags;
+static uint32_t     ctl_flash_until;
 
 static void update_activity(uint32_t now)
 {
@@ -69,7 +75,14 @@ void app_tempo_nudge(int delta_x100)
     int t = (int)tempo + delta_x100;
     if (t < (int)SEQ_TEMPO_MIN_X100) t = (int)SEQ_TEMPO_MIN_X100;
     if (t > (int)SEQ_TEMPO_MAX_X100) t = (int)SEQ_TEMPO_MAX_X100;
-    tempo = (uint16_t)t;
+    app_tempo_set((uint16_t)t);
+}
+
+void app_tempo_set(uint16_t bpm_x100)
+{
+    if (bpm_x100 < SEQ_TEMPO_MIN_X100) bpm_x100 = SEQ_TEMPO_MIN_X100;
+    if (bpm_x100 > SEQ_TEMPO_MAX_X100) bpm_x100 = SEQ_TEMPO_MAX_X100;
+    tempo = bpm_x100;
     seq_engine_set_tempo(tempo);
 }
 
@@ -130,6 +143,46 @@ void app_click_text(char *buf, size_t n)
     const char *out = c.outputs == (SEQ_CLICK_OUT_MIDI | SEQ_CLICK_OUT_AUDIO) ? "MIDI + urzadzenie"
                     : c.outputs == SEQ_CLICK_OUT_MIDI ? "MIDI" : "urzadzenie";
     snprintf(buf, n, "%s (%s)", c.enabled ? "wl" : "wyl", out);
+}
+
+/* previous / next section, counted from the one already requested */
+static void step_section(int dir)
+{
+    uint8_t n = song->section_count;
+    if (n == 0u) return;
+    seq_status_t st;
+    seq_engine_status(&st);
+    uint8_t base = st.pending != SEQ_NONE ? st.pending : st.section;
+    app_request_section((uint8_t)((base + n + dir) % n));
+}
+
+void app_command(const struct ctl_cmd *cmd)
+{
+    switch (cmd->action) {
+    case CTL_START_STOP:   app_start_stop(); break;
+    case CTL_START:        if (!seq_engine_running()) seq_engine_request_start(); break;
+    case CTL_STOP:         if (seq_engine_running()) seq_engine_request_stop(); break;
+    case CTL_TEMPO_DELTA:  app_tempo_nudge(cmd->value); break;
+    case CTL_TEMPO_SET:    app_tempo_set((uint16_t)cmd->value); break;
+    case CTL_SECTION:      if ((uint8_t)cmd->value < song->section_count) app_request_section((uint8_t)cmd->value); break;
+    case CTL_SECTION_PREV: step_section(-1); break;
+    case CTL_SECTION_NEXT: step_section(1); break;
+    case CTL_MUTE_TOGGLE:  app_toggle_mute((uint8_t)cmd->value); break;
+    case CTL_SWITCH_MODE:  app_toggle_switch_mode(); break;
+    case CTL_CLICK_TOGGLE: app_toggle_click(); break;
+    case CTL_CLICK_OUTPUT: app_cycle_click_output(); break;
+    default:               return;
+    }
+    ctl_flash_until = board_millis() + CTL_FLASH_MS;
+    drawn_key = 0xFFFFFFFFu;
+}
+
+void app_usb_status(uint8_t flags)
+{
+    if (flags != usb_flags) {
+        usb_flags = flags;
+        drawn_key = 0xFFFFFFFFu;
+    }
 }
 
 static const char *sec_name(uint8_t s)
@@ -214,6 +267,21 @@ static void draw_activity(uint16_t *fb)
     }
 }
 
+/* top bar, left: USB power, device, MIDI controller, keyboard; white
+ * frame flashes when a control command arrived */
+static void draw_usb(uint16_t *fb, bool flash)
+{
+    static const uint8_t bit[4] = { APP_USB_VBUS, APP_USB_DEV, APP_USB_MIDI, APP_USB_KBD };
+    static const uint16_t on[4] = { RGB565(230, 60, 60), RGB565(200, 200, 210),
+                                    RGB565(60, 220, 120), RGB565(60, 160, 255) };
+    if (usb_flags == 0u) return;
+    for (int i = 0; i < 4; i++) {
+        int x = 10 + i * 32;
+        if (flash) fill(fb, x - 2, 6, 28, 28, RGB565(255, 255, 255));
+        fill(fb, x, 8, 24, 24, (usb_flags & bit[i]) ? on[i] : RGB565(40, 40, 48));
+    }
+}
+
 static void draw(uint32_t now_tick, bool running)
 {
     uint16_t *fb = board_fb();
@@ -231,6 +299,8 @@ static void draw(uint32_t now_tick, bool running)
                    ((uint32_t)st.section << 26) ^ ((uint32_t)(st.pending & 0x1Fu) << 20) ^
                    ((uint32_t)st.in_fill << 31) ^ ((st.pending != SEQ_NONE && blink) ? 0x40000000u : 0u) ^
                    ((uint32_t)act_lit * 2654435761u);
+    bool flash = (int32_t)(ctl_flash_until - board_millis()) > 0;
+    key ^= ((uint32_t)usb_flags << 12) ^ (flash ? 0x00800000u : 0u);
     if (key == drawn_key) {
         return;                             /* nothing changed */
     }
@@ -245,6 +315,7 @@ static void draw(uint32_t now_tick, bool running)
         uint16_t c = (running && b == beat) ? RGB565(255, 200, 40) : RGB565(40, 40, 48);
         fill(fb, 600 + (int)b * 46, 8, 38, 24, c);
     }
+    draw_usb(fb, flash);
     draw_sections(fb, &st, blink);
     draw_activity(fb);
 

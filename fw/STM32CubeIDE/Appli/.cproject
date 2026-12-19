@@ -47,6 +47,7 @@
 									<listOptionValue builtIn="false" value="../../../../core/inc"/>
 									<listOptionValue builtIn="false" value="../../../../app"/>
 									<listOptionValue builtIn="false" value="../../../../port_stm32"/>
+									<listOptionValue builtIn="false" value="../../../../lib/tinyusb/src"/>
 									<listOptionValue builtIn="false" value="../../../Drivers/BSP/STM32H7S78-DK"/>
 									<listOptionValue builtIn="false" value="../../../Drivers/STM32H7RSxx_HAL_Driver/Inc"/>
 									<listOptionValue builtIn="false" value="../../../Drivers/STM32H7RSxx_HAL_Driver/Inc/Legacy"/>
@@ -123,6 +124,7 @@
 									<listOptionValue builtIn="false" value="../../../../core/inc"/>
 									<listOptionValue builtIn="false" value="../../../../app"/>
 									<listOptionValue builtIn="false" value="../../../../port_stm32"/>
+									<listOptionValue builtIn="false" value="../../../../lib/tinyusb/src"/>
 									<listOptionValue builtIn="false" value="../../../Drivers/BSP/STM32H7S78-DK"/>
 									<listOptionValue builtIn="false" value="../../../Drivers/STM32H7RSxx_HAL_Driver/Inc"/>
 									<listOptionValue builtIn="false" value="../../../Drivers/STM32H7RSxx_HAL_Driver/Inc/Legacy"/>
@@ -172,4 +174,6 @@
 			<autodiscovery enabled="false" problemReportingEnabled="true" selectedProfileId=""/>
 		</scannerConfigBuildInfo>
 	</storageModule>
+	<storageModule moduleId="refreshScope"/>
+	<storageModule moduleId="org.eclipse.cdt.make.core.buildtargets"/>
 </cproject>

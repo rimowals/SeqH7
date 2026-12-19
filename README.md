@@ -8,10 +8,13 @@ Nazwa robocza, łatwo ją zmienić.
 SeqH7/
   core/          rdzeń sekwencera, czyste C99, bez HAL (testowany na PC)
     inc/         seq_config.h, seq_model.h, seq_engine.h, midi_out.h, seq_port.h, demo_pattern.h
-    src/         seq_model.c, seq_engine.c, midi_out.c, demo_pattern.c (demo utworu)
+    src/         seq_model.c, seq_engine.c, midi_out.c, demo_pattern.c (demo utworu),
+                 ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja (przycisk, LED-y, ekran) – też bez HAL, korzysta z board.h
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain), board.h na LED-ach i USER,
-                 lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000
+                 lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
+                 usb_host.c = host USB na CN18 (TinyUSB: hub, MIDI, klawiatura HID), tusb_config.h
+  lib/tinyusb/   TinyUSB 0.21.0 (tylko src/ z portem DWC2), nie edytować
   test/          host_test.c – testy rdzenia na PC (gcc)
   sim/           symulator płytki na Windows: ten sam core/ + app/, okno zamiast HAL
   instruments/   definicje urządzeń w formacie Cakewalk/SONAR (.ins)
@@ -133,10 +136,39 @@ linia po linii, więc na płytce pójdzie z karty SD do PSRAM. Testy: `ctest` (c
 Zasada: wszystko, co nie dotyka sprzętu, piszemy w `core/` lub `app/` i najpierw
 sprawdzamy w symulatorze. Na płytkę idzie dopiero to, co gra na PC.
 
+## USB: klawiatura i kontroler MIDI (CN18)
+
+Złącze **CN18 (USB1, HS)** pracuje jako host: hub USB → klawiatura HID + Korg nanoKONTROL2
+(USB-MIDI). Płytka sama daje 5 V na CN18 (układ TCPP03 przez I2C1, bez stosu USB-PD),
+więc hub nie musi mieć zasilacza, o ile urządzenia biorą razem < ~1 A.
+Do huba z wtykiem USB-A potrzebna przejściówka USB-C (wtyk) → USB-A (gniazdo), typu OTG.
+CN17 (FS) jest tylko urządzeniem – nie do klawiatury.
+
+Lewy górny róg ekranu, cztery kwadraty: czerwony = zasilanie VBUS, biały = jest urządzenie,
+zielony = kontroler MIDI, niebieski = klawiatura. Biała ramka mignie, gdy przyszła komenda.
+
+| Klawiatura | Funkcja | nanoKONTROL2 |
+|---|---|---|
+| Spacja | start / stop | PLAY (start), STOP |
+| Esc | stop | |
+| F1–F12 | sekcja 1–12 | S1–S8 = sekcja 1–8, R1–R8 = 9–16 |
+| ← / → | poprzednia / następna sekcja | ◀◀ / ▶▶, TRACK ◀ / ▶ |
+| ↑ ↓ = − (Shift ×10) | tempo ±1 BPM | pokrętło 1: 60–187 BPM |
+| 1–9, 0 | mute ścieżki 1–10 | M1–M8 |
+| T | zmiana sekcji: takt / koniec | SET |
+| K / L | metronom wł./wył. / wyjścia | CYCLE / REC |
+
+Pierwszy nanoKONTROL (ze scenami) ma inną mapę – wybierana automatycznie po PID USB
+(0x0117 = nanoKONTROL2, inny PID Korga = pierwszy model), dla fabrycznej sceny 1:
+PLAY start, STOP stop, REW/FF poprzednia/następna sekcja, LOOP metronom, REC wyjścia metronomu,
+górne przyciski 1–9 = sekcje, dolne 1–9 = mute, pokrętło 1 = tempo.
+
+Obie mapy zakładają fabryczną scenę (CC na dowolnym kanale, przyciski w trybie momentary). Strzałki, Esc i F9–F12 działają też w symulatorze, przez tę samą mapę.
+
 ## Następne kroki
 
 1. Etap 2 rdzenia: Chord Track i transpozycja sekcji (FR-032), INIT (FR-005–FR-011), SysEx w klipach.
 2. FreeRTOS: zadania UI / pliki / USB, sekwencer zostaje w przerwaniu timera.
 3. Model danych utworu + odczyt/zapis SMF z microSD.
 4. LVGL na ekranie 800×480.
-5. USB: host na CN18 (HS), device MIDI na CN17 (FS).
+5. USB: device MIDI na CN17 (FS); mapa kontrolera MIDI do edycji (learn).

@@ -7,6 +7,7 @@ set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(SHARED_SRC
     ${ROOT}/core/src/seq_engine.c
     ${ROOT}/core/src/seq_model.c
+    ${ROOT}/core/src/ctl_map.c
     ${ROOT}/core/src/midi_out.c
     ${ROOT}/core/src/demo_pattern.c
     ${ROOT}/core/src/ins.c
@@ -29,7 +30,7 @@ endif()
 # Core tests (same as test/host_test.c on Linux): ctest -C Release
 enable_testing()
 add_executable(host_test ${ROOT}/test/host_test.c
-    ${ROOT}/core/src/seq_engine.c ${ROOT}/core/src/seq_model.c ${ROOT}/core/src/midi_out.c ${ROOT}/core/src/demo_pattern.c)
+    ${ROOT}/core/src/seq_engine.c ${ROOT}/core/src/seq_model.c ${ROOT}/core/src/midi_out.c ${ROOT}/core/src/demo_pattern.c ${ROOT}/core/src/ctl_map.c)
 target_include_directories(host_test PRIVATE ${ROOT}/core/inc)
 if(MSVC)
     target_compile_definitions(host_test PRIVATE _CRT_SECURE_NO_WARNINGS)

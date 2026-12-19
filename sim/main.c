@@ -38,6 +38,7 @@
 #include "midi_out.h"
 #include "board.h"
 #include "app.h"
+#include "ctl_map.h"
 #include "ins.h"
 
 /* ---- layout ----------------------------------------------------------------- */
@@ -678,6 +679,15 @@ static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         else if (wp == 'T') app_toggle_switch_mode();
         else if (wp == 'K') app_toggle_click();
         else if (wp == 'L') app_cycle_click_output();
+        else {
+            /* the rest goes through the same map as a USB keyboard on the board */
+            uint8_t usage = wp == VK_LEFT ? 0x50 : wp == VK_RIGHT ? 0x4F : wp == VK_UP ? 0x52 :
+                            wp == VK_DOWN ? 0x51 : wp == VK_ESCAPE ? 0x29 :
+                            (wp >= VK_F9 && wp <= VK_F12) ? (uint8_t)(0x42 + (wp - VK_F9)) : 0;
+            uint8_t mods = (GetKeyState(VK_SHIFT) & 0x8000) ? 0x02 : 0;
+            ctl_cmd_t c;
+            if (usage && ctl_from_hid_key(usage, mods, &c)) app_command(&c);
+        }
         return 0;
     case WM_KEYUP:
         if (wp == VK_SPACE) button_down = false;

@@ -34,6 +34,19 @@ bool     app_click_on(void);
 void     app_cycle_click_output(void);   /* MIDI+device -> MIDI -> device -> ... */
 void     app_click_text(char *buf, size_t n);
 
+/* Commands from control devices (USB keyboard, MIDI controller), see
+ * core/inc/ctl_map.h. Call from the main loop context, not an interrupt. */
+struct ctl_cmd;
+void     app_command(const struct ctl_cmd *cmd);
+void     app_tempo_set(uint16_t bpm_x100);
+
+/* USB host state for the top bar, set by the port (0 when there is no USB). */
+#define APP_USB_VBUS  0x01u      /* host port powered                */
+#define APP_USB_DEV   0x02u      /* at least one device enumerated   */
+#define APP_USB_MIDI  0x04u      /* MIDI controller connected        */
+#define APP_USB_KBD   0x08u      /* keyboard connected               */
+void     app_usb_status(uint8_t flags);
+
 /* One-line state for a status bar, e.g. "A  -> B (czeka)  [takt]". */
 void     app_section_text(char *buf, size_t n);
 

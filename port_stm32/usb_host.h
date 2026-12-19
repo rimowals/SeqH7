@@ -1,0 +1,16 @@
+/*
+ * usb_host.h - USB host on CN18: hub, MIDI controller, HID keyboard.
+ */
+#ifndef USB_HOST_H
+#define USB_HOST_H
+
+#include <stdbool.h>
+
+/* Power VBUS on CN18, start the HS PHY and TinyUSB. Returns false when
+ * VBUS could not be switched on (TCPP03 did not answer). */
+bool usb_host_init(void);
+
+/* Call from the main loop. */
+void usb_host_task(void);
+
+#endif /* USB_HOST_H */
