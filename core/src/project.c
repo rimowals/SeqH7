@@ -1,0 +1,355 @@
+/*
+ * project.c - see project.h.
+ */
+#include "project.h"
+#include <string.h>
+
+#define HEADER_BYTES 20u
+#define EVENT_BYTES  11u
+#define NO_CLIP      0xFFFFu
+
+static const char magic[8] = { 'S', 'E', 'Q', 'H', '7', 'P', 'R', 'J' };
+
+static uint32_t crc32(const uint8_t *p, size_t n)
+{
+    static uint32_t table[256];
+    if (table[1] == 0u) {
+        for (uint32_t i = 0; i < 256u; i++) {
+            uint32_t c = i;
+            for (int k = 0; k < 8; k++) c = (c & 1u) ? (c >> 1) ^ 0xEDB88320u : c >> 1;
+            table[i] = c;
+        }
+    }
+    uint32_t c = 0xFFFFFFFFu;
+    while (n--) c = table[(c ^ *p++) & 0xFFu] ^ (c >> 8);
+    return ~c;
+}
+
+/* ---- writing ---------------------------------------------------------------- */
+
+typedef struct { uint8_t *buf; size_t cap, at; bool full; } out_t;
+
+static void w8(out_t *o, uint32_t v)
+{
+    if (o->at >= o->cap) { o->full = true; return; }
+    o->buf[o->at++] = (uint8_t)v;
+}
+static void w16(out_t *o, uint32_t v) { w8(o, v); w8(o, v >> 8); }
+static void w32(out_t *o, uint32_t v) { w16(o, v); w16(o, v >> 16); }
+
+/* Bytes that fit in a name field without cutting a UTF-8 character. */
+static size_t name_bytes(const char *s)
+{
+    size_t n = s ? strlen(s) : 0u;
+    if (n > PROJECT_NAME_BYTES - 1u) {
+        n = PROJECT_NAME_BYTES - 1u;
+        while (n > 0u && ((uint8_t)s[n] & 0xC0u) == 0x80u) n--;
+    }
+    return n;
+}
+
+static void wstr(out_t *o, const char *s)
+{
+    size_t n = name_bytes(s);
+    w8(o, (uint32_t)n);
+    for (size_t i = 0; i < n; i++) w8(o, (uint8_t)s[i]);
+}
+
+static void wtag(out_t *o, const char *tag) { for (int i = 0; i < 4; i++) w8(o, (uint8_t)tag[i]); }
+
+/* a length is written as 0 first and filled in by end() */
+static size_t begin(out_t *o) { size_t at = o->at; w32(o, 0u); return at; }
+static void end(out_t *o, size_t at)
+{
+    if (o->full) return;
+    uint32_t n = (uint32_t)(o->at - at - 4u);
+    for (int i = 0; i < 4; i++) o->buf[at + (size_t)i] = (uint8_t)(n >> (8 * i));
+}
+
+size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t *buf, size_t cap)
+{
+    /* a clip used in several places is stored once */
+    static const seq_clip_t *clip[PROJECT_MAX_CLIPS];
+    static uint16_t number[SEQ_MAX_SECTIONS][SEQ_MAX_PARTS];
+    out_t o = { buf, cap, 0u, false };
+    uint32_t clips = 0u, events = 0u;
+
+    if (seq_song_validate(g, NULL) != SEQ_OK) return 0u;
+    for (uint8_t s = 0; s < g->section_count; s++) {
+        for (uint8_t p = 0; p < g->part_count; p++) {
+            const seq_clip_t *c = g->sections[s].pattern[p];
+            number[s][p] = NO_CLIP;
+            if (c == NULL) continue;
+            uint32_t e = 0u;
+            while (e < clips && clip[e] != c) e++;
+            if (e == clips) {
+                clip[clips++] = c;
+                events += c->count;
+            }
+            number[s][p] = (uint16_t)e;
+        }
+    }
+    if (events > PROJECT_MAX_EVENTS) return 0u;
+
+    for (int i = 0; i < 8; i++) w8(&o, (uint8_t)magic[i]);
+    w16(&o, PROJECT_VERSION);
+    w16(&o, 0u);
+    w32(&o, 0u);
+    w32(&o, 0u);
+
+    wtag(&o, "SONG");
+    size_t c0 = begin(&o);
+    w8(&o, g->meter_num);
+    w8(&o, g->meter_den);
+    w16(&o, set->tempo_x100);
+    w8(&o, set->switch_mode == SEQ_SWITCH_END ? 1u : 0u);
+    w8(&o, set->click.enabled ? 1u : 0u);
+    w8(&o, set->click.outputs);
+    w8(&o, set->click.audio_level);
+    w8(&o, set->click.port);
+    w8(&o, set->click.channel);
+    w8(&o, set->click.note_accent);
+    w8(&o, set->click.note_beat);
+    w8(&o, set->click.vel_accent);
+    w8(&o, set->click.vel_beat);
+    wstr(&o, g->name);
+    end(&o, c0);
+
+    wtag(&o, "PART");
+    c0 = begin(&o);
+    w16(&o, g->part_count);
+    for (uint8_t p = 0; p < g->part_count; p++) {
+        size_t r = begin(&o);
+        w8(&o, g->parts[p].port);
+        w8(&o, g->parts[p].channel);
+        w8(&o, g->parts[p].mute ? 1u : 0u);
+        wstr(&o, g->parts[p].name);
+        end(&o, r);
+    }
+    end(&o, c0);
+
+    wtag(&o, "CLIP");
+    c0 = begin(&o);
+    w16(&o, clips);
+    for (uint32_t k = 0; k < clips; k++) {
+        const seq_clip_t *c = clip[k];
+        size_t r = begin(&o);
+        w32(&o, c->length);
+        w16(&o, c->count);
+        for (uint16_t i = 0; i < c->count; i++) {
+            const seq_event_t *e = &c->events[i];
+            w32(&o, e->tick);
+            w32(&o, e->gate);
+            w8(&o, e->status);
+            w8(&o, e->d1);
+            w8(&o, e->d2);
+        }
+        end(&o, r);
+    }
+    end(&o, c0);
+
+    wtag(&o, "SECT");
+    c0 = begin(&o);
+    w16(&o, g->section_count);
+    for (uint8_t s = 0; s < g->section_count; s++) {
+        size_t r = begin(&o);
+        w8(&o, g->sections[s].bars);
+        w8(&o, g->sections[s].fill);
+        wstr(&o, g->sections[s].name);
+        w8(&o, g->part_count);
+        for (uint8_t p = 0; p < g->part_count; p++) w16(&o, number[s][p]);
+        end(&o, r);
+    }
+    end(&o, c0);
+
+    if (o.full) return 0u;
+    size_t total = o.at;
+    o.at = 12u;
+    w32(&o, (uint32_t)(total - HEADER_BYTES));
+    w32(&o, crc32(buf + HEADER_BYTES, total - HEADER_BYTES));
+    return total;
+}
+
+/* ---- reading ------------------------------------------------------------------ */
+
+/* A window into the file. Reading past its end gives zeros and sets bad. */
+typedef struct { const uint8_t *p; size_t n; bool bad; } in_t;
+
+static uint32_t r8(in_t *i)
+{
+    if (i->n == 0u) { i->bad = true; return 0u; }
+    i->n--;
+    return *i->p++;
+}
+static uint32_t r16(in_t *i) { uint32_t a = r8(i); return a | r8(i) << 8; }
+static uint32_t r32(in_t *i) { uint32_t a = r16(i); return a | r16(i) << 16; }
+
+/* A length and that many bytes as a window of their own. */
+static in_t window(in_t *i)
+{
+    uint32_t n = r32(i);
+    in_t w = { i->p, n, false };
+    if (i->bad || n > i->n) {
+        i->bad = true;
+        w.n = 0u;
+        w.bad = true;
+        return w;
+    }
+    i->p += n;
+    i->n -= n;
+    return w;
+}
+
+static void rstr(in_t *i, char dst[PROJECT_NAME_BYTES])
+{
+    uint32_t n = r8(i), k = 0u;
+    while (n--) {
+        uint32_t c = r8(i);
+        if (k < PROJECT_NAME_BYTES - 1u) dst[k++] = (char)(c < 0x20u ? ' ' : c);
+    }
+    dst[k] = 0;
+}
+
+static project_err_t read_song(in_t c, project_pool_t *m, project_settings_t *s)
+{
+    m->song.meter_num = (uint8_t)r8(&c);
+    m->song.meter_den = (uint8_t)r8(&c);
+    s->tempo_x100 = (uint16_t)r16(&c);
+    s->switch_mode = r8(&c) ? SEQ_SWITCH_END : SEQ_SWITCH_BAR;
+    s->click.enabled = r8(&c) != 0u;
+    s->click.outputs = (uint8_t)(r8(&c) & (SEQ_CLICK_OUT_MIDI | SEQ_CLICK_OUT_AUDIO));
+    s->click.audio_level = (uint8_t)(r8(&c) & 0x7Fu);
+    s->click.port = (uint8_t)r8(&c);
+    s->click.channel = (uint8_t)(r8(&c) & 0x0Fu);
+    s->click.note_accent = (uint8_t)(r8(&c) & 0x7Fu);
+    s->click.note_beat = (uint8_t)(r8(&c) & 0x7Fu);
+    s->click.vel_accent = (uint8_t)(r8(&c) & 0x7Fu);
+    s->click.vel_beat = (uint8_t)(r8(&c) & 0x7Fu);
+    rstr(&c, m->name);
+    m->song.name = m->name;
+    if (c.bad || s->click.port >= SEQ_MIDI_PORTS ||
+        s->tempo_x100 < SEQ_TEMPO_MIN_X100 || s->tempo_x100 > SEQ_TEMPO_MAX_X100) return PROJECT_DAMAGED;
+    return PROJECT_OK;
+}
+
+static project_err_t read_parts(in_t c, project_pool_t *m)
+{
+    uint32_t n = r16(&c);
+    if (n > SEQ_MAX_PARTS) return PROJECT_TOO_BIG;
+    for (uint32_t p = 0; p < n; p++) {
+        in_t r = window(&c);
+        seq_part_t *part = &m->song.parts[p];
+        part->port = (uint8_t)r8(&r);
+        part->channel = (uint8_t)r8(&r);
+        part->mute = r8(&r) != 0u;
+        rstr(&r, m->part_name[p]);
+        part->name = m->part_name[p];
+        if (r.bad) return PROJECT_DAMAGED;
+    }
+    m->song.part_count = (uint8_t)n;
+    return c.bad ? PROJECT_DAMAGED : PROJECT_OK;
+}
+
+static project_err_t read_clips(in_t c, project_pool_t *m, uint32_t *clips)
+{
+    uint32_t n = r16(&c), used = 0u;
+    if (n > PROJECT_MAX_CLIPS) return PROJECT_TOO_BIG;
+    for (uint32_t k = 0; k < n; k++) {
+        in_t r = window(&c);
+        seq_clip_t *clip = &m->clips[k];
+        clip->length = r32(&r);
+        clip->count = (uint16_t)r16(&r);
+        clip->events = &m->events[used];
+        if (r.bad || (uint32_t)clip->count * EVENT_BYTES > r.n) return PROJECT_DAMAGED;
+        if (used + clip->count > PROJECT_MAX_EVENTS) return PROJECT_TOO_BIG;
+        for (uint16_t i = 0; i < clip->count; i++) {
+            seq_event_t *e = &m->events[used++];
+            e->tick = r32(&r);
+            e->gate = r32(&r);
+            e->status = (uint8_t)r8(&r);
+            e->d1 = (uint8_t)r8(&r);
+            e->d2 = (uint8_t)r8(&r);
+            if (e->status < 0x80u || e->d1 > 127u || e->d2 > 127u) return PROJECT_DAMAGED;
+        }
+    }
+    *clips = n;
+    return c.bad ? PROJECT_DAMAGED : PROJECT_OK;
+}
+
+static project_err_t read_sections(in_t c, project_pool_t *m, uint32_t clips)
+{
+    uint32_t n = r16(&c);
+    if (n > SEQ_MAX_SECTIONS) return PROJECT_TOO_BIG;
+    for (uint32_t s = 0; s < n; s++) {
+        in_t r = window(&c);
+        seq_section_t *sec = &m->sections[s];
+        sec->bars = (uint8_t)r8(&r);
+        sec->fill = (uint8_t)r8(&r);
+        rstr(&r, m->section_name[s]);
+        sec->name = m->section_name[s];
+        uint32_t parts = r8(&r);
+        if (parts > m->song.part_count) return PROJECT_DAMAGED;
+        for (uint32_t p = 0; p < parts; p++) {
+            uint32_t k = r16(&r);
+            if (k != NO_CLIP && k >= clips) return PROJECT_DAMAGED;
+            sec->pattern[p] = k == NO_CLIP ? NULL : &m->clips[k];
+        }
+        if (r.bad) return PROJECT_DAMAGED;
+    }
+    m->song.sections = m->sections;
+    m->song.section_count = (uint8_t)n;
+    return c.bad ? PROJECT_DAMAGED : PROJECT_OK;
+}
+
+project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, project_settings_t *set)
+{
+    in_t f = { buf, n, false };
+    in_t chunk[4];
+    static const char tags[4][5] = { "SONG", "PART", "CLIP", "SECT" };
+    bool have[4] = { false, false, false, false };
+    project_settings_t s;
+    uint32_t clips = 0u;
+
+    if (n < HEADER_BYTES || memcmp(buf, magic, 8) != 0) return PROJECT_NOT_A_PROJECT;
+    f.p += 8;
+    f.n -= 8u;
+    if (r16(&f) > PROJECT_VERSION) return PROJECT_TOO_NEW;
+    (void)r16(&f);
+    uint32_t len = r32(&f), crc = r32(&f);
+    if (len != f.n || crc != crc32(f.p, f.n)) return PROJECT_DAMAGED;
+
+    while (f.n > 0u) {
+        if (f.n < 8u) return PROJECT_DAMAGED;
+        const uint8_t *tag = f.p;
+        f.p += 4;
+        f.n -= 4u;
+        in_t w = window(&f);
+        if (f.bad) return PROJECT_DAMAGED;
+        for (int i = 0; i < 4; i++) {
+            if (memcmp(tag, tags[i], 4) == 0) { chunk[i] = w; have[i] = true; }
+        }
+    }
+    if (!have[0] || !have[1] || !have[2] || !have[3]) return PROJECT_DAMAGED;
+
+    memset(&m->song, 0, sizeof m->song);
+    memset(m->sections, 0, sizeof m->sections);
+    project_err_t e = read_song(chunk[0], m, &s);
+    if (e == PROJECT_OK) e = read_parts(chunk[1], m);
+    if (e == PROJECT_OK) e = read_clips(chunk[2], m, &clips);
+    if (e == PROJECT_OK) e = read_sections(chunk[3], m, clips);
+    if (e == PROJECT_OK && seq_song_validate(&m->song, NULL) != SEQ_OK) e = PROJECT_DAMAGED;
+    if (e == PROJECT_OK) *set = s;
+    return e;
+}
+
+const char *project_err_text(project_err_t e)
+{
+    switch (e) {
+    case PROJECT_OK:            return "OK";
+    case PROJECT_NOT_A_PROJECT: return "not a project file";
+    case PROJECT_TOO_NEW:       return "made by a newer version";
+    case PROJECT_DAMAGED:       return "file is damaged";
+    case PROJECT_TOO_BIG:       return "too big";
+    }
+    return "?";
+}

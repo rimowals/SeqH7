@@ -47,6 +47,60 @@ void      board_fb_flush(void)
 void seq_port_midi_tx(uint8_t p, const uint8_t *d, uint16_t n) { (void)d; (void)n; tx_busy[p] = 1; }
 void seq_port_click(bool a, uint8_t l) { (void)a; (void)l; }
 
+void *board_memory(uint32_t n) { static void *p; if (!p) p = calloc(1, n); return p; }
+
+/* ---- fake card: files in memory; after `power` changes everything fails ---- */
+static struct { char name[STORAGE_NAME_BYTES]; uint8_t *data; uint32_t size; } disk[40];
+static storage_state_t card_state = STORAGE_NO_CARD;
+static int power = -1;                      /* -1 = never */
+
+static int slot(const char *n) { for (int i = 0; i < 40; i++) if (disk[i].data && !strcmp(disk[i].name, n)) return i; return -1; }
+static bool alive(void) { if (power < 0) return true; if (power == 0) return false; power--; return true; }
+storage_state_t storage_state(void) { return card_state; }
+uint32_t storage_free_mb(void) { return 7372; }
+bool storage_exists(const char *n) { return slot(n) >= 0; }
+int storage_list(storage_file_t *f, int max)
+{
+    int n = 0;
+    for (int i = 0; i < 40 && n < max; i++) if (disk[i].data) { strcpy(f[n].name, disk[i].name); f[n++].size = disk[i].size; }
+    return n;
+}
+int32_t storage_read(const char *n, uint8_t *b, uint32_t cap)
+{
+    int i = slot(n);
+    if (i < 0 || disk[i].size > cap) return -1;
+    memcpy(b, disk[i].data, disk[i].size);
+    return (int32_t)disk[i].size;
+}
+bool storage_remove(const char *n)
+{
+    int i = slot(n);
+    if (i < 0) return true;
+    if (!alive()) return false;
+    free(disk[i].data); disk[i].data = 0;
+    return true;
+}
+bool storage_write(const char *n, const uint8_t *b, uint32_t size)
+{
+    if (!storage_remove(n)) return false;
+    bool ok = alive();                      /* power lost while writing: half a file */
+    for (int i = 0; i < 40; i++) if (!disk[i].data) {
+        strcpy(disk[i].name, n);
+        disk[i].data = malloc(size + 1u);
+        disk[i].size = ok ? size : size / 2u;
+        memcpy(disk[i].data, b, disk[i].size);
+        return ok;
+    }
+    return false;
+}
+bool storage_rename(const char *a, const char *b)
+{
+    int i = slot(a);
+    if (i < 0 || slot(b) >= 0 || !alive()) return false;
+    strcpy(disk[i].name, b);
+    return true;
+}
+
 static int failures;
 #define CHECK(c, ...) do { if (!(c)) { printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); failures++; } } while (0)
 
@@ -437,6 +491,81 @@ static void test_touch(void)
     CHECK((seq_engine_switch_mode() == SEQ_SWITCH_END) == end, "a lost panel is not a tap");
 }
 
+/* ---- projects ---- */
+
+static void test_projects(void)
+{
+    static project_pool_t pool;
+    static uint8_t a[PROJECT_MAX_FILE], b[PROJECT_MAX_FILE];
+    project_settings_t s = { 13337, SEQ_SWITCH_END, { 0 } }, t;
+    seq_status_t st;
+    const char *err;
+    seq_engine_click_defaults(&s.click);
+
+    /* what is written reads back the same */
+    size_t n = project_write(mock_song(20), &s, a, sizeof a);
+    CHECK(n > 1000u && project_read(a, n, &pool, &t) == PROJECT_OK, "the project reads back");
+    CHECK(project_write(&pool.song, &t, b, sizeof b) == n && memcmp(a, b, n) == 0, "written again it is the same file");
+    int accepted = 0;
+    for (size_t i = 0; i < n; i += 37u) {
+        a[i] ^= 0x10u;
+        if (project_read(a, n, &pool, &t) == PROJECT_OK && i != 10u && i != 11u) accepted++;
+        a[i] ^= 0x10u;
+        if (project_read(a, i, &pool, &t) == PROJECT_OK) accepted++;
+    }
+    CHECK(accepted == 0, "%d damaged files accepted", accepted);
+
+    /* power lost at every step of a save: the old or the new version is there */
+    n_fingers = 0;
+    card_state = STORAGE_READY;
+    app_init_song(mock_song(6));
+    for (int cut = 0; cut < 8; cut++) {
+        power = -1;
+        projects_delete("X");
+        s.tempo_x100 = 10000; CHECK(projects_save("X", mock_song(6), &s) == 0, "first save");
+        s.tempo_x100 = 11000; CHECK(projects_save("X", mock_song(6), &s) == 0, "second save");
+        s.tempo_x100 = 12000;
+        power = cut;
+        (void)projects_save("X", mock_song(6), &s);
+        power = -1;
+        CHECK(projects_list() == 1 && projects_load("X", &t, &err) != 0 && (t.tempo_x100 == 11000 || t.tempo_x100 == 12000),
+              "save cut at step %d", cut);
+    }
+    projects_delete("X");
+
+    /* from the screen */
+    app_init_song(mock_song(6));
+    run(20);
+    cmd(CTL_STOP, 0);
+    cmd(CTL_TEMPO_DELTA, 500);
+    uint16_t tempo = app_tempo();
+    key(0x1F, 0);                                                  /* mute 2 */
+    key(0x16, 0x01); SAYS("Saved: Bossa 01");
+    tap(440, 20);                                                  /* the project field opens FILES */
+    check_screen("12-files"); resync();
+    tap(570, 190); SAYS("Saved: Bossa 02");
+    cmd(CTL_TEMPO_DELTA, 700);
+    key(0x52, 0);                                                  /* up: Bossa 01 */
+    key(0x28, 0); check_screen("13-confirm"); resync();
+    key(0x28, 0); key(0x29, 0);                                    /* Enter does nothing, Esc cancels */
+    CHECK(app_tempo() == tempo + 700, "not opened");
+    key(0x28, 0); key(0x4C, 0); run(20); SAYS("Opened: Bossa 01");
+    CHECK(app_tempo() == tempo && seq_engine_muted(1), "tempo and mutes come back");
+    key(0x4C, 0); run(10); tap(570, 300); SAYS("Deleted: Bossa 01");
+    CHECK(projects_list() == 1 && projects_find("Bossa 02") == 0, "one project left");
+    card_state = STORAGE_NO_CARD; poll(300);
+    check_screen("14-no-card"); resync();
+    key(0x16, 0x01); SAYS("SAVE: no card");
+    card_state = STORAGE_READY; poll(300);
+
+    /* after power-up the last project is open and waits */
+    projects_set_last("Bossa 02");
+    app_init(); run(20); SAYS("Opened: Bossa 02");
+    seq_engine_status(&st);
+    CHECK(!st.running && app_tempo() == tempo && app_track_count() == 12, "opened after power-up");
+    card_state = STORAGE_NO_CARD;
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -444,6 +573,7 @@ int main(int argc, char **argv)
     test_commands();
     test_zones();
     test_touch();
+    test_projects();
     app_init();                             /* the built-in demo */
     run(500);
     check_screen("demo");

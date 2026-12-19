@@ -8,10 +8,29 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "seq_engine.h"
+#include "projects.h"
 
 #define UI_LEVEL_MAX 76u            /* part activity bar, pixels */
 
+#define UI_FILE_ROWS 6              /* files on one page */
+
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES } ui_screen_t;
+
+/* A question over the screen; title NULL = none. */
 typedef struct {
+    const char *title, *line1, *line2, *button;
+    bool        destructive;        /* red, confirmed with Delete instead of Enter */
+} ui_confirm_t;
+
+typedef struct {
+    ui_screen_t   screen;
+    ui_confirm_t  confirm;
+    const char   *project;          /* name of the open project */
+    bool          saved;            /* it is a file on the card */
+    bool          unsaved;          /* changed since it was saved or opened */
+    storage_state_t card;
+    uint32_t      free_mb;
+    int           file;             /* chosen in the list of projects.h */
     const seq_song_t *song;
     seq_status_t  st;
     bool          has_change;       /* a section waits or a fill plays */
@@ -44,8 +63,19 @@ typedef enum {
     UI_SECTION_BANK,
     UI_PART,                        /* arg: part 0..31 */
     UI_PART_BANK,                   /* arg: bank 0..3 */
+    UI_FILE,                        /* arg: row 0..5 of the page */
+    UI_FILE_PAGE,
+    UI_FILE_ACTION,                 /* arg: ui_file_action_t */
+    UI_VIEW,                        /* arg: 0..5, view of the SYSTEM tab */
+    UI_CONFIRM,                     /* arg: 0 cancel, 1 do it */
     UI_TAB                          /* arg: 0..5 screens, 6 UNDO, 7 MENU, 8 BACK */
 } ui_target_t;
+
+typedef enum {
+    UI_OPEN = 0, UI_SAVE, UI_SAVE_AS, UI_NEW, UI_IMPORT, UI_EXPORT, UI_RENAME, UI_COPY, UI_DELETE, UI_FILE_ACTIONS
+} ui_file_action_t;
+extern const char *const ui_file_action_name[UI_FILE_ACTIONS];
+extern const char *const ui_view_name[6];
 
 /* The zone at a point of the screen; *arg is 0 when the zone has none. */
 ui_target_t ui_hit(int x, int y, int *arg);

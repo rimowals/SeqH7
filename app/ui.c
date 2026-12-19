@@ -11,6 +11,7 @@
 #include "gfx.h"
 #include "board.h"
 #include <stdio.h>
+#include <string.h>
 
 #define DRAW_BUDGET_MS 10u         /* past this, activity bars wait for the next frame */
 
@@ -67,9 +68,18 @@ static void z_tempo(int arg)
 static void z_project(int arg)
 {
     (void)arg;
+    char b[80];
     gfx_rect(356, 2, 172, 48, C_PANEL1);
-    gfx_text(364, 6, 24, C_WHITE, GFX_LEFT, 13, m->song->name ? m->song->name : "");
-    gfx_text(364, 30, 16, C_DIM, GFX_LEFT, 0, "built-in song");
+    if (m->screen == UI_SCREEN_PLAY) {
+        gfx_text(364, 6, 24, C_WHITE, GFX_LEFT, 13, m->project);
+        gfx_text(364, 30, 16, C_DIM, GFX_LEFT, 0,
+                 m->unsaved ? "not saved" : m->saved ? "saved" : "built-in song");
+        return;
+    }
+    gfx_text(364, 6, 24, C_WHITE, GFX_LEFT, 13, seq_section_name(m->song, m->st.section));
+    if (m->has_change) snprintf(b, sizeof b, "→%s", seq_section_name(m->song, m->change.target));
+    else               snprintf(b, sizeof b, "%s", m->st.running ? "playing" : "stopped");
+    gfx_text(364, 30, 16, m->has_change ? C_AMBER : C_DIM, GFX_LEFT, 20, b);
 }
 
 static void z_switch(int arg)
@@ -96,13 +106,14 @@ static void z_devices(int arg)
 {
     (void)arg;
     static const char *letter[4] = { "K", "N", "I", "S" };   /* keyboard, nanoKONTROL, MIDI IN, card */
-    const bool on[4] = { m->keyboard, m->controller, false, false };
+    const bool on[4] = { m->keyboard, m->controller, false, m->card == STORAGE_READY };
     gfx_rect(708, 2, 84, 48, C_PANEL1);
     for (int i = 0; i < 4; i++) {
         int x = 711 + i * 20;
         if (on[i]) gfx_rect(x, 16, 18, 20, C_DIM);
         else       gfx_frame(x, 16, 18, 20, 1, C_EMPTY);
-        gfx_text(x + 5, 18, 16, on[i] ? C_BLACK : C_DIM, GFX_LEFT, 0, letter[i]);
+        uint16_t c = on[i] ? C_BLACK : i == 3 && m->card == STORAGE_ERROR ? C_RED : C_DIM;
+        gfx_text(x + 5, 18, 16, c, GFX_LEFT, 0, letter[i]);
     }
 }
 
@@ -299,6 +310,108 @@ static void z_part_bank(int i)
     gfx_text(750, y + 14, 16, on ? C_CYAN : C_DIM, GFX_CENTER, 0, t[i]);
 }
 
+/* ---- SYSTEM / FILES ------------------------------------------------------------------- */
+
+const char *const ui_file_action_name[UI_FILE_ACTIONS] = {
+    "OPEN", "SAVE", "SAVE AS", "NEW", "IMPORT…", "EXPORT…", "RENAME…", "COPY", "DELETE…"
+};
+const char *const ui_view_name[6] = { "FILES", "METRONOME", "MIDI/SYNC", "MAPPING", "DEVICES", "DISPLAY" };
+
+static void param(int c, const char *label, const char *value, bool big)
+{
+    int x = col(c);
+    gfx_rect(x, 56, 84, 48, C_PANEL2);
+    gfx_text(x + 42, 60, 16, C_DIM, GFX_CENTER, 0, label);
+    gfx_text(x + 42, big ? 78 : 82, big ? 24 : 16, C_WHITE, GFX_CENTER, big ? 6 : 10, value);
+}
+
+static void z_file_params(int arg)
+{
+    (void)arg;
+    char b[24];
+    param(0, "TYPE", "project", false);
+    param(1, "FOLDER", STORAGE_FOLDER, false);
+    param(2, "SORT", "name", false);
+    if (m->card != STORAGE_READY)  snprintf(b, sizeof b, "-");
+    else if (m->free_mb >= 102400u) snprintf(b, sizeof b, "%lu GB", (unsigned long)(m->free_mb / 1024u));
+    else if (m->free_mb >= 1024u)  snprintf(b, sizeof b, "%lu.%lu GB", (unsigned long)(m->free_mb / 1024u),
+                                            (unsigned long)(m->free_mb % 1024u * 10u / 1024u));
+    else                           snprintf(b, sizeof b, "%lu MB", (unsigned long)m->free_mb);
+    param(3, "FREE", b, gfx_len(b) <= 6);
+}
+
+static void z_file_page(int arg)
+{
+    (void)arg;
+    char b[24];
+    int pages = (projects_count() + UI_FILE_ROWS - 1) / UI_FILE_ROWS;
+    snprintf(b, sizeof b, "%d of %d", m->file / UI_FILE_ROWS + 1, pages > 0 ? pages : 1);
+    param(8, "PAGE", b, false);
+}
+
+static void z_file(int row)
+{
+    char b[24];
+    int i = m->file / UI_FILE_ROWS * UI_FILE_ROWS + row, y = 112 + 48 * row;
+    const projects_entry_t *e = m->card == STORAGE_READY ? projects_entry(i) : 0;
+    if (e == 0) {
+        gfx_frame(4, y, 524, 44, 1, C_PANEL1);
+        if (row != 0) return;
+        gfx_text(12, y + 14, 16, m->card == STORAGE_ERROR ? C_RED : C_DIM, GFX_LEFT, 0,
+                 m->card == STORAGE_READY ? "No projects yet: SAVE makes the first one"
+                 : m->card == STORAGE_ERROR ? "The card cannot be read (FAT32 or exFAT needed)" : "No card: insert a microSD card");
+        return;
+    }
+    bool sel = i == m->file, open = m->saved && strcmp(e->name, m->project) == 0;
+    uint16_t c = sel ? C_BLACK : C_WHITE;
+    gfx_rect(4, y, 524, 44, sel ? C_CYAN : C_PANEL1);
+    gfx_text(12, y + 10, 24, c, GFX_LEFT, open ? 28 : 35, e->name);
+    if (open) gfx_text(432, y + 14, 16, sel ? C_BLACK : C_DIM, GFX_RIGHT, 0, "open now");
+    snprintf(b, sizeof b, "%lu KB", (unsigned long)((e->size + 1023u) / 1024u));
+    gfx_text(520, y + 14, 16, c, GFX_RIGHT, 0, b);
+}
+
+static void z_file_action(int i)
+{
+    int x = 532 + 88 * (i % 2), y = 112 + 56 * (i / 2);
+    bool file = m->card == STORAGE_READY && projects_entry(m->file) != 0;
+    bool on = i == UI_OPEN || i == UI_DELETE ? file : (i == UI_SAVE || i == UI_SAVE_AS) && m->card == STORAGE_READY;
+    uint16_t c = !on ? C_EMPTY : i == UI_DELETE ? C_RED : C_WHITE;
+    gfx_frame(x, y, 84, 52, 2, !on ? C_PANEL2 : i == UI_DELETE ? C_RED : C_DIM);
+    gfx_text(x + 42, y + 18, 16, c, GFX_CENTER, 0, ui_file_action_name[i]);
+}
+
+static void z_view(int i)
+{
+    int y = 112 + 48 * i;
+    gfx_rect(708, y, 84, 44, i == 0 ? C_WHITE : C_PANEL1);
+    gfx_text(750, y + 14, 16, i == 0 ? C_BLACK : C_EMPTY, GFX_CENTER, 0, ui_view_name[i]);
+}
+
+/* ---- CONFIRM ---------------------------------------------------------------------------- */
+
+static void z_confirm_text(int arg)
+{
+    (void)arg;
+    gfx_rect(92, 72, 612, 176, C_PANEL1);
+    gfx_frame(92, 72, 612, 176, 2, m->confirm.destructive ? C_RED : C_CYAN);
+    gfx_text(112, 90, 24, C_WHITE, GFX_LEFT, 48, m->confirm.title);
+    gfx_text(112, 128, 16, C_WHITE, GFX_LEFT, 72, m->confirm.line1);
+    gfx_text(112, 152, 16, C_DIM, GFX_LEFT, 72, m->confirm.line2);
+}
+
+static void z_confirm_button(int i)
+{
+    if (i == 0) {
+        gfx_rect(92, 264, 260, 84, C_WHITE);
+        gfx_text(222, 294, 24, C_BLACK, GFX_CENTER, 0, "CANCEL");
+    } else {
+        uint16_t c = m->confirm.destructive ? C_RED : C_CYAN;
+        gfx_frame(444, 264, 260, 84, 2, c);
+        gfx_text(574, 294, 24, c, GFX_CENTER, 20, m->confirm.button);
+    }
+}
+
 /* ---- bottom ---------------------------------------------------------------------------- */
 
 static void z_ribbon(int arg)
@@ -307,6 +420,15 @@ static void z_ribbon(int arg)
     if (m->message && m->message[0]) {
         gfx_rect(4, 406, 792, 24, C_WHITE);
         gfx_text(12, 406, 24, C_BLACK, GFX_LEFT, 65, m->message);
+        return;
+    }
+    if (m->confirm.title || m->screen == UI_SCREEN_FILES) {
+        const char *k = !m->confirm.title ? (m->keyboard ? "Up/Down: choose | Enter: OPEN | Delete: DELETE | Ctrl+S: SAVE | Esc: PLAY"
+                                                         : "tap: choose | tap again: OPEN | BACK: PLAY")
+                      : m->confirm.destructive ? "Esc = CANCEL | Delete = confirm | Enter does nothing here"
+                                               : "Esc = CANCEL | Enter = confirm";
+        gfx_rect(4, 406, 792, 24, C_PANEL1);
+        gfx_text(12, 410, 16, C_DIM, GFX_LEFT, 0, k);
         return;
     }
     const char *t = !m->controller ? "F1–F8: SECTIONS | 1–8: MUTE | F11: FILL | Up/Down: TEMPO"
@@ -325,10 +447,12 @@ static void z_tab(int i)
 {
     static const char *t[9] = { "PLAY", "SECTIONS", "PATTERN", "SONG", "PARTS", "SYSTEM", "UNDO", "MENU", "BACK" };
     int x = col(i);
-    if (i == 0)      gfx_rect(x, 434, 84, 44, C_WHITE);
-    else if (i < 6)  gfx_rect(x, 434, 84, 44, C_PANEL1);       /* later stages: dimmed */
-    else             gfx_frame(x, 434, 84, 44, 2, C_PANEL2);
-    gfx_text(x + 42, 448, 16, i == 0 ? C_BLACK : C_EMPTY, GFX_CENTER, 0, t[i]);
+    bool play = m->screen == UI_SCREEN_PLAY, open = i == (play ? 0 : 5);
+    bool ready = i == 0 || i == 5 || (i == 8 && (!play || m->confirm.title));   /* the rest: later stages, dimmed */
+    if (open)        gfx_rect(x, 434, 84, 44, C_WHITE);
+    else if (i < 6)  gfx_rect(x, 434, 84, 44, ready ? C_PANEL2 : C_PANEL1);
+    else             gfx_frame(x, 434, 84, 44, 2, ready ? C_DIM : C_PANEL2);
+    gfx_text(x + 42, 448, 16, open ? C_BLACK : ready ? C_WHITE : C_EMPTY, GFX_CENTER, 0, t[i]);
 }
 
 /* ---- zones ------------------------------------------------------------------------------- */
@@ -353,10 +477,56 @@ enum {
     Z_LOOP = Z_PART + N_PARTS, Z_ACT = Z_LOOP + N_PARTS, Z_COUNT = Z_ACT + N_PARTS
 };
 
+/* ---- zones of the other screens: the top bar, their own, the ribbon and the tabs ---- */
+#define N_TOP 7                     /* the first zones of single[] */
+typedef struct { zone_t z; int arg; } zone_arg_t;
+
+static const zone_arg_t files_zones[] = {
+    { {   4,  56, 356, 52, z_file_params }, 0 }, { { 708,  56, 92, 52, z_file_page }, 0 },
+    { {   4, 112, 528, 48, z_file }, 0 }, { {   4, 160, 528, 48, z_file }, 1 }, { {   4, 208, 528, 48, z_file }, 2 },
+    { {   4, 256, 528, 48, z_file }, 3 }, { {   4, 304, 528, 48, z_file }, 4 }, { {   4, 352, 528, 48, z_file }, 5 },
+    { { 532, 112, 88, 56, z_file_action }, 0 }, { { 620, 112, 88, 56, z_file_action }, 1 },
+    { { 532, 168, 88, 56, z_file_action }, 2 }, { { 620, 168, 88, 56, z_file_action }, 3 },
+    { { 532, 224, 88, 56, z_file_action }, 4 }, { { 620, 224, 88, 56, z_file_action }, 5 },
+    { { 532, 280, 88, 56, z_file_action }, 6 }, { { 620, 280, 88, 56, z_file_action }, 7 },
+    { { 532, 336, 88, 56, z_file_action }, 8 },
+    { { 708, 112, 92, 48, z_view }, 0 }, { { 708, 160, 92, 48, z_view }, 1 }, { { 708, 208, 92, 48, z_view }, 2 },
+    { { 708, 256, 92, 48, z_view }, 3 }, { { 708, 304, 92, 48, z_view }, 4 }, { { 708, 352, 92, 48, z_view }, 5 },
+};
+static const zone_arg_t confirm_zones[] = {
+    { { 92, 72, 612, 176, z_confirm_text }, 0 },
+    { { 92, 264, 264, 88, z_confirm_button }, 0 }, { { 444, 264, 264, 88, z_confirm_button }, 1 },
+};
+
+enum { L_PLAY = 0, L_FILES, L_CONFIRM };
+static int layout;
+
+static int zone_count(void)
+{
+    int own = layout == L_FILES ? (int)(sizeof files_zones / sizeof files_zones[0])
+                                : (int)(sizeof confirm_zones / sizeof confirm_zones[0]);
+    return layout == L_PLAY ? Z_COUNT : N_TOP + own + 1 + 9;
+}
+
 static zone_t zone(int i, int *arg)
 {
     zone_t z;
     *arg = 0;
+    if (layout != L_PLAY) {
+        int own = zone_count() - N_TOP - 10;
+        if (i < N_TOP) return single[i];
+        i -= N_TOP;
+        if (i < own) {
+            const zone_arg_t *a = layout == L_FILES ? &files_zones[i] : &confirm_zones[i];
+            *arg = a->arg;
+            return a->z;
+        }
+        i -= own;
+        if (i == 0) return single[N_SINGLE - 1];       /* the ribbon */
+        *arg = i - 1;
+        z = (zone_t){ (int16_t)col(*arg), 432, 88, 48, z_tab };
+        return z;
+    }
     if (i < Z_SECTION) return single[i];
     if (i < Z_PART_BANK) {
         *arg = i - Z_SECTION;
@@ -383,11 +553,12 @@ ui_target_t ui_hit(int x, int y, int *arg)
         { z_transport, UI_TRANSPORT }, { z_position, UI_POSITION }, { z_tempo, UI_TEMPO }, { z_project, UI_PROJECT },
         { z_switch, UI_SWITCH }, { z_click, UI_CLICK }, { z_devices, UI_DEVICES }, { z_next, UI_NEXT }, { z_fill, UI_FILL },
         { z_section, UI_SECTION }, { z_section_bank, UI_SECTION_BANK }, { z_part, UI_PART },
-        { z_part_bank, UI_PART_BANK }, { z_tab, UI_TAB },
+        { z_part_bank, UI_PART_BANK }, { z_tab, UI_TAB }, { z_file, UI_FILE }, { z_file_page, UI_FILE_PAGE },
+        { z_file_action, UI_FILE_ACTION }, { z_view, UI_VIEW }, { z_confirm_button, UI_CONFIRM },
     };
     if (x < 4) x = 4;                               /* the margins belong to columns 1 and 9 */
     if (x > 795) x = 795;
-    for (int i = 0; i < Z_ACT + N_PARTS; i++) {
+    for (int i = 0; i < zone_count(); i++) {
         zone_t z = zone(i, arg);
         if (x < z.x || x >= z.x + z.w || y < z.y || y >= z.y + z.h) continue;
         for (unsigned k = 0; k < sizeof map / sizeof map[0]; k++) {
@@ -431,8 +602,15 @@ void ui_draw(const ui_model_t *model)
     m = model;
     tick = m->st.running && m->st.position ? m->st.position - 1u : 0u;
 
+    int l = m->confirm.title ? L_CONFIRM : m->screen == UI_SCREEN_FILES ? L_FILES : L_PLAY;
+    if (l != layout) {                         /* other zones: start from an empty screen */
+        layout = l;
+        ui_invalidate();
+    }
+    const int zones = zone_count();
+
     bool changed = !shown_valid;
-    for (int i = 0; i < Z_COUNT; i++) {
+    for (int i = 0; i < zones; i++) {
         zone_t z = zone(i, &arg);
         gfx_begin(0, z.x, z.y, z.w, z.h);
         z.draw(arg);
@@ -449,9 +627,9 @@ void ui_draw(const ui_model_t *model)
         gfx_begin(fb, 0, 0, (int)BOARD_FB_W, (int)BOARD_FB_H);
         gfx_rect(0, 0, (int)BOARD_FB_W, (int)BOARD_FB_H, C_BG);
     }
-    for (int i = 0; i < Z_COUNT; i++) {
+    for (int i = 0; i < zones; i++) {
         if (b->valid && b->hash[i] == want[i]) continue;
-        if (b->valid && i >= Z_ACT && (uint32_t)(board_millis() - t0) >= DRAW_BUDGET_MS) continue;
+        if (b->valid && layout == L_PLAY && i >= Z_ACT && (uint32_t)(board_millis() - t0) >= DRAW_BUDGET_MS) continue;
         zone_t z = zone(i, &arg);
         gfx_begin(fb, z.x, z.y, z.w, z.h);
         gfx_rect(z.x, z.y, z.w, z.h, C_BG);
@@ -459,7 +637,7 @@ void ui_draw(const ui_model_t *model)
         b->hash[i] = want[i];
     }
     b->valid = true;
-    for (int i = 0; i < Z_COUNT; i++) shown[i] = b->hash[i];
+    for (int i = 0; i < zones; i++) shown[i] = b->hash[i];
     shown_valid = true;
     board_fb_flush();
 }

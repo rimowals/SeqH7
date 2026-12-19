@@ -4,7 +4,7 @@
  *
  * LED map: LD1 green  = playing
  *          LD2 orange = every beat
- *          LD3 red    = blinks fast for 2 s after MIDI bytes were dropped
+ *          LD3 red    = blinks fast for 2 s after MIDI bytes were dropped or a card error
  *          LD4 blue   = every bar; blinks fast while a section waits; on = fill
  */
 #include "app.h"
@@ -16,7 +16,9 @@
 #include "ctl_map.h"
 #include "ui.h"
 #include "touch.h"
+#include "projects.h"
 #include <stdio.h>
+#include <string.h>
 #include <stdarg.h>
 
 #define DEBOUNCE_MS   20u
@@ -25,6 +27,7 @@
 #define ACT_PERIOD_MS 50u         /* MIDI activity: at most 20 times a second */
 #define MESSAGE_MS    2000u
 #define NOTICE_MS     5000u
+#define CARD_MS       250u        /* how often the card slot is looked at */
 #define PART_BANKS    (SEQ_MAX_PARTS / CTL_BANK_SIZE)
 
 static const seq_song_t *song;
@@ -47,8 +50,26 @@ static uint32_t     act_at;
 
 static uint8_t      usb_flags;
 static bool         audio_failed, touch_panel;
-static uint32_t     dropped_seen, dropped_at;
-static bool         dropped_recent;
+static uint32_t     dropped_seen, error_at;
+static bool         error_recent;
+
+/* project */
+static char         project[PROJECT_NAME_BYTES];    /* its name = name of the file */
+static bool         saved;                          /* it is a file on the card */
+static bool         unsaved;                        /* tempo, switch mode or metronome changed since then */
+static storage_state_t card;
+static uint32_t     card_at, free_mb;
+static ui_screen_t  screen;
+static int          file_sel;
+
+/* a project read from the card waits for the engine to stop */
+static const seq_song_t  *opening;
+static project_settings_t opening_set;
+
+static enum { ASK_NOTHING = 0, ASK_OPEN, ASK_DELETE } ask;
+static bool         ask_destructive;
+static char         ask_name[PROJECT_NAME_BYTES], ask_title[96];
+static const char  *ask_line1, *ask_line2;
 
 static ui_model_t   model;
 static uint32_t     ui_at;
@@ -74,6 +95,7 @@ static unsigned long bar_of(uint32_t pos) { return pos / seq_song_bar_ticks(song
 
 static void transport(bool start)
 {
+    if (opening) return;                    /* the song is being replaced */
     if (start) {
         seq_status_t st;
         seq_engine_status(&st);
@@ -93,6 +115,7 @@ static void nudge_tempo(int delta_x100)
     int t = (int)tempo + delta_x100;
     if (t < (int)SEQ_TEMPO_MIN_X100) t = (int)SEQ_TEMPO_MIN_X100;
     if (t > (int)SEQ_TEMPO_MAX_X100) t = (int)SEQ_TEMPO_MAX_X100;
+    if (t != (int)tempo) unsaved = true;
     tempo = (uint16_t)t;
     seq_engine_set_tempo(tempo);
     say("Tempo: %u.%02u", tempo / 100u, tempo % 100u);
@@ -196,6 +219,7 @@ static void toggle_switch_mode(void)
 {
     bool bar = seq_engine_switch_mode() != SEQ_SWITCH_BAR;
     seq_engine_set_switch_mode(bar ? SEQ_SWITCH_BAR : SEQ_SWITCH_END);
+    unsaved = true;
     say("Switch: at %s", bar ? "next bar" : "section end");
 }
 
@@ -211,6 +235,7 @@ static void toggle_click(void)
     seq_engine_get_click(&c);
     c.enabled = !c.enabled;
     seq_engine_set_click(&c);
+    unsaved = true;
     if (c.enabled) say("Metronome: on, %s", click_outputs(&c));
     else           say("Metronome: off");
 }
@@ -223,13 +248,241 @@ static void cycle_click_output(void)
     else if (c.outputs == SEQ_CLICK_OUT_MIDI)                     c.outputs = SEQ_CLICK_OUT_AUDIO;
     else                                                          c.outputs = SEQ_CLICK_OUT_MIDI | SEQ_CLICK_OUT_AUDIO;
     seq_engine_set_click(&c);
+    unsaved = true;
     say("Metronome: %s%s", click_outputs(&c), c.enabled ? "" : "  (K = on)");
 }
+
+/* ---- projects ------------------------------------------------------------- */
+
+static void failed(const char *what, const char *why)
+{
+    say("%s: %s", what, why);
+    error_at = board_millis();
+    error_recent = true;
+}
+
+static void read_list(const char *select)
+{
+    if (projects_list() < 0) failed("Card", "cannot read the folder");
+    int i = projects_find(select);
+    if (i >= 0) file_sel = i;
+    if (file_sel >= projects_count()) file_sel = projects_count() - 1;
+    if (file_sel < 0) file_sel = 0;
+    free_mb = storage_free_mb();
+}
+
+static bool card_ready(const char *what)
+{
+    if (card == STORAGE_READY) return true;
+    failed(what, card == STORAGE_ERROR ? "the card cannot be read" : "no card");
+    return false;
+}
+
+static void save_project(bool as_new)
+{
+    static seq_song_t copy;                 /* the song with the mutes set now */
+    project_settings_t set;
+    char name[PROJECT_NAME_BYTES];
+    if (opening || !card_ready("SAVE")) return;
+
+    copy = *song;
+    for (uint8_t p = 0; p < copy.part_count; p++) copy.parts[p].mute = seq_engine_muted(p);
+    set.tempo_x100 = tempo;
+    set.switch_mode = seq_engine_switch_mode();
+    seq_engine_get_click(&set.click);
+
+    /* a project that is not a file yet never replaces one that is */
+    if (saved && !as_new) strcpy(name, project);
+    else                  projects_free_name(project, saved, name);
+    copy.name = name;
+    const char *error = projects_save(name, &copy, &set);
+    if (error) {
+        read_list(project);
+        failed("NOT SAVED", error);
+        return;
+    }
+    strcpy(project, name);
+    saved = true;
+    unsaved = false;
+    projects_set_last(project);
+    read_list(project);
+    say("Saved: %s", project);
+}
+
+static void open_project(const char *name)
+{
+    const char *error;
+    const seq_song_t *s = projects_load(name, &opening_set, &error);
+    if (s == 0) failed(name, error);
+    else        opening = s;                /* finish_open() goes on when the engine has stopped */
+}
+
+static void use_settings(const project_settings_t *s)
+{
+    tempo = s->tempo_x100;
+    seq_engine_set_tempo(tempo);
+    seq_engine_set_switch_mode(s->switch_mode);
+    seq_engine_set_click(&s->click);
+}
+
+static void finish_open(void)
+{
+    if (opening == 0) return;
+    if (seq_engine_running()) {
+        seq_engine_request_stop();
+        return;
+    }
+    const seq_song_t *s = opening;
+    opening = 0;
+    if (!seq_engine_set_song(s)) {
+        failed("OPEN", "cannot play this project");
+        return;
+    }
+    projects_use();
+    song = s;
+    use_settings(&opening_set);
+    snprintf(project, sizeof project, "%s", s->name);
+    saved = true;
+    unsaved = false;
+    section_bank = part_bank = 0u;
+    projects_set_last(project);
+    say("Opened: %s", project);
+}
+
+static void ask_open(void)
+{
+    const projects_entry_t *e = projects_entry(file_sel);
+    if (opening || !card_ready("OPEN")) return;
+    if (e == 0) { say("OPEN: no project chosen"); return; }
+    if (!unsaved && !seq_engine_running()) {
+        open_project(e->name);
+        return;
+    }
+    snprintf(ask_name, sizeof ask_name, "%s", e->name);
+    snprintf(ask_title, sizeof ask_title, "Open “%s”?", ask_name);
+    ask_line1 = unsaved ? "Changes of the project that is open now are not saved and will be lost." : "The song will stop.";
+    ask_line2 = unsaved && seq_engine_running() ? "The song will stop." : "";
+    ask_destructive = unsaved;
+    ask = ASK_OPEN;
+}
+
+static void ask_delete(void)
+{
+    const projects_entry_t *e = projects_entry(file_sel);
+    if (opening || !card_ready("DELETE")) return;
+    if (e == 0) { say("DELETE: no project chosen"); return; }
+    snprintf(ask_name, sizeof ask_name, "%s", e->name);
+    snprintf(ask_title, sizeof ask_title, "Delete file “%s”?", ask_name);
+    ask_line1 = "UNDO cannot restore a deleted file.";
+    ask_line2 = "The backup of its previous version (.bak) is deleted too.";
+    ask_destructive = true;
+    ask = ASK_DELETE;
+}
+
+static void answer(bool yes)
+{
+    int what = ask;
+    ask = ASK_NOTHING;
+    if (!yes || what == ASK_NOTHING) return;
+    if (what == ASK_OPEN) {
+        if (card_ready("OPEN")) open_project(ask_name);
+    } else if (card_ready("DELETE")) {
+        bool ok = projects_delete(ask_name);
+        if (strcmp(ask_name, project) == 0) {       /* still in memory, SAVE brings it back */
+            saved = false;
+            unsaved = true;
+        }
+        read_list("");
+        if (ok) say("Deleted: %s", ask_name);
+        else    failed("DELETE", "card error");
+    }
+}
+
+static void move_file(int d)
+{
+    int i = file_sel + d;
+    if (i >= projects_count()) i = projects_count() - 1;
+    file_sel = i < 0 ? 0 : i;
+}
+
+static void next_page(void)
+{
+    int i = (file_sel / UI_FILE_ROWS + 1) * UI_FILE_ROWS;
+    file_sel = i < projects_count() ? i : 0;
+}
+
+static void file_action(int a)
+{
+    switch (a) {
+    case UI_OPEN:    ask_open(); break;
+    case UI_SAVE:    save_project(false); break;
+    case UI_SAVE_AS: save_project(true); break;
+    case UI_DELETE:  ask_delete(); break;
+    default:         say("%s: Coming soon", ui_file_action_name[a]); break;
+    }
+}
+
+static void check_card(uint32_t now)
+{
+    if ((uint32_t)(now - card_at) < CARD_MS || opening) return;
+    card_at = now;
+    storage_state_t s = storage_state();
+    if (s == card) return;
+    card = s;
+    if (s != STORAGE_READY && ask != ASK_NOTHING) ask = ASK_NOTHING;
+    if (s == STORAGE_READY) {
+        notice = 0;
+        say("Card ready");
+        read_list(project);
+    } else if (s == STORAGE_ERROR) {
+        failed("Card", "cannot be read, FAT32 or exFAT needed");
+    } else {
+        notice = "CARD REMOVED";
+        notice2 = "the song plays on from memory";
+        notice_at = now;
+    }
+}
+
+/* ---- screens -------------------------------------------------------------- */
 
 static void show_tab(int tab)
 {
     static const char *name[6] = { "PLAY", "SECTIONS", "PATTERN", "SONG", "PARTS", "SYSTEM" };
-    if (tab > 0 && tab < 6) say("%s: Coming soon", name[tab]);   /* PLAY is always open in stage 1 */
+    if (tab != 0 && tab != 5) {
+        say("%s: Coming soon", name[tab]);
+        return;
+    }
+    ask = ASK_NOTHING;
+    if (tab == 5 && screen != UI_SCREEN_FILES && card == STORAGE_READY) {
+        int i = projects_find(project);
+        if (i >= 0) file_sel = i;
+    }
+    screen = tab == 5 ? UI_SCREEN_FILES : UI_SCREEN_PLAY;
+}
+
+static void back(void)
+{
+    if (ask != ASK_NOTHING) answer(false);
+    else                    screen = UI_SCREEN_PLAY;
+}
+
+/* Keys that depend on the screen. */
+static void key(const struct ctl_cmd *cmd)
+{
+    if (ask != ASK_NOTHING) {
+        if (cmd->action == (ask_destructive ? CTL_DELETE : CTL_ENTER)) answer(true);
+        return;
+    }
+    bool play = screen == UI_SCREEN_PLAY;
+    switch (cmd->action) {
+    case CTL_UP:     if (play) nudge_tempo(cmd->value); else move_file(-1); break;
+    case CTL_DOWN:   if (play) nudge_tempo(cmd->value); else move_file(1); break;
+    case CTL_LEFT:   if (play) step_section(-1); else move_file(-UI_FILE_ROWS); break;
+    case CTL_RIGHT:  if (play) step_section(1); else move_file(UI_FILE_ROWS); break;
+    case CTL_ENTER:  if (!play) ask_open(); break;
+    case CTL_DELETE: if (play) cancel_request(); else ask_delete(); break;
+    default:         break;
+    }
 }
 
 void app_command(const struct ctl_cmd *cmd)
@@ -254,7 +507,10 @@ void app_command(const struct ctl_cmd *cmd)
     case CTL_CLICK_TOGGLE:  toggle_click(); break;
     case CTL_CLICK_OUTPUT:  cycle_click_output(); break;
     case CTL_TAB:           show_tab(cmd->value); break;
-    case CTL_BACK:          break;             /* no layers yet and PLAY is open: nothing to close */
+    case CTL_BACK:          back(); break;
+    case CTL_SAVE:          if (ask == ASK_NOTHING) save_project(false); break;
+    case CTL_UP: case CTL_DOWN: case CTL_LEFT: case CTL_RIGHT: case CTL_ENTER: case CTL_DELETE:
+                            key(cmd); break;
     default:                break;
     }
 }
@@ -280,7 +536,7 @@ static void on_tap(ui_target_t target, int arg)
     switch (target) {
     case UI_POSITION:     say("Go to position: Coming soon"); break;
     case UI_TEMPO:        say("Tempo: drag up or right = faster, down or left = slower"); break;
-    case UI_PROJECT:      say("FILES: Coming soon"); break;
+    case UI_PROJECT:      show_tab(screen == UI_SCREEN_PLAY ? 5 : 0); break;
     case UI_SWITCH:       toggle_switch_mode(); break;
     case UI_CLICK:        toggle_click(); break;
     case UI_DEVICES:      say("DEVICES: Coming soon"); break;
@@ -294,7 +550,18 @@ static void on_tap(ui_target_t target, int arg)
         if (arg < 6)       show_tab(arg);
         else if (arg == 6) say("UNDO: Coming soon");
         else if (arg == 7) say("MENU: Coming soon");
-        break;                                  /* BACK: nothing to close on PLAY */
+        else               back();
+        break;
+    case UI_FILE: {
+        int i = file_sel / UI_FILE_ROWS * UI_FILE_ROWS + arg;
+        if (i == file_sel)              ask_open();
+        else if (projects_entry(i))     file_sel = i;
+        break;
+    }
+    case UI_FILE_PAGE:    next_page(); break;
+    case UI_FILE_ACTION:  file_action(arg); break;
+    case UI_VIEW:         if (arg) say("%s: Coming soon", ui_view_name[arg]); break;
+    case UI_CONFIRM:      answer(arg == 1); break;
     default:              break;
     }
 }
@@ -395,6 +662,18 @@ static void draw(uint32_t now)
     if (message[0] && (uint32_t)(now - message_at) >= MESSAGE_MS) message[0] = 0;
     if (notice && (uint32_t)(now - notice_at) >= NOTICE_MS) notice = 0;
 
+    model.screen = screen;
+    model.confirm.title = ask != ASK_NOTHING ? ask_title : 0;
+    model.confirm.line1 = ask_line1;
+    model.confirm.line2 = ask_line2;
+    model.confirm.button = ask == ASK_DELETE ? "DELETE FILE" : ask_destructive ? "DISCARD AND OPEN" : "OPEN";
+    model.confirm.destructive = ask_destructive;
+    model.project = project;
+    model.saved = saved;
+    model.unsaved = unsaved;
+    model.card = card;
+    model.free_mb = free_mb;
+    model.file = file_sel;
     model.song = song;
     seq_engine_status(&model.st);
     model.has_change = seq_engine_change(&model.change);
@@ -422,9 +701,14 @@ static void draw(uint32_t now)
 
 /* ---- main ------------------------------------------------------------------ */
 
-void app_init_song(const seq_song_t *s)
+static void setup(const seq_song_t *s)
 {
     song = s;
+    snprintf(project, sizeof project, "%s", s->name ? s->name : "Project");
+    saved = unsaved = false;
+    ask = ASK_NOTHING;
+    opening = 0;
+    screen = UI_SCREEN_PLAY;
     section_bank = part_bank = 0u;
     message[0] = 0;
     notice = 0;
@@ -438,10 +722,46 @@ void app_init_song(const seq_song_t *s)
     }
     touch_reset();
     ui_invalidate();
+}
+
+static void setup_card(void)
+{
+    projects_init();
+    file_sel = 0;
+    card = storage_state();
+    card_at = board_millis();
+    if (card == STORAGE_READY) read_list("");
+}
+
+void app_init_song(const seq_song_t *s)
+{
+    setup_card();
+    setup(s);
     seq_engine_request_start();             /* play at power-up */
 }
 
-void app_init(void) { app_init_song(demo_song()); }
+void app_init(void)
+{
+    char name[PROJECT_NAME_BYTES];
+    project_settings_t set;
+    const char *error = 0;
+    setup_card();
+    bool last = card == STORAGE_READY && projects_last(name);
+    const seq_song_t *s = last ? projects_load(name, &set, &error) : 0;
+    if (s == 0) {
+        setup(demo_song());
+        seq_engine_request_start();         /* play at power-up */
+        if (last) failed(name, error);
+        return;
+    }
+    projects_use();
+    setup(s);
+    use_settings(&set);
+    saved = true;
+    file_sel = projects_find(project);
+    if (file_sel < 0) file_sel = 0;
+    say("Opened: %s", project);
+}
 
 static void leds(uint32_t now)
 {
@@ -453,14 +773,14 @@ static void leds(uint32_t now)
     uint32_t dropped = midi_out_dropped(0) + midi_out_dropped(1);
     if (dropped != dropped_seen) {
         dropped_seen = dropped;
-        dropped_at = now;
-        dropped_recent = true;
-    } else if (dropped_recent && (uint32_t)(now - dropped_at) >= 2000u) {
-        dropped_recent = false;
+        error_at = now;
+        error_recent = true;
+    } else if (error_recent && (uint32_t)(now - error_at) >= 2000u) {
+        error_recent = false;
     }
     board_led(0, st.running);
     board_led(1, st.running && (tick % st.beat_len) < FLASH_TICKS);
-    board_led(2, dropped_recent && fast);
+    board_led(2, error_recent && fast);
     board_led(3, st.in_fill || (st.pending != SEQ_NONE ? fast : st.running && (tick % st.bar_len) < FLASH_TICKS));
 }
 
@@ -484,6 +804,9 @@ void app_poll(void)
     if (n < 0) touch_reset();                   /* a panel that stops answering is not a tap */
     touch_panel = n >= 0;
     touch_update(fingers, n > 0 ? n : 0, now, on_touch);
+
+    check_card(now);
+    finish_open();
 
     leds(now);
     update_activity(now);

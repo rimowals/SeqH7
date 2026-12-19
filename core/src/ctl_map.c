@@ -11,7 +11,8 @@
  *   1..8        mute part 1..8 in bank
  *   9 / 0, PgUp / PgDn  previous / next part bank    Home / End  first / last
  *   Left/Right  previous / next section              Delete      cancel request
- *   Up/Down, + -  tempo +/-1 BPM (Shift 10, Ctrl 0.01)
+ *   Up/Down     tempo (these five and Enter move and act on lists on other screens)
+ *   + -         tempo +/-1 BPM (Shift 10, Ctrl 0.01) Ctrl+S      save
  *   T  switch mode   K  metronome on/off   L  metronome outputs
  *   Ctrl+1..6   screens               Esc         back
  *
@@ -35,12 +36,14 @@
 /* HID usage codes */
 #define K_K        0x0Eu
 #define K_L        0x0Fu
+#define K_S        0x16u
 #define K_T        0x17u
 #define K_1        0x1Eu
 #define K_6        0x23u
 #define K_8        0x25u
 #define K_9        0x26u
 #define K_0        0x27u
+#define K_ENTER    0x28u
 #define K_ESC      0x29u
 #define K_SPACE    0x2Cu
 #define K_MINUS    0x2Du
@@ -62,6 +65,7 @@
 #define K_UP       0x52u
 #define K_KP_MINUS 0x56u
 #define K_KP_PLUS  0x57u
+#define K_KP_ENTER 0x58u
 
 static bool set(ctl_cmd_t *cmd, ctl_action_t a, int v)
 {
@@ -83,12 +87,15 @@ bool ctl_from_hid_key(uint8_t usage, uint8_t modifiers, ctl_cmd_t *cmd)
     int step = ctrl ? 1 : (modifiers & CTL_HID_MOD_SHIFT) ? 1000 : 100;
 
     switch (usage) {
-    case K_UP: case K_EQUAL: case K_KP_PLUS:    return set(cmd, CTL_TEMPO_DELTA, step);
-    case K_DOWN: case K_MINUS: case K_KP_MINUS: return set(cmd, CTL_TEMPO_DELTA, -step);
+    case K_UP:                                  return set(cmd, CTL_UP, step);
+    case K_DOWN:                                return set(cmd, CTL_DOWN, -step);
+    case K_EQUAL: case K_KP_PLUS:    return set(cmd, CTL_TEMPO_DELTA, step);
+    case K_MINUS: case K_KP_MINUS: return set(cmd, CTL_TEMPO_DELTA, -step);
     default: break;
     }
     if (ctrl) {
         if (usage == K_SPACE)              return set(cmd, CTL_PANIC, 0);
+        if (usage == K_S)                  return set(cmd, CTL_SAVE, 0);
         if (usage >= K_1 && usage <= K_6)  return set(cmd, CTL_TAB, usage - K_1);
         return none(cmd);                  /* the other Ctrl combinations come later */
     }
@@ -105,9 +112,10 @@ bool ctl_from_hid_key(uint8_t usage, uint8_t modifiers, ctl_cmd_t *cmd)
     case K_0: case K_PGDN: return set(cmd, CTL_PART_BANK, 1);
     case K_HOME:           return set(cmd, CTL_PART_BANK_SET, 0);
     case K_END:            return set(cmd, CTL_PART_BANK_SET, 3);
-    case K_LEFT:           return set(cmd, CTL_SECTION_PREV, 0);
-    case K_RIGHT:          return set(cmd, CTL_SECTION_NEXT, 0);
-    case K_DELETE:         return set(cmd, CTL_CANCEL, 0);
+    case K_LEFT:           return set(cmd, CTL_LEFT, 0);
+    case K_RIGHT:          return set(cmd, CTL_RIGHT, 0);
+    case K_ENTER: case K_KP_ENTER: return set(cmd, CTL_ENTER, 0);
+    case K_DELETE:         return set(cmd, CTL_DELETE, 0);
     case K_T:              return set(cmd, CTL_SWITCH_MODE, 0);
     case K_K:              return set(cmd, CTL_CLICK_TOGGLE, 0);
     case K_L:              return set(cmd, CTL_CLICK_OUTPUT, 0);

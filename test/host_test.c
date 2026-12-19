@@ -628,10 +628,10 @@ static void test_ctl_map(void)
     CHECK(key(0x4A, 0, CTL_PART_BANK_SET, 0) && key(0x4D, 0, CTL_PART_BANK_SET, 3), "Home, End");
     CHECK(key(0x1E, 0x01, CTL_TAB, 0) && key(0x23, 0x01, CTL_TAB, 5), "Ctrl+1, Ctrl+6");
     CHECK(!ctl_from_hid_key(0x24, 0x01, &c), "Ctrl+7 unmapped");
-    CHECK(key(0x52, 0, CTL_TEMPO_DELTA, 100) && key(0x51, 0x20, CTL_TEMPO_DELTA, -1000), "up, shift down");
+    CHECK(key(0x52, 0, CTL_UP, 100) && key(0x51, 0x20, CTL_DOWN, -1000), "up, shift down");
     CHECK(key(0x2E, 0x01, CTL_TEMPO_DELTA, 1) && key(0x56, 0, CTL_TEMPO_DELTA, -100), "Ctrl+plus, keypad minus");
-    CHECK(key(0x50, 0, CTL_SECTION_PREV, 0) && key(0x4F, 0, CTL_SECTION_NEXT, 0), "left, right");
-    CHECK(key(0x4C, 0, CTL_CANCEL, 0), "Delete");
+    CHECK(key(0x50, 0, CTL_LEFT, 0) && key(0x4F, 0, CTL_RIGHT, 0), "left, right");
+    CHECK(key(0x4C, 0, CTL_DELETE, 0) && key(0x28, 0, CTL_ENTER, 0) && key(0x16, 0x01, CTL_SAVE, 0), "Delete, Enter, Ctrl+S");
     CHECK(key(0x29, 0, CTL_BACK, 0), "Esc = back, not stop");
     CHECK(key(0x17, 0, CTL_SWITCH_MODE, 0) && key(0x0E, 0, CTL_CLICK_TOGGLE, 0) && key(0x0F, 0, CTL_CLICK_OUTPUT, 0), "T, K, L");
     CHECK(!ctl_from_hid_key(0x04, 0, &c) && c.action == CTL_NONE, "A unmapped");
