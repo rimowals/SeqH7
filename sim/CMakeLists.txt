@@ -12,9 +12,12 @@ set(SHARED_SRC
     ${ROOT}/core/src/demo_pattern.c
     ${ROOT}/core/src/ins.c
     ${ROOT}/app/app.c
+    ${ROOT}/app/ui.c
+    ${ROOT}/app/gfx.c
+    ${ROOT}/app/ui_font_data.c
 )
 
-add_executable(seqsim WIN32 main.c ${SHARED_SRC})
+add_executable(seqsim WIN32 main.c mock_song.c ${SHARED_SRC})
 target_include_directories(seqsim PRIVATE ${ROOT}/core/inc ${ROOT}/app)
 target_link_libraries(seqsim PRIVATE winmm gdi32 user32)
 set_property(TARGET seqsim PROPERTY C_STANDARD 11)
@@ -36,6 +39,17 @@ if(MSVC)
     target_compile_definitions(host_test PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 add_test(NAME core COMMAND host_test)
+
+# Screen and controls without a window: app/ with a fake board, two frame buffers.
+# ui_test --bmp DIR also saves the screens as BMP files.
+add_executable(ui_test ${ROOT}/test/ui_test.c mock_song.c ${SHARED_SRC})
+target_include_directories(ui_test PRIVATE ${ROOT}/core/inc ${ROOT}/app ${CMAKE_CURRENT_SOURCE_DIR})
+set_property(TARGET ui_test PROPERTY C_STANDARD 11)
+if(MSVC)
+    target_compile_options(ui_test PRIVATE /W4 /wd4201 /utf-8)
+    target_compile_definitions(ui_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+add_test(NAME ui COMMAND ui_test)
 
 # .ins reader: tests (run in test/, they read test/data/sample.ins) and a dump tool
 add_executable(ins_test ${ROOT}/test/ins_test.c ${ROOT}/core/src/ins.c)

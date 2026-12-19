@@ -141,11 +141,7 @@ bool lcd_init(void)
 
 uint16_t *lcd_back_buffer(void)
 {
-    uint32_t t0 = HAL_GetTick();
-    while ((LTDC->SRCR & LTDC_SRCR_VBR) != 0u && (HAL_GetTick() - t0) < 40u) {
-        /* previous swap still waiting for vertical blanking */
-    }
-    return back;
+    return (LTDC->SRCR & LTDC_SRCR_VBR) != 0u ? 0 : back;   /* previous swap still waits */
 }
 
 void lcd_present(void)

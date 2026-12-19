@@ -15,8 +15,9 @@
  * Returns false if the LTDC clock could not be configured. */
 bool      lcd_init(void);
 
-/* Buffer to draw the next frame into (not the one on screen). Waits for a
- * pending buffer swap first, at most one frame (~16 ms). */
+/* Buffer to draw the next frame into (not the one on screen), or NULL while the
+ * previous frame still waits for vertical blanking (at most ~17 ms): try again
+ * later, the main loop must not stand still. It holds the frame before last. */
 uint16_t *lcd_back_buffer(void);
 
 /* Frame complete: write it out of the D-cache and show it from the next

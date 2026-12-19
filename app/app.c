@@ -1,11 +1,11 @@
 /*
- * app.c - demo song, USER button = start/stop, LEDs as a metronome,
- * section view on the display (if there is one).
+ * app.c - controls, messages, LEDs and the state shown on the display.
+ * Drawing itself is in ui.c.
  *
  * LED map: LD1 green  = playing
  *          LD2 orange = every beat
- *          LD3 red    = MIDI bytes dropped (buffer overflow)
- *          LD4 blue   = every bar; blinks fast while a section is pending
+ *          LD3 red    = blinks fast for 2 s after MIDI bytes were dropped
+ *          LD4 blue   = every bar; blinks fast while a section waits; on = fill
  */
 #include "app.h"
 #include "board.h"
@@ -14,120 +14,208 @@
 #include "midi_out.h"
 #include "demo_pattern.h"
 #include "ctl_map.h"
+#include "ui.h"
 #include <stdio.h>
+#include <stdarg.h>
 
-#define STEP_TICKS   (SEQ_PPQN / 4u)
-#define DEBOUNCE_MS  20u
-#define FLASH_TICKS  (SEQ_PPQN / 8u)
-
-#define RGB565(r, g, b) (uint16_t)((((r) & 0xF8u) << 8) | (((g) & 0xFCu) << 3) | ((b) >> 3))
+#define DEBOUNCE_MS   20u
+#define FLASH_TICKS   (SEQ_PPQN / 8u)
+#define UI_PERIOD_MS  8u          /* state is compared with the screen this often */
+#define ACT_PERIOD_MS 50u         /* MIDI activity: at most 20 times a second */
+#define MESSAGE_MS    2000u
+#define NOTICE_MS     5000u
+#define PART_BANKS    (SEQ_MAX_PARTS / CTL_BANK_SIZE)
 
 static const seq_song_t *song;
 static uint16_t     tempo = 12000u;
+static uint8_t      section_bank, part_bank;
 
 static bool         btn_raw_last, btn_stable;
 static uint32_t     btn_changed_ms;
 
-static uint32_t     drawn_key = 0xFFFFFFFFu;
+static char         message[96];
+static uint32_t     message_at;
+static const char  *notice, *notice2;
+static uint32_t     notice_at;
 
-/* MIDI activity per channel of OUT-A: lit for ACT_MS after a message */
-#define ACT_MS 120u
-static uint8_t      act_seen[16];
-static uint32_t     act_until[16];
-static uint8_t      act_vel[16];
-static uint16_t     act_lit;           /* bit per channel, recomputed every poll */
-static uint16_t     act_used;          /* bit per channel that ever had activity */
+/* MIDI activity, followed per port and channel (stage 1: two parts on the
+ * same channel show the same) */
+static uint8_t      act_seen[SEQ_MIDI_PORTS][16];
+static uint8_t      act_level[SEQ_MIDI_PORTS][16];   /* 0..UI_LEVEL_MAX, fades out */
+static uint32_t     act_at;
 
-/* USB host / control devices */
-#define CTL_FLASH_MS 150u
 static uint8_t      usb_flags;
-static int8_t       audio_ok = -1;      /* -1 unknown (simulator), 0 failed, 1 ok */
-static uint32_t     ctl_flash_until;
+static bool         audio_failed;
+static uint32_t     dropped_seen, dropped_at;
+static bool         dropped_recent;
 
-static void update_activity(uint32_t now)
+static ui_model_t   model;
+static uint32_t     ui_at;
+
+/* ---- messages ------------------------------------------------------------- */
+
+static void say(const char *fmt, ...)
 {
-    uint16_t lit = 0;
-    for (uint8_t ch = 0; ch < 16u; ch++) {
-        uint8_t c = midi_out_activity(SEQ_PORT_OUT_A, ch);
-        if (c != act_seen[ch]) {
-            act_seen[ch] = c;
-            act_until[ch] = now + ACT_MS;
-            act_vel[ch] = midi_out_last_velocity(SEQ_PORT_OUT_A, ch);
-            act_used |= (uint16_t)(1u << ch);
-        }
-        if ((int32_t)(act_until[ch] - now) > 0) lit |= (uint16_t)(1u << ch);
-    }
-    act_lit = lit;
+    va_list ap;
+    va_start(ap, fmt);
+    vsnprintf(message, sizeof message, fmt, ap);
+    va_end(ap);
+    message_at = board_millis();
 }
+
+const char *app_message(void) { return message; }
+
+static const char *sec_name(uint8_t s) { return seq_section_name(song, s); }
+
+static unsigned long bar_of(uint32_t pos) { return pos / seq_song_bar_ticks(song) + 1u; }
 
 /* ---- controls ------------------------------------------------------------ */
 
-void app_start_stop(void)
+static void transport(bool start)
 {
-    if (seq_engine_running()) {
+    if (start) {
+        seq_status_t st;
+        seq_engine_status(&st);
+        if (!st.running) seq_engine_request_start();
+        say("Play: %s", sec_name(st.section));
+    } else if (seq_engine_running()) {
         seq_engine_request_stop();
+        say("Stop");
     } else {
-        seq_engine_request_start();
+        seq_engine_request_panic();
+        say("Stopped: all notes off");
     }
 }
 
-void app_tempo_nudge(int delta_x100)
+static void nudge_tempo(int delta_x100)
 {
     int t = (int)tempo + delta_x100;
     if (t < (int)SEQ_TEMPO_MIN_X100) t = (int)SEQ_TEMPO_MIN_X100;
     if (t > (int)SEQ_TEMPO_MAX_X100) t = (int)SEQ_TEMPO_MAX_X100;
-    app_tempo_set((uint16_t)t);
-}
-
-void app_tempo_set(uint16_t bpm_x100)
-{
-    if (bpm_x100 < SEQ_TEMPO_MIN_X100) bpm_x100 = SEQ_TEMPO_MIN_X100;
-    if (bpm_x100 > SEQ_TEMPO_MAX_X100) bpm_x100 = SEQ_TEMPO_MAX_X100;
-    tempo = bpm_x100;
+    tempo = (uint16_t)t;
     seq_engine_set_tempo(tempo);
+    say("Tempo: %u.%02u", tempo / 100u, tempo % 100u);
 }
 
-uint16_t app_tempo(void)            { return tempo; }
-uint8_t  app_track_count(void)      { return song->part_count; }
-bool     app_track_muted(uint8_t p) { return seq_engine_muted(p); }
-uint8_t  app_section_count(void)    { return song->section_count; }
-
-void app_toggle_mute(uint8_t p)
+static void tempo_fader(int pos)
 {
-    if (p < song->part_count) {
-        seq_engine_set_mute(p, !seq_engine_muted(p));
-        drawn_key = 0xFFFFFFFFu;            /* force redraw */
+    if (seq_engine_running()) {             /* a bump must not spoil the song */
+        say("Tempo fader works only when stopped");
+        return;
     }
+    nudge_tempo((int)SEQ_TEMPO_MIN_X100 + pos * 27500 / 127 - (int)tempo);
 }
 
-void app_request_section(uint8_t s)
+static void request_section(uint8_t s)
 {
+    seq_change_t c;
+    section_bank = (uint8_t)(seq_section_slot(song, s) / CTL_BANK_SIZE);
+    bool playing = seq_engine_preview(s, &c);
     seq_engine_request_section(s);
-    drawn_key = 0xFFFFFFFFu;
+    if (playing) say("%s: enters at bar %lu", sec_name(s), bar_of(c.target_pos));
+    else         say("Start section: %s", sec_name(s));
 }
 
-void app_toggle_switch_mode(void)
+static void section_button(int button)
 {
-    seq_engine_set_switch_mode(seq_engine_switch_mode() == SEQ_SWITCH_BAR ? SEQ_SWITCH_END : SEQ_SWITCH_BAR);
-    drawn_key = 0xFFFFFFFFu;
+    uint8_t slot = (uint8_t)(section_bank * CTL_BANK_SIZE + (unsigned)button);
+    uint8_t s = seq_slot_section(song, slot);
+    if (s == SEQ_NONE) say("Section %u is empty", slot + 1u);
+    else               request_section(s);
 }
 
-void app_toggle_click(void)
+/* previous / next section, counted from the one already requested */
+static void step_section(int dir)
+{
+    seq_status_t st;
+    seq_engine_status(&st);
+    uint8_t n = seq_slot_count(song);
+    uint8_t from = seq_section_slot(song, st.in_fill ? st.fill_target : st.pending != SEQ_NONE ? st.pending : st.section);
+    if (n == 0u) return;
+    if (from == SEQ_NONE) from = 0u;
+    request_section(seq_slot_section(song, (uint8_t)((from + n + dir) % n)));
+}
+
+static void step_section_bank(int dir)
+{
+    int used = (seq_slot_count(song) + (int)CTL_BANK_SIZE - 1) / (int)CTL_BANK_SIZE;   /* the rest is empty */
+    if (used < 1) used = 1;
+    section_bank = (uint8_t)((section_bank + used + dir) % used);
+    unsigned from = section_bank * CTL_BANK_SIZE + 1u;
+    say("Sections %u–%u", from, from + CTL_BANK_SIZE - 1u);
+}
+
+static void set_part_bank(int bank)
+{
+    part_bank = (uint8_t)((unsigned)(bank + (int)PART_BANKS) % PART_BANKS);
+    unsigned from = part_bank * CTL_BANK_SIZE + 1u;
+    say("Keys and controller: parts %u–%u", from, from + CTL_BANK_SIZE - 1u);
+}
+
+static void request_fill(void)
+{
+    seq_status_t st;
+    seq_change_t c;
+    seq_engine_status(&st);
+    if (!st.running)     { say("Fill works only while playing"); return; }
+    if (st.in_fill)      { say("Fill: already playing"); return; }
+    if (song->sections[st.section].fill == SEQ_NONE) { say("%s has no fill", sec_name(st.section)); return; }
+    if (!seq_engine_preview(st.section, &c)) return;
+    seq_engine_request_fill();
+    say("%s: bar %lu, then %s", sec_name(c.fill), bar_of(c.change_pos), sec_name(st.section));
+}
+
+static void cancel_request(void)
+{
+    seq_status_t st;
+    seq_engine_status(&st);
+    if (st.in_fill && st.fill_target != st.fill_from) {
+        say("Cancelled: %s, back to %s", sec_name(st.fill_target), sec_name(st.fill_from));
+    } else if (!st.in_fill && st.pending != SEQ_NONE) {
+        say("Cancelled: %s", sec_name(st.pending));
+    } else {
+        say("Nothing to cancel");
+        return;
+    }
+    seq_engine_cancel_request();
+}
+
+static void mute_button(int button)
+{
+    uint8_t p = (uint8_t)(part_bank * CTL_BANK_SIZE + (unsigned)button);
+    if (p >= song->part_count) {
+        say("Part %u is empty", p + 1u);
+        return;
+    }
+    bool on = !seq_engine_muted(p);
+    seq_engine_set_mute(p, on);
+    say("%s: %u %s", on ? "Mute" : "Unmute", p + 1u, seq_part_name(song, p));
+}
+
+static void toggle_switch_mode(void)
+{
+    bool bar = seq_engine_switch_mode() != SEQ_SWITCH_BAR;
+    seq_engine_set_switch_mode(bar ? SEQ_SWITCH_BAR : SEQ_SWITCH_END);
+    say("Switch: at %s", bar ? "next bar" : "section end");
+}
+
+static const char *click_outputs(const seq_click_t *c)
+{
+    return c->outputs == (SEQ_CLICK_OUT_MIDI | SEQ_CLICK_OUT_AUDIO) ? "MIDI + headphones"
+         : c->outputs == SEQ_CLICK_OUT_MIDI ? "MIDI only" : "headphones only";
+}
+
+static void toggle_click(void)
 {
     seq_click_t c;
     seq_engine_get_click(&c);
     c.enabled = !c.enabled;
     seq_engine_set_click(&c);
+    if (c.enabled) say("Metronome: on, %s", click_outputs(&c));
+    else           say("Metronome: off");
 }
 
-bool app_click_on(void)
-{
-    seq_click_t c;
-    seq_engine_get_click(&c);
-    return c.enabled;
-}
-
-void app_cycle_click_output(void)
+static void cycle_click_output(void)
 {
     seq_click_t c;
     seq_engine_get_click(&c);
@@ -135,254 +223,144 @@ void app_cycle_click_output(void)
     else if (c.outputs == SEQ_CLICK_OUT_MIDI)                     c.outputs = SEQ_CLICK_OUT_AUDIO;
     else                                                          c.outputs = SEQ_CLICK_OUT_MIDI | SEQ_CLICK_OUT_AUDIO;
     seq_engine_set_click(&c);
+    say("Metronome: %s%s", click_outputs(&c), c.enabled ? "" : "  (K = on)");
 }
 
-void app_click_text(char *buf, size_t n)
+static void show_tab(int tab)
 {
-    seq_click_t c;
-    seq_engine_get_click(&c);
-    const char *out = c.outputs == (SEQ_CLICK_OUT_MIDI | SEQ_CLICK_OUT_AUDIO) ? "MIDI + urzadzenie"
-                    : c.outputs == SEQ_CLICK_OUT_MIDI ? "MIDI" : "urzadzenie";
-    snprintf(buf, n, "%s (%s)", c.enabled ? "wl" : "wyl", out);
-}
-
-/* previous / next section, counted from the one already requested */
-static void step_section(int dir)
-{
-    uint8_t n = song->section_count;
-    if (n == 0u) return;
-    seq_status_t st;
-    seq_engine_status(&st);
-    uint8_t base = st.pending != SEQ_NONE ? st.pending : st.section;
-    app_request_section((uint8_t)((base + n + dir) % n));
+    static const char *name[6] = { "PLAY", "SECTIONS", "PATTERN", "SONG", "PARTS", "SYSTEM" };
+    if (tab > 0 && tab < 6) say("%s: Coming soon", name[tab]);   /* PLAY is always open in stage 1 */
 }
 
 void app_command(const struct ctl_cmd *cmd)
 {
     switch (cmd->action) {
-    case CTL_START_STOP:   app_start_stop(); break;
-    case CTL_START:        if (!seq_engine_running()) seq_engine_request_start(); break;
-    case CTL_STOP:         if (seq_engine_running()) seq_engine_request_stop(); break;
-    case CTL_TEMPO_DELTA:  app_tempo_nudge(cmd->value); break;
-    case CTL_TEMPO_FADER:  break;
-    case CTL_SECTION:      if ((uint8_t)cmd->value < song->section_count) app_request_section((uint8_t)cmd->value); break;
-    case CTL_SECTION_PREV: step_section(-1); break;
-    case CTL_SECTION_NEXT: step_section(1); break;
-    case CTL_MUTE_TOGGLE:  app_toggle_mute((uint8_t)cmd->value); break;
-    case CTL_SWITCH_MODE:  app_toggle_switch_mode(); break;
-    case CTL_CLICK_TOGGLE: app_toggle_click(); break;
-    case CTL_CLICK_OUTPUT: app_cycle_click_output(); break;
-    default:               return;
+    case CTL_START_STOP:    transport(!seq_engine_running()); break;
+    case CTL_START:         transport(true); break;
+    case CTL_STOP:          transport(false); break;
+    case CTL_PANIC:         seq_engine_request_panic(); say("PANIC: all notes off"); break;
+    case CTL_TEMPO_DELTA:   nudge_tempo(cmd->value); break;
+    case CTL_TEMPO_FADER:   tempo_fader(cmd->value); break;
+    case CTL_SECTION:       section_button(cmd->value); break;
+    case CTL_SECTION_PREV:  step_section(-1); break;
+    case CTL_SECTION_NEXT:  step_section(1); break;
+    case CTL_SECTION_BANK:  step_section_bank(cmd->value); break;
+    case CTL_FILL:          request_fill(); break;
+    case CTL_CANCEL:        cancel_request(); break;
+    case CTL_MUTE_TOGGLE:   mute_button(cmd->value); break;
+    case CTL_PART_BANK:     set_part_bank(part_bank + cmd->value); break;
+    case CTL_PART_BANK_SET: set_part_bank(cmd->value); break;
+    case CTL_SWITCH_MODE:   toggle_switch_mode(); break;
+    case CTL_CLICK_TOGGLE:  toggle_click(); break;
+    case CTL_CLICK_OUTPUT:  cycle_click_output(); break;
+    case CTL_TAB:           show_tab(cmd->value); break;
+    case CTL_BACK:          break;             /* no layers yet and PLAY is open: nothing to close */
+    default:                break;
     }
-    ctl_flash_until = board_millis() + CTL_FLASH_MS;
-    drawn_key = 0xFFFFFFFFu;
 }
 
 void app_usb_status(uint8_t flags)
 {
-    if (flags != usb_flags) {
-        usb_flags = flags;
-        drawn_key = 0xFFFFFFFFu;
+    uint8_t gone = usb_flags & (uint8_t)~flags;
+    uint8_t come = flags & (uint8_t)~usb_flags;
+    usb_flags = flags;
+    if ((gone & APP_USB_MIDI) != 0u) {
+        ctl_set_midi_map(ctl_midi_map());      /* forget held buttons and knob positions */
+        notice = "NK DISCONNECTED";
+        notice2 = "control: keyboard";
+        notice_at = board_millis();
+    } else if ((gone & APP_USB_KBD) != 0u) {
+        notice = "KEYBOARD DISCONNECTED";
+        notice2 = "control: nanoKONTROL, USER button";
+        notice_at = board_millis();
+    } else if ((come & (APP_USB_MIDI | APP_USB_KBD)) != 0u) {
+        notice = 0;
     }
 }
 
-void app_audio_status(bool ok)
-{
-    audio_ok = ok ? 1 : 0;
-    drawn_key = 0xFFFFFFFFu;
-}
+void app_audio_status(bool ok) { audio_failed = !ok; }
 
-static const char *sec_name(uint8_t s)
+uint16_t app_tempo(void)            { return tempo; }
+uint8_t  app_track_count(void)      { return song->part_count; }
+bool     app_track_muted(uint8_t p) { return seq_engine_muted(p); }
+
+void app_click_text(char *buf, size_t n)
 {
-    return (s < song->section_count && song->sections[s].name) ? song->sections[s].name : "?";
+    seq_click_t c;
+    seq_engine_get_click(&c);
+    snprintf(buf, n, "%s (%s)", c.enabled ? "on" : "off", click_outputs(&c));
 }
 
 void app_section_text(char *buf, size_t n)
 {
     seq_status_t st;
     seq_engine_status(&st);
-    const char *mode = seq_engine_switch_mode() == SEQ_SWITCH_BAR ? "takt" : "koniec sekcji";
-    if (st.in_fill) {
-        snprintf(buf, n, "%s -> %s  [%s]", sec_name(st.section), sec_name(st.fill_target), mode);
-    } else if (st.pending != SEQ_NONE) {
-        snprintf(buf, n, "%s -> %s (czeka)  [%s]", sec_name(st.section), sec_name(st.pending), mode);
-    } else {
-        snprintf(buf, n, "%s  [%s]", sec_name(st.section), mode);
-    }
+    const char *mode = seq_engine_switch_mode() == SEQ_SWITCH_BAR ? "BAR" : "END";
+    if (st.in_fill)                  snprintf(buf, n, "%s -> %s  [%s]", sec_name(st.section), sec_name(st.fill_target), mode);
+    else if (st.pending != SEQ_NONE) snprintf(buf, n, "%s -> %s (waits)  [%s]", sec_name(st.section), sec_name(st.pending), mode);
+    else                             snprintf(buf, n, "%s  [%s]", sec_name(st.section), mode);
 }
 
-/* ---- display --------------------------------------------------------------- */
+/* ---- display ---------------------------------------------------------------- */
 
-static void fill(uint16_t *fb, int x, int y, int w, int h, uint16_t c)
+static void update_activity(uint32_t now)
 {
-    for (int j = y; j < y + h; j++) {
-        if (j < 0 || j >= (int)BOARD_FB_H) continue;
-        uint16_t *row = fb + (uint32_t)j * BOARD_FB_W;
-        for (int i = x; i < x + w; i++) {
-            if (i >= 0 && i < (int)BOARD_FB_W) row[i] = c;
+    if ((uint32_t)(now - act_at) < ACT_PERIOD_MS) return;
+    act_at = now;
+    for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) {
+        for (uint8_t ch = 0; ch < 16u; ch++) {
+            uint8_t seen = midi_out_activity(p, ch);
+            uint32_t l = act_level[p][ch];
+            l = l > 8u ? l * 3u / 4u : 0u;
+            if (seen != act_seen[p][ch]) {
+                uint32_t hit = 10u + midi_out_last_velocity(p, ch) * (UI_LEVEL_MAX - 10u) / 127u;
+                act_seen[p][ch] = seen;
+                if (hit > l) l = hit;
+            }
+            act_level[p][ch] = (uint8_t)l;
         }
     }
 }
 
-static bool step_has_note(const seq_clip_t *c, uint32_t step)
+static void draw(uint32_t now)
 {
-    uint32_t from = step * STEP_TICKS, to = from + STEP_TICKS;
-    for (uint16_t i = 0; i < c->count; i++) {
-        uint32_t t = c->events[i].tick;
-        if (t >= to) break;
-        if (t >= from && (c->events[i].status & 0xF0u) == 0x90u && c->events[i].d2) return true;
-    }
-    return false;
-}
+    if ((uint32_t)(now - ui_at) < UI_PERIOD_MS) return;
+    ui_at = now;
+    if (message[0] && (uint32_t)(now - message_at) >= MESSAGE_MS) message[0] = 0;
+    if (notice && (uint32_t)(now - notice_at) >= NOTICE_MS) notice = 0;
 
-/* Section blocks across the top: current = bright, pending = blinking. */
-static void draw_sections(uint16_t *fb, const seq_status_t *st, bool blink)
-{
-    for (uint8_t s = 0; s < song->section_count && s < 8u; s++) {
-        bool is_fill_sec = false;
-        for (uint8_t k = 0; k < song->section_count; k++) {
-            if (song->sections[k].fill == s) is_fill_sec = true;
-        }
-        uint16_t c = is_fill_sec ? RGB565(60, 50, 80) : RGB565(50, 60, 80);
-        if (s == st->section) c = st->in_fill ? RGB565(200, 90, 255) : RGB565(60, 200, 255);
-        bool waiting = (st->pending == s) || (st->in_fill && st->fill_target == s);
-        if (waiting && blink) c = RGB565(255, 200, 40);
-        fill(fb, 10 + (int)s * 98, 50, 90, 18, c);
+    model.song = song;
+    seq_engine_status(&model.st);
+    model.has_change = seq_engine_change(&model.change);
+    model.switch_mode = seq_engine_switch_mode();
+    seq_engine_get_click(&model.click);
+    model.tempo_x100 = tempo;
+    model.mute_mask = 0u;
+    for (uint8_t p = 0; p < song->part_count; p++) {
+        const seq_part_t *part = &song->parts[p];
+        if (seq_engine_muted(p)) model.mute_mask |= 1ul << p;
+        model.level[p] = act_level[part->port][part->channel];
     }
-}
-
-/* 16 boxes along the bottom: one per MIDI channel of OUT-A. A box flashes
- * on every message of that channel, brighter for louder notes; channel 10
- * (drums) is orange, the others cyan. A thin bar marks used channels. */
-static void draw_activity(uint16_t *fb)
-{
-    const int y = 410, h = 50, w = 44, gap = 5, x0 = 12;
-    for (uint8_t ch = 0; ch < 16u; ch++) {
-        int x = x0 + ch * (w + gap);
-        bool lit = (act_lit >> ch) & 1u;
-        uint32_t v = act_vel[ch] ? act_vel[ch] : 100u;      /* CC/PC: medium */
-        uint32_t k = 80u + (v * 175u) / 127u;               /* 80..255 */
-        uint16_t c;
-        if (!lit)            c = RGB565(34, 36, 44);
-        else if (ch == 9u)   c = RGB565(k, (k * 140u) / 255u, 20);
-        else                 c = RGB565(20, (k * 200u) / 255u, k);
-        fill(fb, x, y, w, h, c);
-        if ((act_used >> ch) & 1u) fill(fb, x, y + h + 3, w, 3, RGB565(90, 90, 110));
-        /* channel number as 1..16 tick marks: groups of 4 */
-        for (uint8_t t = 0; t <= (ch % 4u); t++) fill(fb, x + 4 + t * 6, y + 4, 3, 6, RGB565(200, 200, 210));
-        if (ch % 4u == 0u) fill(fb, x, y - 6, 3, 4, RGB565(140, 140, 160));
-    }
-}
-
-/* top bar, left: USB power, device, MIDI controller, keyboard; white
- * frame flashes when a control command arrived */
-static void draw_usb(uint16_t *fb, bool flash)
-{
-    static const uint8_t bit[4] = { APP_USB_VBUS, APP_USB_DEV, APP_USB_MIDI, APP_USB_KBD };
-    static const uint16_t on[4] = { RGB565(230, 60, 60), RGB565(200, 200, 210),
-                                    RGB565(60, 220, 120), RGB565(60, 160, 255) };
-    if (usb_flags == 0u) return;
-    for (int i = 0; i < 4; i++) {
-        int x = 10 + i * 32;
-        if (flash) fill(fb, x - 2, 6, 28, 28, RGB565(255, 255, 255));
-        fill(fb, x, 8, 24, 24, (usb_flags & bit[i]) ? on[i] : RGB565(40, 40, 48));
-    }
-}
-
-/* top bar, next to USB: metronome. Two boxes, MIDI (orange) and device
- * (green), lit when the metronome is on and that output is selected; the
- * device box has a red frame when the board audio failed to start. */
-static void draw_click(uint16_t *fb)
-{
-    seq_click_t c;
-    seq_engine_get_click(&c);
-    const int x = 160;
-    bool midi = c.enabled && (c.outputs & SEQ_CLICK_OUT_MIDI);
-    bool dev  = c.enabled && (c.outputs & SEQ_CLICK_OUT_AUDIO);
-    fill(fb, x, 8, 24, 24, midi ? RGB565(255, 150, 30) : RGB565(40, 40, 48));
-    if (audio_ok == 0) fill(fb, x + 30, 6, 28, 28, RGB565(230, 40, 40));
-    fill(fb, x + 32, 8, 24, 24, dev ? RGB565(60, 220, 120) : RGB565(40, 40, 48));
-}
-
-static void draw(uint32_t now_tick, bool running)
-{
-    uint16_t *fb = board_fb();
-    if (fb == 0) {
-        return;
-    }
-    seq_status_t st;
-    seq_engine_status(&st);
-    bool blink = ((board_millis() / 200u) & 1u) != 0u;
-    uint32_t mute_mask = 0;
-    for (uint8_t p = 0; p < song->part_count && p < 24u; p++) {
-        if (seq_engine_muted(p)) mute_mask |= 1u << p;
-    }
-    uint32_t key = (running ? st.section_pos / STEP_TICKS : 0x00FFFFu) ^ (mute_mask << 8) ^
-                   ((uint32_t)st.section << 26) ^ ((uint32_t)(st.pending & 0x1Fu) << 20) ^
-                   ((uint32_t)st.in_fill << 31) ^ ((st.pending != SEQ_NONE && blink) ? 0x40000000u : 0u) ^
-                   ((uint32_t)act_lit * 2654435761u);
-    bool flash = (int32_t)(ctl_flash_until - board_millis()) > 0;
-    seq_click_t ck;
-    seq_engine_get_click(&ck);
-    key ^= ((uint32_t)usb_flags << 12) ^ (flash ? 0x00800000u : 0u) ^
-           ((uint32_t)(ck.enabled ? 1u + ck.outputs : 0u) << 16) ^ ((uint32_t)(audio_ok + 1) << 24);
-    if (key == drawn_key) {
-        return;                             /* nothing changed */
-    }
-    drawn_key = key;
-
-    const uint16_t bg = RGB565(16, 18, 24);
-    fill(fb, 0, 0, (int)BOARD_FB_W, (int)BOARD_FB_H, bg);
-    fill(fb, 0, 0, (int)BOARD_FB_W, 40, running ? RGB565(20, 110, 60) : RGB565(70, 70, 80));
-
-    uint32_t beat = (now_tick / SEQ_PPQN) % 4u;
-    for (uint32_t b = 0; b < 4u; b++) {
-        uint16_t c = (running && b == beat) ? RGB565(255, 200, 40) : RGB565(40, 40, 48);
-        fill(fb, 600 + (int)b * 46, 8, 38, 24, c);
-    }
-    draw_usb(fb, flash);
-    draw_click(fb);
-    draw_sections(fb, &st, blink);
-    draw_activity(fb);
-
-    /* section progress bar */
-    if (st.section_len) {
-        int w = (int)((uint64_t)(BOARD_FB_W - 20u) * st.section_pos / st.section_len);
-        fill(fb, 10, 74, (int)BOARD_FB_W - 20, 4, RGB565(40, 40, 48));
-        fill(fb, 10, 74, w, 4, st.in_fill ? RGB565(200, 90, 255) : RGB565(60, 200, 255));
-    }
-
-    /* per part: 16 steps of the pattern bar that is playing now */
-    const seq_section_t *sec = &song->sections[st.section];
-    for (uint8_t p = 0; p < song->part_count && p < 3u; p++) {   /* rows above the MIDI strip */
-        const seq_clip_t *c = sec->pattern[p];
-        bool m = seq_engine_muted(p);
-        int y = 100 + p * 95;
-        fill(fb, 10, y, 14, 60, m ? RGB565(90, 40, 40) : RGB565(60, 160, 255));
-        if (c == 0) continue;
-        uint32_t ppos = running ? st.section_pos % c->length : 0u;
-        uint32_t bar_steps = 16u;
-        uint32_t base = (ppos / STEP_TICKS) / bar_steps * bar_steps;
-        uint32_t steps = c->length / STEP_TICKS;
-        for (uint32_t s = 0; s < bar_steps; s++) {
-            uint32_t step = base + s;
-            uint16_t col;
-            if (step >= steps)                                  col = RGB565(25, 25, 30);
-            else if (running && step == ppos / STEP_TICKS)       col = m ? RGB565(140, 140, 140) : RGB565(255, 255, 255);
-            else if (step_has_note(c, step))                     col = m ? RGB565(60, 60, 70) : RGB565(255, 120, 30);
-            else                                                 col = RGB565(45, 45, 55);
-            if (s % 4u == 0u) fill(fb, 40 + (int)s * 47, y - 6, 42, 3, RGB565(110, 110, 130));
-            fill(fb, 40 + (int)s * 47, y, 42, 60, col);
-        }
-    }
-    board_fb_flush();
+    model.section_bank = section_bank;
+    model.part_bank = part_bank;
+    model.keyboard = (usb_flags & APP_USB_KBD) != 0u;
+    model.controller = (usb_flags & APP_USB_MIDI) != 0u;
+    model.controller2 = ctl_midi_map() == CTL_MIDI_NANOKONTROL2;
+    model.audio_failed = audio_failed;
+    model.message = message;
+    model.notice = notice;
+    model.notice2 = notice2;
+    ui_draw(&model);
 }
 
 /* ---- main ------------------------------------------------------------------ */
 
-void app_init(void)
+void app_init_song(const seq_song_t *s)
 {
-    song = demo_song();
+    song = s;
+    section_bank = part_bank = 0u;
+    message[0] = 0;
+    notice = 0;
     midi_out_init();
     seq_engine_init();
     seq_engine_set_tempo(tempo);
@@ -391,12 +369,37 @@ void app_init(void)
     for (uint8_t i = 0; i < BOARD_LED_COUNT; i++) {
         board_led(i, false);
     }
+    ui_invalidate();
     seq_engine_request_start();             /* play at power-up */
+}
+
+void app_init(void) { app_init_song(demo_song()); }
+
+static void leds(uint32_t now)
+{
+    seq_status_t st;
+    seq_engine_status(&st);
+    uint32_t tick = st.position ? st.position - 1u : 0u;    /* last processed tick */
+    bool fast = ((now / 100u) & 1u) != 0u;
+
+    uint32_t dropped = midi_out_dropped(0) + midi_out_dropped(1);
+    if (dropped != dropped_seen) {
+        dropped_seen = dropped;
+        dropped_at = now;
+        dropped_recent = true;
+    } else if (dropped_recent && (uint32_t)(now - dropped_at) >= 2000u) {
+        dropped_recent = false;
+    }
+    board_led(0, st.running);
+    board_led(1, st.running && (tick % st.beat_len) < FLASH_TICKS);
+    board_led(2, dropped_recent && fast);
+    board_led(3, st.in_fill || (st.pending != SEQ_NONE ? fast : st.running && (tick % st.bar_len) < FLASH_TICKS));
 }
 
 void app_poll(void)
 {
     uint32_t now = board_millis();
+    ctl_cmd_t cmd;
 
     bool raw = board_button();
     if (raw != btn_raw_last) {
@@ -404,24 +407,11 @@ void app_poll(void)
         btn_changed_ms = now;
     } else if (raw != btn_stable && (uint32_t)(now - btn_changed_ms) >= DEBOUNCE_MS) {
         btn_stable = raw;
-        if (raw) {
-            app_start_stop();
-        }
+        if (raw) transport(!seq_engine_running());
     }
+    if (ctl_midi_hold(now, &cmd)) app_command(&cmd);
 
-    bool running = seq_engine_running();
-    uint32_t pos = seq_engine_position();
-    uint32_t tick = pos ? pos - 1u : 0u;    /* last processed tick */
-    seq_status_t st;
-    seq_engine_status(&st);
-    bool waiting = st.pending != SEQ_NONE || st.in_fill;
-
-    board_led(0, running);
-    board_led(1, running && (tick % SEQ_PPQN) < FLASH_TICKS);
-    board_led(2, (midi_out_dropped(0) | midi_out_dropped(1)) != 0u);
-    board_led(3, waiting ? ((now / 100u) & 1u) != 0u
-                         : running && (tick % (4u * SEQ_PPQN)) < FLASH_TICKS);
-
+    leds(now);
     update_activity(now);
-    draw(tick, running);
+    draw(now);
 }

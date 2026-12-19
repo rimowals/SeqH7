@@ -1,0 +1,37 @@
+/*
+ * ui.h - the screen: top bar, PLAY, controller bar / messages, tabs
+ * (UX design, chapter 3). It only draws a copy of the state (ui_model_t).
+ */
+#ifndef UI_H
+#define UI_H
+
+#include <stdint.h>
+#include <stdbool.h>
+#include "seq_engine.h"
+
+#define UI_LEVEL_MAX 76u            /* part activity bar, pixels */
+
+typedef struct {
+    const seq_song_t *song;
+    seq_status_t  st;
+    bool          has_change;       /* a section waits or a fill plays */
+    seq_change_t  change;
+    seq_switch_t  switch_mode;
+    seq_click_t   click;
+    uint16_t      tempo_x100;
+    uint32_t      mute_mask;
+    uint8_t       section_bank;     /* 0..7 */
+    uint8_t       part_bank;        /* 0..3, the bank the controller and keys act on */
+    uint8_t       level[SEQ_MAX_PARTS];  /* 0..UI_LEVEL_MAX */
+    bool          keyboard, controller, controller2, audio_failed;
+    const char   *message;          /* NULL or "" = show the controller bar */
+    const char   *notice, *notice2; /* device notice in the NEXT field, or NULL */
+} ui_model_t;
+
+/* Redraw what changed since the last call. Cheap when nothing did. */
+void ui_draw(const ui_model_t *m);
+
+/* Forget what is on the screen: the next ui_draw() draws everything. */
+void ui_invalidate(void);
+
+#endif /* UI_H */

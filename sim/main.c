@@ -16,13 +16,16 @@
  * choice is remembered per port in seqsim.ini. The monitor then shows patch,
  * drum note and controller names.
  *
- * Keys: SPACE (hold) = USER button   + / -  tempo +-1 BPM   [ / ]  +-0.1 BPM
- *       1..9 = mute part             M = clear MIDI monitor
- *       F1..F8 = request section 1..8   T = switch on bar line / section end
- *       K = metronome on/off            L = metronome output: MIDI+device / MIDI / device
+ * Keys: the same map as a USB keyboard on the board (core/src/ctl_map.c).
+ *       Backspace = clear the MIDI monitor. The USER button: mouse.
  * The "device" click plays on the PC sound card (on the board: codec + headset jack).
  * OUT-A and OUT-B both go to the selected Windows port.
- * Command line: seqsim [--port N]    (MIDI OUT port, -1 = none)
+ * A Korg nanoKONTROL / nanoKONTROL2 plugged into the PC is found by its name
+ * (checked every second) and works as on the board.
+ * Command line: seqsim [--port N]      MIDI OUT port, -1 = none
+ *                      [--in NAME]     MIDI IN whose name contains NAME, instead of nanoKONTROL
+ *                      [--nk1|--nk2]   show the controller as connected and use that map
+ *                      [--mock N]      test song like the UX mockups, N sections
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -40,6 +43,7 @@
 #include "app.h"
 #include "ctl_map.h"
 #include "ins.h"
+#include "mock_song.h"
 
 /* ---- layout ----------------------------------------------------------------- */
 
@@ -55,6 +59,7 @@
 #define ID_DEF_CH10   6000
 #define ID_RELOAD     9000
 #define TIMER_ID      1
+#define TIMER_MIDI_IN 2
 
 /* ---- board.h implementation ----------------------------------------------- */
 
@@ -325,6 +330,38 @@ static void open_port(int port)
     defs_load(midi_port_name);
 }
 
+/* ---- MIDI IN: nanoKONTROL -------------------------------------------------- */
+
+static HMIDIIN in_handle;
+static char    in_want[64] = "nanoKONTROL";
+static char    in_name[MAXPNAMELEN];
+static int     in_force;                    /* --nk1 / --nk2 */
+
+/* Called every second: open the controller when it appears, close it when it
+ * is gone. Messages arrive in the window procedure (MM_MIM_DATA). */
+static void midi_in_scan(HWND w)
+{
+    MIDIINCAPSA caps;
+    UINT n = midiInGetNumDevs(), found = n;
+    for (UINT i = 0; i < n && found == n; i++) {
+        if (midiInGetDevCapsA(i, &caps, sizeof caps) == MMSYSERR_NOERROR && strstr(caps.szPname, in_want)) found = i;
+    }
+    if (in_handle && found == n) {
+        midiInClose(in_handle);
+        in_handle = 0;
+    } else if (!in_handle && found < n) {
+        midiInGetDevCapsA(found, &caps, sizeof caps);
+        if (midiInOpen(&in_handle, found, (DWORD_PTR)w, 0, CALLBACK_WINDOW) == MMSYSERR_NOERROR) {
+            strcpy(in_name, caps.szPname);
+            ctl_set_midi_map(in_force == 2 || (!in_force && strstr(in_name, "KONTROL2")) ? CTL_MIDI_NANOKONTROL2 : CTL_MIDI_NANOKONTROL);
+            midiInStart(in_handle);
+        } else {
+            in_handle = 0;
+        }
+    }
+    app_usb_status((uint8_t)(APP_USB_VBUS | APP_USB_DEV | APP_USB_KBD | (in_handle || in_force ? APP_USB_MIDI : 0)));
+}
+
 /* ---- "TIM2" ----------------------------------------------------------------- */
 
 static volatile LONG quit;
@@ -547,7 +584,7 @@ static void paint(HDC dc, RECT *rc)
     HBRUSH bb = CreateSolidBrush(button_down ? RGB(30, 90, 200) : RGB(70, 72, 84));
     FillRect(dc, &br, bb);
     DeleteObject(bb);
-    draw_text(dc, x + 22, y + 10, RGB(255, 255, 255), "USER (spacja)");
+    draw_text(dc, x + 22, y + 10, RGB(255, 255, 255), "USER (mysz)");
     y += 52;
 
     uint16_t t = app_tempo();
@@ -580,6 +617,8 @@ static void paint(HDC dc, RECT *rc)
     draw_text(dc, x, y, RGB(120, 200, 255), buf); y += 18;
     snprintf(buf, sizeof buf, "def: %.31s", def_all != INS_NONE ? ins_name(&ins_db, def_all) : "(brak)");
     draw_text(dc, x, y, RGB(120, 200, 255), buf); y += 18;
+    snprintf(buf, sizeof buf, "MIDI IN: %.30s", in_handle ? in_name : "(brak nanoKONTROL)");
+    draw_text(dc, x, y, RGB(120, 200, 255), buf); y += 18;
     if (def_ch10 != INS_NONE) {
         snprintf(buf, sizeof buf, "ch10: %.30s", ins_name(&ins_db, def_ch10));
         draw_text(dc, x, y, RGB(120, 200, 255), buf); y += 18;
@@ -598,7 +637,7 @@ static void paint(HDC dc, RECT *rc)
     y += 8;
 
     /* monitor: newest at the top */
-    draw_text(dc, x, y, RGB(255, 210, 90), "Monitor MIDI (M = wyczysc)"); y += 20;
+    draw_text(dc, x, y, RGB(255, 210, 90), "Monitor MIDI (Backspace = wyczysc)"); y += 20;
     LONG head = mon_head, from = mon_clear_at;
     for (LONG i = head - 1; i >= from && i >= head - (LONG)MON_LINES && y < WIN_H - 20; i--) {
         format_msg(buf, sizeof buf, &mon[(uint32_t)i % MON_LINES]);
@@ -644,13 +683,16 @@ static void build_menu(HWND w)
         AppendMenuA(defs, MF_STRING | MF_GRAYED, 0, info);
     }
 
-    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "SPACJA = przycisk USER (start/stop)");
-    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "+ / -  = tempo 1 BPM,  [ / ] = 0.1 BPM");
-    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "1..9   = mute partii,  M = czysc monitor");
-    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "F1..F4 = sekcja A, B, FILL A, FILL B");
-    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "T      = przelaczanie: na takcie / na koncu sekcji");
-    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "K      = metronom wl/wyl");
-    AppendMenuA(help, MF_STRING | MF_GRAYED, 0, "L      = wyjscie metronomu: MIDI+urzadzenie / MIDI / urzadzenie");
+    static const char *keys[] = {
+        "Spacja = start / stop,  Ctrl+Spacja = wszystkie nuty off",
+        "F1..F8 = sekcja 1-8 w banku,  F9 / F10 = bank sekcji",
+        "F11 = fill,  Delete = anuluj zadanie,  strzalki lewo / prawo = sekcja",
+        "1..8 = mute partii w banku,  9 / 0 = bank partii",
+        "+ / -, strzalki gora / dol = tempo (Shift 10, Ctrl 0.01)",
+        "T = zmiana na takcie / na koncu sekcji,  K = metronom,  L = wyjscia metronomu",
+        "Ctrl+1..6 = ekrany,  Esc = wstecz,  Backspace = czysc monitor",
+    };
+    for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++) AppendMenuA(help, MF_STRING | MF_GRAYED, 0, keys[i]);
     AppendMenuA(bar, MF_POPUP, (UINT_PTR)ports, "MIDI &OUT");
     AppendMenuA(bar, MF_POPUP, (UINT_PTR)defs, "&Definicja");
     AppendMenuA(bar, MF_POPUP, (UINT_PTR)d10, "Definicja ch&10");
@@ -660,38 +702,70 @@ static void build_menu(HWND w)
     if (old) DestroyMenu(old);
 }
 
+/* Windows virtual key -> HID usage code, as a USB keyboard would send */
+static uint8_t hid_usage(WPARAM vk)
+{
+    if (vk >= 'A' && vk <= 'Z')         return (uint8_t)(0x04 + (vk - 'A'));
+    if (vk >= '1' && vk <= '9')         return (uint8_t)(0x1E + (vk - '1'));
+    if (vk >= VK_F1 && vk <= VK_F12)    return (uint8_t)(0x3A + (vk - VK_F1));
+    switch (vk) {
+    case '0':            return 0x27;
+    case VK_ESCAPE:      return 0x29;
+    case VK_SPACE:       return 0x2C;
+    case VK_OEM_MINUS:   return 0x2D;
+    case VK_OEM_PLUS:    return 0x2E;
+    case VK_HOME:        return 0x4A;
+    case VK_PRIOR:       return 0x4B;
+    case VK_DELETE:      return 0x4C;
+    case VK_END:         return 0x4D;
+    case VK_NEXT:        return 0x4E;
+    case VK_RIGHT:       return 0x4F;
+    case VK_LEFT:        return 0x50;
+    case VK_DOWN:        return 0x51;
+    case VK_UP:          return 0x52;
+    case VK_SUBTRACT:    return 0x56;
+    case VK_ADD:         return 0x57;
+    default:             return 0;
+    }
+}
+
+static void key_down(WPARAM vk, bool repeat)
+{
+    ctl_cmd_t c;
+    uint8_t mods = 0;
+    if (GetKeyState(VK_CONTROL) & 0x8000) mods |= 0x01;
+    if (GetKeyState(VK_SHIFT) & 0x8000)   mods |= 0x02;
+    if (vk == VK_BACK) { mon_clear_at = mon_head; return; }
+    /* the board sees no key repeat; here it is handy for the tempo */
+    if (ctl_from_hid_key(hid_usage(vk), mods, &c) && (!repeat || c.action == CTL_TEMPO_DELTA)) app_command(&c);
+}
+
 static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
 {
     switch (msg) {
     case WM_TIMER:
+        if (wp == TIMER_MIDI_IN) {
+            midi_in_scan(w);
+            return 0;
+        }
         app_poll();                         /* like the main loop on the board */
         InvalidateRect(w, NULL, FALSE);
         return 0;
+    case WM_SYSKEYDOWN:                     /* F10 comes here */
+        if (wp != VK_F10) break;
+        key_down(wp, (lp & (1L << 30)) != 0);
+        return 0;
+    case WM_SYSKEYUP:
+        if (wp != VK_F10) break;
+        return 0;
     case WM_KEYDOWN:
-        if (wp == VK_SPACE) button_down = true;
-        else if (wp == VK_OEM_PLUS || wp == VK_ADD) app_tempo_nudge(100);
-        else if (wp == VK_OEM_MINUS || wp == VK_SUBTRACT) app_tempo_nudge(-100);
-        else if (wp == VK_OEM_6) app_tempo_nudge(10);   /* ] */
-        else if (wp == VK_OEM_4) app_tempo_nudge(-10);  /* [ */
-        else if (wp == 'M') mon_clear_at = mon_head;
-        else if (wp >= '1' && wp <= '9') app_toggle_mute((uint8_t)(wp - '1'));
-        else if (wp >= VK_F1 && wp <= VK_F8) app_request_section((uint8_t)(wp - VK_F1));
-        else if (wp == 'T') app_toggle_switch_mode();
-        else if (wp == 'K') app_toggle_click();
-        else if (wp == 'L') app_cycle_click_output();
-        else {
-            /* the rest goes through the same map as a USB keyboard on the board */
-            uint8_t usage = wp == VK_LEFT ? 0x50 : wp == VK_RIGHT ? 0x4F : wp == VK_UP ? 0x52 :
-                            wp == VK_DOWN ? 0x51 : wp == VK_ESCAPE ? 0x29 :
-                            (wp >= VK_F9 && wp <= VK_F12) ? (uint8_t)(0x42 + (wp - VK_F9)) : 0;
-            uint8_t mods = (GetKeyState(VK_SHIFT) & 0x8000) ? 0x02 : 0;
-            ctl_cmd_t c;
-            if (usage && ctl_from_hid_key(usage, mods, &c)) app_command(&c);
-        }
+        key_down(wp, (lp & (1L << 30)) != 0);
         return 0;
-    case WM_KEYUP:
-        if (wp == VK_SPACE) button_down = false;
+    case MM_MIM_DATA: {
+        ctl_cmd_t c;
+        if (ctl_from_midi((uint8_t)lp, (uint8_t)(lp >> 8), (uint8_t)(lp >> 16), board_millis(), &c)) app_command(&c);
         return 0;
+    }
     case WM_LBUTTONDOWN: {
         int x = (short)LOWORD(lp), y = (short)HIWORD(lp);
         if (x >= PANEL_X && x < PANEL_X + 140 && y >= LCD_Y + 40 && y < LCD_Y + 76) {
@@ -754,6 +828,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     int port = 0;
     const char *p = strstr(cmd, "--port");
     if (p) port = atoi(p + 6);
+    p = strstr(cmd, "--in ");
+    if (p) sscanf(p + 5, "%63s", in_want);
+    if (strstr(cmd, "--nk1")) in_force = 1;
+    if (strstr(cmd, "--nk2")) in_force = 2;
+    if (in_force) ctl_set_midi_map(in_force == 1 ? CTL_MIDI_NANOKONTROL : CTL_MIDI_NANOKONTROL2);
 
     InitializeCriticalSection(&midi_lock);
     QueryPerformanceFrequency(&qpf);
@@ -761,7 +840,9 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     load_instruments();
     open_port(port);
 
-    app_init();                             /* same call as in main.c on the board */
+    p = strstr(cmd, "--mock");
+    if (p) app_init_song(mock_song(atoi(p + 6)));
+    else   app_init();                      /* same call as in main.c on the board */
 
     WNDCLASSA wc = { 0 };
     wc.lpfnWndProc = wnd_proc;
@@ -782,6 +863,8 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     audio_start();                          /* metronome sound, like the board's codec */
     HANDLE th = CreateThread(NULL, 0, tick_thread, NULL, 0, NULL);   /* "TIM2 start" */
     SetTimer(main_wnd, TIMER_ID, 10, NULL);
+    SetTimer(main_wnd, TIMER_MIDI_IN, 1000, NULL);
+    midi_in_scan(main_wnd);
 
     MSG m;
     while (GetMessageA(&m, NULL, 0, 0) > 0) {
@@ -789,6 +872,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
         DispatchMessageA(&m);
     }
 
+    if (in_handle) midiInClose(in_handle);
     seq_engine_request_stop();               /* note-offs + 0xFC before closing */
     Sleep(30);
     quit = 1;
