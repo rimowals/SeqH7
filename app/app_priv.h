@@ -16,7 +16,7 @@ void     app_edited(void);                      /* song_edit.h made a change: pl
 /* False, with a message, when a section that plays or waits would be gone. */
 bool     app_sections_free(const uint8_t *map, const char *what);
 
-void     app_send_levels(uint8_t part);         /* volume and pan, when the part has them */
+void     app_send_levels(uint8_t part);         /* INIT: sound, volume, pan, reverb, chorus; what the part has */
 
 uint8_t  app_part_bank(void);
 void     app_show_part_bank(uint8_t bank);      /* without a message */

@@ -7,7 +7,7 @@
 #include "ui.h"
 #include "sections.h"                           /* value_source_t */
 
-typedef enum { PART_NEW = 0, PART_DELETE, PART_SEND, PART_UNMUTE_ALL, PART_MUTE } part_op_t;
+typedef enum { PART_NEW = 0, PART_DELETE, PART_SEND, PART_UNMUTE_ALL, PART_MUTE, PART_NO_SOUND } part_op_t;
 
 void parts_reset(void);                         /* another song */
 void parts_model(ui_model_t *m);
@@ -18,6 +18,14 @@ void parts_tap(int cell);                       /* 0..7 in the bank; the first f
 void parts_move(int dx, int dy);
 void parts_page(int dir);
 void parts_end(int dir);
+
+/* The INIT view: what the instrument plays with. */
+void parts_view(bool init);                     /* this view opens: its fields can be changed */
+void parts_next(int dir);                       /* the part before or after */
+void parts_group(int group);                    /* show these sounds */
+void parts_sound_page(int dir);
+void parts_tap_sound(int cell);                 /* 0..11: choose and send it, or the next page */
+void parts_first_sound(int dir);                /* of the group before or after */
 
 void parts_param(int param);                    /* this field is changed from now on */
 void parts_next_param(int dir);
