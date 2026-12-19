@@ -12,7 +12,7 @@ SeqH7/
     src/         seq_model.c, seq_engine.c, midi_out.c, demo_pattern.c (demo utworu),
                  project.c (format pliku projektu .sq7), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
-                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); gfx.c = prostokąty i tekst;
+                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekran PARTS; touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); gfx.c = prostokąty i tekst;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain), board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
@@ -177,7 +177,7 @@ takcie, END = na końcu sekcji), metronom (CLICK), urządzenia. Pod nią: co gra
 miar takty) i FILL; dalej 8 sekcji banku i wszystkie 32 partie: nazwa, aktywność MIDI, pasek pętli (tyle pól, ile taktów
 ma pattern). Kolory: zielony = gra, bursztynowy = czeka, fioletowy = fill, błękitny = wybór i bank kontrolera.
 Każda akcja daje komunikat na 2 s. Fill nie ma numeru w rzędzie sekcji; litera F oznacza sekcję, która ma fill.
-UNDO i MENU działają na każdym ekranie; PATTERN, SONG i PARTS przyjdą w następnych etapach („Coming soon”).
+UNDO i MENU działają na każdym ekranie; PATTERN i SONG przyjdą w następnych etapach („Coming soon”).
 
 ### Ekran SECTIONS
 
@@ -203,10 +203,29 @@ usunąć sekcji, która gra albo czeka. Zmiany zapisuje dopiero SAVE.
   wartości (przerwy poniżej 1 s) to jeden krok. Otwarcie projektu czyści historię; tempo, mute i pliki jej nie mają.
 - NAME, TRANSP., INIT, wpisywanie liczb i edycja nut: „Coming soon”.
 
+### Ekran PARTS
+
+Partia = jeden instrument utworu: port, kanał MIDI i własne ustawienia, wspólne dla wszystkich sekcji. Po lewej 8 partii
+banku (w sumie do 32), z paskiem aktywności; po prawej: w których sekcjach wybrana partia ma pattern i kto jeszcze gra
+na tym samym porcie i kanale. Wszystko można zmieniać podczas grania, trwające nuty kończą się na starym kanale.
+
+- **Wybór:** dotknięcie partii albo strzałki. „+ NEW” w pierwszym wolnym miejscu (też Insert) dodaje partię na kanale,
+  którego nikt nie używa. **DELETE PART** (Delete) usuwa partię razem z jej patternami we wszystkich sekcjach; UNDO je przywraca.
+- **Pola u góry** dotyczą wybranej partii i zmieniają się tak samo jak na SECTIONS (przeciąganie, `[` `]` i `+` `−`,
+  pokrętła 1–8). Przytrzymanie pola albo Enter otwiera listę; na liście kanałów widać w nawiasie, kto kanał zajmuje.
+  - NAME: na razie tylko z listy gotowych nazw.
+  - PORT (OUT-A, OUT-B) i CHANNEL 1–16.
+  - VOLUME 0–127 i PAN L64–R63 to CC 7 i CC 10. „—” = SeqH7 nic nie wysyła i instrument zostaje przy swoim;
+    pierwszy ruch ustawia 100 albo środek, a wraca się do „—” z listy („not sent”).
+    Wartości idą do instrumentu od razu po zmianie, po otwarciu projektu i po **SEND VOL + PAN**.
+  - TRANSP. −48…+48 półtonów; nuty spoza zakresu MIDI nie grają. Przesuwa wszystkie nuty partii, więc przy perkusji zostaw 0.
+  - MUTE: dotknięcie włącza i wyłącza (jak na PLAY, UNDO go nie dotyczy).
+- INPUT, MIXER, INIT, PLAY FX i wpisywanie nazw: „Coming soon”.
+
 ### Ekran FILES (zakładka SYSTEM) i karta SD
 
 Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7`, po jednym pliku `.sq7`. Plik zawiera sekcje,
-patterny, partie z mute, metrum, tempo, tryb zmiany i ustawienia metronomu.
+patterny, partie (port, kanał, głośność, panorama, transpozycja, mute), metrum, tempo, tryb zmiany i ustawienia metronomu.
 
 - **SAVE** (na każdym ekranie też Ctrl+S) zapisuje otwarty projekt; poprzednia wersja zostaje jako `.bak`.
 - **SAVE AS** zapisuje kopię z następnym numerem, np. „Bossa 02”. Nazwy wpisywać się jeszcze nie da.
@@ -234,13 +253,16 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | FILL | fill bieżącej sekcji | – |
 | sekcja 1–8 | żądanie sekcji | przy zatrzymanym: ta sekcja na ekranie SECTIONS |
 | SECTIONS 1–8… | następny bank sekcji | poprzedni bank |
-| partia 1–32 | mute | przy zatrzymanym: ekran PARTS (później) |
+| partia 1–32 | mute | przy zatrzymanym: ta partia na ekranie PARTS |
 | 1–8, 9–16, 17–24, 25–32 | bank partii dla klawiszy i kontrolera | – |
 | utwór, zakładka SYSTEM | ekran FILES | – |
 | plik na liście | wybór, drugie dotknięcie = OPEN | – |
 | SECTIONS: pattern, nazwa sekcji | wybór, drugie dotknięcie = otwarcie | menu |
 | SECTIONS: przesunięcie palcem po tabeli | w górę / w dół = strona, w lewo / w prawo = bank partii | – |
 | SECTIONS: pole u góry | staje się aktywne; przeciąganie zmienia wartość | TYPE, FILL: lista do wyboru |
+| PARTS: partia | wybór; „+ NEW” = nowa partia | menu |
+| PARTS: przesunięcie palcem po partiach | w lewo / w prawo = bank partii | – |
+| PARTS: pole u góry | staje się aktywne (MUTE przełącza); przeciąganie zmienia wartość | lista do wyboru |
 | UNDO | cofnij | ponów |
 | MENU | otwórz / zamknij menu | – |
 | BACK | zamknij pytanie, menu albo warstwę, potem wróć do PLAY | – |
@@ -280,6 +302,9 @@ Na ekranie SECTIONS inaczej działają:
 | `[` `]` | poprzednie / następne pole do zmiany |
 | + − | zmień wartość pola (Shift ±10) |
 
+Na ekranie PARTS: strzałki, Home / End i PgUp / PgDn wybierają partię, Enter otwiera listę wartości pola,
+Insert = nowa partia, Delete = usuń partię, `[` `]` i + − jak na SECTIONS.
+
 ### nanoKONTROL
 
 | Funkcja | nanoKONTROL (1. generacja) | nanoKONTROL2 |
@@ -294,6 +319,7 @@ Na ekranie SECTIONS inaczej działają:
 | metronom wł./wył. | LOOP przytrzymany 0,6 s | MARKER SET (przy puszczeniu) |
 | tempo | pokrętło 9 (±1 BPM na krok), suwak 9 tylko przy zatrzymanym | SET + pokrętło 8 |
 | SECTIONS: pola NAME–HOTKEY | pokrętła 1–8 | pokrętła 1–8 |
+| PARTS: pola NAME–INPUT | pokrętła 1–8 | pokrętła 1–8 |
 
 Pokrętła działają różnicą położenia, więc pierwszy ruch po podłączeniu tylko ustala punkt odniesienia.
 Model jest wybierany po PID USB (0x0117 = nanoKONTROL2, inny PID Korga = pierwszy model). Mapy zakładają fabryczną
