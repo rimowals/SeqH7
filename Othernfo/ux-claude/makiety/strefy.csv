@@ -1,0 +1,1096 @@
+﻿ekran;strefa;x;y;w;h;dotyk;opis
+01-play;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+01-play;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+01-play;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+01-play;T4 sekcja/projekt;356;0;176;52;tak;projekt i stan zapisu
+01-play;T5 tryb;532;0;88;52;tak;tryb przełączania
+01-play;T6 metronom;620;0;88;52;tak;metronom
+01-play;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+01-play;N1 NOW;4;56;352;84;nie;sekcja grana / fill
+01-play;N2 NEXT;356;56;352;84;tak;"sekcja oczekująca; dotknięcie anuluje żądanie"
+01-play;N3 FILL;708;56;88;84;tak;fill bieżącej sekcji
+01-play;sekcja 1;4;142;88;64;tak;żądanie sekcji
+01-play;sekcja 2;92;142;88;64;tak;żądanie sekcji
+01-play;sekcja 3;180;142;88;64;tak;żądanie sekcji
+01-play;sekcja 4;268;142;88;64;tak;żądanie sekcji
+01-play;sekcja 5;356;142;88;64;tak;żądanie sekcji
+01-play;sekcja 6;444;142;88;64;tak;żądanie sekcji
+01-play;sekcja 7;532;142;88;64;tak;żądanie sekcji
+01-play;sekcja 8;620;142;88;64;tak;żądanie sekcji
+01-play;bank sekcji;708;142;88;64;tak;następny bank sekcji
+01-play;partia 1;4;210;88;48;tak;mute
+01-play;partia 2;92;210;88;48;tak;mute
+01-play;partia 3;180;210;88;48;tak;mute
+01-play;partia 4;268;210;88;48;tak;mute
+01-play;partia 5;356;210;88;48;tak;mute
+01-play;partia 6;444;210;88;48;tak;mute
+01-play;partia 7;532;210;88;48;tak;mute
+01-play;partia 8;620;210;88;48;tak;mute
+01-play;partia 9;4;258;88;48;tak;mute
+01-play;partia 10;92;258;88;48;tak;mute
+01-play;partia 11;180;258;88;48;tak;mute
+01-play;partia 12;268;258;88;48;tak;mute
+01-play;partia 13;356;258;88;48;tak;mute
+01-play;partia 14;444;258;88;48;tak;mute
+01-play;partia 15;532;258;88;48;tak;mute
+01-play;partia 16;620;258;88;48;tak;mute
+01-play;partia 17;4;306;88;48;tak;mute
+01-play;partia 18;92;306;88;48;tak;mute
+01-play;partia 19;180;306;88;48;tak;mute
+01-play;partia 20;268;306;88;48;tak;mute
+01-play;partia 21;356;306;88;48;tak;mute
+01-play;partia 22;444;306;88;48;tak;mute
+01-play;partia 23;532;306;88;48;tak;mute
+01-play;partia 24;620;306;88;48;tak;mute
+01-play;partia 25;4;354;88;48;tak;mute
+01-play;partia 26;92;354;88;48;tak;mute
+01-play;partia 27;180;354;88;48;tak;mute
+01-play;partia 28;268;354;88;48;tak;mute
+01-play;partia 29;356;354;88;48;tak;mute
+01-play;partia 30;444;354;88;48;tak;mute
+01-play;partia 31;532;354;88;48;tak;mute
+01-play;partia 32;620;354;88;48;tak;mute
+01-play;bank part 1–8;708;210;88;48;tak;bank dla kontrolera
+01-play;bank part 9–16;708;258;88;48;tak;bank dla kontrolera
+01-play;bank part 17–24;708;306;88;48;tak;bank dla kontrolera
+01-play;bank part 25–32;708;354;88;48;tak;bank dla kontrolera
+01-play;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+01-play;B1 PLAY;4;432;88;48;tak;zakładka
+01-play;B2 SECTIONS;92;432;88;48;tak;zakładka
+01-play;B3 PATTERN;180;432;88;48;tak;zakładka
+01-play;B4 SONG;268;432;88;48;tak;zakładka
+01-play;B5 PARTS;356;432;88;48;tak;zakładka
+01-play;B6 SYSTEM;444;432;88;48;tak;zakładka
+01-play;B7 UNDO;532;432;88;48;tak;stały przycisk
+01-play;B8 MENU;620;432;88;48;tak;stały przycisk
+01-play;B9 BACK;708;432;88;48;tak;stały przycisk
+02-play-komunikat;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+02-play-komunikat;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+02-play-komunikat;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+02-play-komunikat;T4 sekcja/projekt;356;0;176;52;tak;projekt i stan zapisu
+02-play-komunikat;T5 tryb;532;0;88;52;tak;tryb przełączania
+02-play-komunikat;T6 metronom;620;0;88;52;tak;metronom
+02-play-komunikat;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+02-play-komunikat;N1 NOW;4;56;352;84;nie;sekcja grana / fill
+02-play-komunikat;N2 NEXT;356;56;352;84;tak;"sekcja oczekująca; dotknięcie anuluje żądanie"
+02-play-komunikat;N3 FILL;708;56;88;84;tak;fill bieżącej sekcji
+02-play-komunikat;sekcja 1;4;142;88;64;tak;żądanie sekcji
+02-play-komunikat;sekcja 2;92;142;88;64;tak;żądanie sekcji
+02-play-komunikat;sekcja 3;180;142;88;64;tak;żądanie sekcji
+02-play-komunikat;sekcja 4;268;142;88;64;tak;żądanie sekcji
+02-play-komunikat;sekcja 5;356;142;88;64;tak;żądanie sekcji
+02-play-komunikat;sekcja 6;444;142;88;64;tak;żądanie sekcji
+02-play-komunikat;sekcja 7;532;142;88;64;tak;żądanie sekcji
+02-play-komunikat;sekcja 8;620;142;88;64;tak;żądanie sekcji
+02-play-komunikat;bank sekcji;708;142;88;64;tak;następny bank sekcji
+02-play-komunikat;partia 1;4;210;88;48;tak;mute
+02-play-komunikat;partia 2;92;210;88;48;tak;mute
+02-play-komunikat;partia 3;180;210;88;48;tak;mute
+02-play-komunikat;partia 4;268;210;88;48;tak;mute
+02-play-komunikat;partia 5;356;210;88;48;tak;mute
+02-play-komunikat;partia 6;444;210;88;48;tak;mute
+02-play-komunikat;partia 7;532;210;88;48;tak;mute
+02-play-komunikat;partia 8;620;210;88;48;tak;mute
+02-play-komunikat;partia 9;4;258;88;48;tak;mute
+02-play-komunikat;partia 10;92;258;88;48;tak;mute
+02-play-komunikat;partia 11;180;258;88;48;tak;mute
+02-play-komunikat;partia 12;268;258;88;48;tak;mute
+02-play-komunikat;partia 13;356;258;88;48;tak;mute
+02-play-komunikat;partia 14;444;258;88;48;tak;mute
+02-play-komunikat;partia 15;532;258;88;48;tak;mute
+02-play-komunikat;partia 16;620;258;88;48;tak;mute
+02-play-komunikat;partia 17;4;306;88;48;tak;mute
+02-play-komunikat;partia 18;92;306;88;48;tak;mute
+02-play-komunikat;partia 19;180;306;88;48;tak;mute
+02-play-komunikat;partia 20;268;306;88;48;tak;mute
+02-play-komunikat;partia 21;356;306;88;48;tak;mute
+02-play-komunikat;partia 22;444;306;88;48;tak;mute
+02-play-komunikat;partia 23;532;306;88;48;tak;mute
+02-play-komunikat;partia 24;620;306;88;48;tak;mute
+02-play-komunikat;partia 25;4;354;88;48;tak;mute
+02-play-komunikat;partia 26;92;354;88;48;tak;mute
+02-play-komunikat;partia 27;180;354;88;48;tak;mute
+02-play-komunikat;partia 28;268;354;88;48;tak;mute
+02-play-komunikat;partia 29;356;354;88;48;tak;mute
+02-play-komunikat;partia 30;444;354;88;48;tak;mute
+02-play-komunikat;partia 31;532;354;88;48;tak;mute
+02-play-komunikat;partia 32;620;354;88;48;tak;mute
+02-play-komunikat;bank part 1–8;708;210;88;48;tak;bank dla kontrolera
+02-play-komunikat;bank part 9–16;708;258;88;48;tak;bank dla kontrolera
+02-play-komunikat;bank part 17–24;708;306;88;48;tak;bank dla kontrolera
+02-play-komunikat;bank part 25–32;708;354;88;48;tak;bank dla kontrolera
+02-play-komunikat;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+02-play-komunikat;B1 PLAY;4;432;88;48;tak;zakładka
+02-play-komunikat;B2 SECTIONS;92;432;88;48;tak;zakładka
+02-play-komunikat;B3 PATTERN;180;432;88;48;tak;zakładka
+02-play-komunikat;B4 SONG;268;432;88;48;tak;zakładka
+02-play-komunikat;B5 PARTS;356;432;88;48;tak;zakładka
+02-play-komunikat;B6 SYSTEM;444;432;88;48;tak;zakładka
+02-play-komunikat;B7 UNDO;532;432;88;48;tak;stały przycisk
+02-play-komunikat;B8 MENU;620;432;88;48;tak;stały przycisk
+02-play-komunikat;B9 BACK;708;432;88;48;tak;stały przycisk
+03-stany;N1 NOW;4;26;352;84;nie;sekcja grana / fill
+03-stany;N2 NEXT;356;26;352;84;tak;"sekcja oczekująca; dotknięcie anuluje żądanie"
+03-stany;N3 FILL;708;26;88;84;tak;fill bieżącej sekcji
+03-stany;N1 NOW;4;138;352;84;nie;sekcja grana / fill
+03-stany;N2 NEXT;356;138;352;84;tak;"sekcja oczekująca; dotknięcie anuluje żądanie"
+03-stany;N3 FILL;708;138;88;84;tak;fill bieżącej sekcji
+03-stany;N1 NOW;4;250;352;84;nie;sekcja grana / fill
+03-stany;N2 NEXT;356;250;352;84;tak;"sekcja oczekująca; dotknięcie anuluje żądanie"
+03-stany;N3 FILL;708;250;88;84;tak;fill bieżącej sekcji
+03-stany;N1 NOW;4;362;352;84;nie;sekcja grana / fill
+03-stany;N2 NEXT;356;362;352;84;tak;"sekcja oczekująca; dotknięcie anuluje żądanie"
+03-stany;N3 FILL;708;362;88;84;tak;fill bieżącej sekcji
+03-stany;N1 NOW;4;474;352;84;nie;sekcja grana / fill
+03-stany;N2 NEXT;356;474;352;84;tak;"sekcja oczekująca; dotknięcie anuluje żądanie"
+03-stany;N3 FILL;708;474;88;84;tak;fill bieżącej sekcji
+03-stany;N1 NOW;4;586;352;84;nie;sekcja grana / fill
+03-stany;N2 NEXT;356;586;352;84;tak;"sekcja oczekująca; dotknięcie anuluje żądanie"
+03-stany;N3 FILL;708;586;88;84;tak;fill bieżącej sekcji
+03-stany;N1 NOW;4;698;352;84;nie;sekcja grana / fill
+03-stany;N2 NEXT;356;698;352;84;tak;"sekcja oczekująca; dotknięcie anuluje żądanie"
+03-stany;N3 FILL;708;698;88;84;tak;fill bieżącej sekcji
+04-sekcje;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+04-sekcje;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+04-sekcje;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+04-sekcje;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+04-sekcje;T5 tryb;532;0;88;52;tak;tryb przełączania
+04-sekcje;T6 metronom;620;0;88;52;tak;metronom
+04-sekcje;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+04-sekcje;P1 NAME;4;56;88;52;tak;parametr / pokrętło 1
+04-sekcje;P2 LENGTH;92;56;88;52;tak;parametr / pokrętło 2
+04-sekcje;P3 FILL;180;56;88;52;tak;parametr / pokrętło 3
+04-sekcje;P4 TRANSP.;268;56;88;52;tak;parametr / pokrętło 4
+04-sekcje;P5 INIT;356;56;88;52;tak;parametr / pokrętło 5
+04-sekcje;P6 POSITION;444;56;88;52;tak;parametr / pokrętło 6
+04-sekcje;P7 TYPE;532;56;88;52;tak;parametr / pokrętło 7
+04-sekcje;P8 HOTKEY;620;56;88;52;tak;parametr / pokrętło 8
+04-sekcje;P9 PARTS;708;56;88;52;tak;bank / kontekst
+04-sekcje;nagłówki part;4;112;704;28;nie;nazwy part banku
+04-sekcje;klip 1/1;4;140;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 1/2;92;140;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 1/3;180;140;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 1/4;268;140;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 1/5;356;140;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 1/6;444;140;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 1/7;532;140;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 1/8;620;140;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;wiersz 1 Intro;708;140;88;52;tak;wybór sekcji
+04-sekcje;klip 2/1;4;192;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 2/2;92;192;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 2/3;180;192;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 2/4;268;192;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 2/5;356;192;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 2/6;444;192;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 2/7;532;192;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 2/8;620;192;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;wiersz 2 Verse;708;192;88;52;tak;wybór sekcji
+04-sekcje;klip 3/1;4;244;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 3/2;92;244;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 3/3;180;244;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 3/4;268;244;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 3/5;356;244;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 3/6;444;244;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 3/7;532;244;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 3/8;620;244;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;wiersz 3 Chorus;708;244;88;52;tak;wybór sekcji
+04-sekcje;klip 4/1;4;296;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 4/2;92;296;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 4/3;180;296;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 4/4;268;296;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 4/5;356;296;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 4/6;444;296;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 4/7;532;296;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;klip 4/8;620;296;88;52;tak;"wybór; 2. dotyk = edycja"
+04-sekcje;wiersz 4 Bridge;708;296;88;52;tak;wybór sekcji
+04-sekcje;chain 1;4;348;88;56;tak;"wybór kroku; 2. dotyk = skocz"
+04-sekcje;chain 2;92;348;88;56;tak;"wybór kroku; 2. dotyk = skocz"
+04-sekcje;chain 3;180;348;88;56;tak;"wybór kroku; 2. dotyk = skocz"
+04-sekcje;chain 4;268;348;88;56;tak;"wybór kroku; 2. dotyk = skocz"
+04-sekcje;chain 5;356;348;88;56;tak;"wybór kroku; 2. dotyk = skocz"
+04-sekcje;chain 6;444;348;88;56;tak;"wybór kroku; 2. dotyk = skocz"
+04-sekcje;chain 7;532;348;88;56;tak;"wybór kroku; 2. dotyk = skocz"
+04-sekcje;chain 8;620;348;88;56;tak;"wybór kroku; 2. dotyk = skocz"
+04-sekcje;chain strona;708;348;88;56;tak;następne 8 kroków
+04-sekcje;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+04-sekcje;B1 PLAY;4;432;88;48;tak;zakładka
+04-sekcje;B2 SECTIONS;92;432;88;48;tak;zakładka
+04-sekcje;B3 PATTERN;180;432;88;48;tak;zakładka
+04-sekcje;B4 SONG;268;432;88;48;tak;zakładka
+04-sekcje;B5 PARTS;356;432;88;48;tak;zakładka
+04-sekcje;B6 SYSTEM;444;432;88;48;tak;zakładka
+04-sekcje;B7 UNDO;532;432;88;48;tak;stały przycisk
+04-sekcje;B8 MENU;620;432;88;48;tak;stały przycisk
+04-sekcje;B9 BACK;708;432;88;48;tak;stały przycisk
+05-pattern-roll;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+05-pattern-roll;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+05-pattern-roll;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+05-pattern-roll;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+05-pattern-roll;T5 tryb;532;0;88;52;tak;tryb przełączania
+05-pattern-roll;T6 metronom;620;0;88;52;tak;metronom
+05-pattern-roll;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+05-pattern-roll;P1 NOTE;4;56;88;52;tak;parametr / pokrętło 1
+05-pattern-roll;P2 POSITION;92;56;88;52;tak;parametr / pokrętło 2
+05-pattern-roll;P3 LENGTH;180;56;88;52;tak;parametr / pokrętło 3
+05-pattern-roll;P4 VELOCITY;268;56;88;52;tak;parametr / pokrętło 4
+05-pattern-roll;P5 QUANTIZE;356;56;88;52;tak;parametr / pokrętło 5
+05-pattern-roll;P6 GRID;444;56;88;52;tak;parametr / pokrętło 6
+05-pattern-roll;P7 BAR;532;56;88;52;tak;parametr / pokrętło 7
+05-pattern-roll;P8 VIEW;620;56;88;52;tak;parametr / pokrętło 8
+05-pattern-roll;P9 1 Bass;708;56;88;52;tak;bank / kontekst
+05-pattern-roll;linijka;64;112;640;20;nie;takt i miary
+05-pattern-roll;klawiatura;4;132;60;192;nie;12 wierszy po 16 px
+05-pattern-roll;siatka nut;64;132;640;192;tak;"16 kolumn × 40 px, 12 wierszy × 16 px; dotyk stawia kursor"
+05-pattern-roll;pasmo;64;328;640;76;tak;dynamika / pitch bend / CC
+05-pattern-roll;K1 ROLL;708;112;88;48;tak;widok
+05-pattern-roll;K2 STEPS;708;160;88;48;tak;widok
+05-pattern-roll;K3 LIST;708;208;88;48;tak;widok
+05-pattern-roll;K4 JOB;708;256;88;48;tak;widok
+05-pattern-roll;K5 RECORD;708;304;88;48;tak;akcja
+05-pattern-roll;K6 LANE;708;352;88;48;tak;akcja
+05-pattern-roll;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+05-pattern-roll;B1 PLAY;4;432;88;48;tak;zakładka
+05-pattern-roll;B2 SECTIONS;92;432;88;48;tak;zakładka
+05-pattern-roll;B3 PATTERN;180;432;88;48;tak;zakładka
+05-pattern-roll;B4 SONG;268;432;88;48;tak;zakładka
+05-pattern-roll;B5 PARTS;356;432;88;48;tak;zakładka
+05-pattern-roll;B6 SYSTEM;444;432;88;48;tak;zakładka
+05-pattern-roll;B7 UNDO;532;432;88;48;tak;stały przycisk
+05-pattern-roll;B8 MENU;620;432;88;48;tak;stały przycisk
+05-pattern-roll;B9 BACK;708;432;88;48;tak;stały przycisk
+06-pattern-siatka;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+06-pattern-siatka;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+06-pattern-siatka;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+06-pattern-siatka;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+06-pattern-siatka;T5 tryb;532;0;88;52;tak;tryb przełączania
+06-pattern-siatka;T6 metronom;620;0;88;52;tak;metronom
+06-pattern-siatka;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+06-pattern-siatka;P1 DRUM;4;56;88;52;tak;parametr / pokrętło 1
+06-pattern-siatka;P2 NOTE;92;56;88;52;tak;parametr / pokrętło 2
+06-pattern-siatka;P3 VELOCITY;180;56;88;52;tak;parametr / pokrętło 3
+06-pattern-siatka;P4 ACCENT;268;56;88;52;tak;parametr / pokrętło 4
+06-pattern-siatka;P5 QUANTIZE;356;56;88;52;tak;parametr / pokrętło 5
+06-pattern-siatka;P6 GRID;444;56;88;52;tak;parametr / pokrętło 6
+06-pattern-siatka;P7 BAR;532;56;88;52;tak;parametr / pokrętło 7
+06-pattern-siatka;P8 SWING;620;56;88;52;tak;parametr / pokrętło 8
+06-pattern-siatka;P9 10 Drums;708;56;88;52;tak;bank / kontekst
+06-pattern-siatka;krok 1;4;112;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 2;92;112;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 3;180;112;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 4;268;112;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 5;356;112;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 6;444;112;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 7;532;112;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 8;620;112;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 9;4;172;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 10;92;172;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 11;180;172;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 12;268;172;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 13;356;172;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 14;444;172;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 15;532;172;88;60;tak;wstaw / usuń
+06-pattern-siatka;krok 16;620;172;88;60;tak;wstaw / usuń
+06-pattern-siatka;przegląd głosów;4;234;704;170;nie;"10 wierszy × 17 px; wybór głosu: P1 albo ↑↓"
+06-pattern-siatka;K1 ROLL;708;112;88;48;tak;widok
+06-pattern-siatka;K2 STEPS;708;160;88;48;tak;widok
+06-pattern-siatka;K3 LIST;708;208;88;48;tak;widok
+06-pattern-siatka;K4 JOB;708;256;88;48;tak;widok
+06-pattern-siatka;K5 RECORD;708;304;88;48;tak;akcja
+06-pattern-siatka;K6 LANE;708;352;88;48;tak;akcja
+06-pattern-siatka;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+06-pattern-siatka;B1 PLAY;4;432;88;48;tak;zakładka
+06-pattern-siatka;B2 SECTIONS;92;432;88;48;tak;zakładka
+06-pattern-siatka;B3 PATTERN;180;432;88;48;tak;zakładka
+06-pattern-siatka;B4 SONG;268;432;88;48;tak;zakładka
+06-pattern-siatka;B5 PARTS;356;432;88;48;tak;zakładka
+06-pattern-siatka;B6 SYSTEM;444;432;88;48;tak;zakładka
+06-pattern-siatka;B7 UNDO;532;432;88;48;tak;stały przycisk
+06-pattern-siatka;B8 MENU;620;432;88;48;tak;stały przycisk
+06-pattern-siatka;B9 BACK;708;432;88;48;tak;stały przycisk
+07-pattern-lista;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+07-pattern-lista;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+07-pattern-lista;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+07-pattern-lista;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+07-pattern-lista;T5 tryb;532;0;88;52;tak;tryb przełączania
+07-pattern-lista;T6 metronom;620;0;88;52;tak;metronom
+07-pattern-lista;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+07-pattern-lista;P1 TYPE;4;56;88;52;tak;parametr / pokrętło 1
+07-pattern-lista;P2 POSITION;92;56;88;52;tak;parametr / pokrętło 2
+07-pattern-lista;P3 NOTE;180;56;88;52;tak;parametr / pokrętło 3
+07-pattern-lista;P4 VELOCITY;268;56;88;52;tak;parametr / pokrętło 4
+07-pattern-lista;P5 LENGTH;356;56;88;52;tak;parametr / pokrętło 5
+07-pattern-lista;P6 QUANTIZE;444;56;88;52;tak;parametr / pokrętło 6
+07-pattern-lista;P7 FILTER;532;56;88;52;tak;parametr / pokrętło 7
+07-pattern-lista;P8 STEP;620;56;88;52;tak;parametr / pokrętło 8
+07-pattern-lista;P9 1 Bass;708;56;88;52;tak;bank / kontekst
+07-pattern-lista;nagłówek listy;4;112;704;24;nie;
+07-pattern-lista;lista zdarzeń;4;136;704;264;tak;"11 wierszy × 24 px; dotyk wybiera najbliższy"
+07-pattern-lista;K1 ROLL;708;112;88;48;tak;widok
+07-pattern-lista;K2 STEPS;708;160;88;48;tak;widok
+07-pattern-lista;K3 LIST;708;208;88;48;tak;widok
+07-pattern-lista;K4 JOB;708;256;88;48;tak;widok
+07-pattern-lista;K5 RECORD;708;304;88;48;tak;akcja
+07-pattern-lista;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+07-pattern-lista;B1 PLAY;4;432;88;48;tak;zakładka
+07-pattern-lista;B2 SECTIONS;92;432;88;48;tak;zakładka
+07-pattern-lista;B3 PATTERN;180;432;88;48;tak;zakładka
+07-pattern-lista;B4 SONG;268;432;88;48;tak;zakładka
+07-pattern-lista;B5 PARTS;356;432;88;48;tak;zakładka
+07-pattern-lista;B6 SYSTEM;444;432;88;48;tak;zakładka
+07-pattern-lista;B7 UNDO;532;432;88;48;tak;stały przycisk
+07-pattern-lista;B8 MENU;620;432;88;48;tak;stały przycisk
+07-pattern-lista;B9 BACK;708;432;88;48;tak;stały przycisk
+08-song-chain;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+08-song-chain;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+08-song-chain;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+08-song-chain;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+08-song-chain;T5 tryb;532;0;88;52;tak;tryb przełączania
+08-song-chain;T6 metronom;620;0;88;52;tak;metronom
+08-song-chain;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+08-song-chain;P1 SECTION;4;56;88;52;tak;parametr / pokrętło 1
+08-song-chain;P2 REPEAT;92;56;88;52;tak;parametr / pokrętło 2
+08-song-chain;P3 FILL;180;56;88;52;tak;parametr / pokrętło 3
+08-song-chain;P4 TRANSP.;268;56;88;52;tak;parametr / pokrętło 4
+08-song-chain;P5 INIT;356;56;88;52;tak;parametr / pokrętło 5
+08-song-chain;P6 TEMPO;444;56;88;52;tak;parametr / pokrętło 6
+08-song-chain;P7 POSITION;532;56;88;52;tak;parametr / pokrętło 7
+08-song-chain;P8 AT END;620;56;88;52;tak;parametr / pokrętło 8
+08-song-chain;P9 CHAIN;708;56;88;52;tak;bank / kontekst
+08-song-chain;krok chain 1;4;112;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 2;92;112;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 3;180;112;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 4;268;112;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 5;356;112;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 6;444;112;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 7;532;112;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 8;620;112;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 9;4;170;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 10;92;170;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 11;180;170;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 12;268;170;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 13;356;170;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 14;444;170;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 15;532;170;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 16;620;170;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 17;4;228;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 18;92;228;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 19;180;228;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 20;268;228;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 21;356;228;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 22;444;228;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 23;532;228;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 24;620;228;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 25;4;286;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 26;92;286;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 27;180;286;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 28;268;286;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 29;356;286;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 30;444;286;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 31;532;286;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 32;620;286;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 33;4;344;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 34;92;344;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 35;180;344;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 36;268;344;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 37;356;344;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 38;444;344;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 39;532;344;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;krok chain 40;620;344;88;58;tak;"wybór; 2. dotyk = skocz"
+08-song-chain;K1 CHAIN;708;112;88;48;tak;widok
+08-song-chain;K2 CONTROL;708;160;88;48;tak;widok
+08-song-chain;K3 TRACKS;708;208;88;48;tak;widok
+08-song-chain;K4 CHORDS;708;256;88;48;tak;widok
+08-song-chain;K5 START;708;304;88;48;tak;akcja
+08-song-chain;K6 ADD;708;352;88;48;tak;akcja
+08-song-chain;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+08-song-chain;B1 PLAY;4;432;88;48;tak;zakładka
+08-song-chain;B2 SECTIONS;92;432;88;48;tak;zakładka
+08-song-chain;B3 PATTERN;180;432;88;48;tak;zakładka
+08-song-chain;B4 SONG;268;432;88;48;tak;zakładka
+08-song-chain;B5 PARTS;356;432;88;48;tak;zakładka
+08-song-chain;B6 SYSTEM;444;432;88;48;tak;zakładka
+08-song-chain;B7 UNDO;532;432;88;48;tak;stały przycisk
+08-song-chain;B8 MENU;620;432;88;48;tak;stały przycisk
+08-song-chain;B9 BACK;708;432;88;48;tak;stały przycisk
+09-song-tory;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+09-song-tory;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+09-song-tory;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+09-song-tory;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+09-song-tory;T5 tryb;532;0;88;52;tak;tryb przełączania
+09-song-tory;T6 metronom;620;0;88;52;tak;metronom
+09-song-tory;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+09-song-tory;P1 TRACK;4;56;88;52;tak;parametr / pokrętło 1
+09-song-tory;P2 BAR;92;56;88;52;tak;parametr / pokrętło 2
+09-song-tory;P3 BEAT;180;56;88;52;tak;parametr / pokrętło 3
+09-song-tory;P4 EVENT;268;56;88;52;tak;parametr / pokrętło 4
+09-song-tory;P5 VALUE;356;56;88;52;tak;parametr / pokrętło 5
+09-song-tory;P6 VIA;444;56;88;52;tak;parametr / pokrętło 6
+09-song-tory;P7 GRID;532;56;88;52;tak;parametr / pokrętło 7
+09-song-tory;P8 VIEW;620;56;88;52;tak;parametr / pokrętło 8
+09-song-tory;P9 BARS;708;56;88;52;tak;bank / kontekst
+09-song-tory;linijka;92;112;616;28;nie;32 takty × 19 px
+09-song-tory;tor TEMPO;4;140;704;52;tak;dotyk stawia kursor
+09-song-tory;tor METER;4;192;704;52;tak;dotyk stawia kursor
+09-song-tory;tor SECTIONS;4;244;704;52;tak;dotyk stawia kursor
+09-song-tory;tor CHORDS;4;296;704;52;tak;dotyk stawia kursor
+09-song-tory;tor INIT;4;348;704;52;tak;dotyk stawia kursor
+09-song-tory;K1 CHAIN;708;112;88;48;tak;widok
+09-song-tory;K2 CONTROL;708;160;88;48;tak;widok
+09-song-tory;K3 TRACKS;708;208;88;48;tak;widok
+09-song-tory;K4 CHORDS;708;256;88;48;tak;widok
+09-song-tory;K5 START;708;304;88;48;tak;akcja
+09-song-tory;K6 ADD;708;352;88;48;tak;akcja
+09-song-tory;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+09-song-tory;B1 PLAY;4;432;88;48;tak;zakładka
+09-song-tory;B2 SECTIONS;92;432;88;48;tak;zakładka
+09-song-tory;B3 PATTERN;180;432;88;48;tak;zakładka
+09-song-tory;B4 SONG;268;432;88;48;tak;zakładka
+09-song-tory;B5 PARTS;356;432;88;48;tak;zakładka
+09-song-tory;B6 SYSTEM;444;432;88;48;tak;zakładka
+09-song-tory;B7 UNDO;532;432;88;48;tak;stały przycisk
+09-song-tory;B8 MENU;620;432;88;48;tak;stały przycisk
+09-song-tory;B9 BACK;708;432;88;48;tak;stały przycisk
+10-song-akordy;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+10-song-akordy;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+10-song-akordy;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+10-song-akordy;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+10-song-akordy;T5 tryb;532;0;88;52;tak;tryb przełączania
+10-song-akordy;T6 metronom;620;0;88;52;tak;metronom
+10-song-akordy;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+10-song-akordy;P1 BAR;4;56;88;52;tak;parametr / pokrętło 1
+10-song-akordy;P2 BEAT;92;56;88;52;tak;parametr / pokrętło 2
+10-song-akordy;P3 ROOT;180;56;88;52;tak;parametr / pokrętło 3
+10-song-akordy;P4 TYPE;268;56;88;52;tak;parametr / pokrętło 4
+10-song-akordy;P5 BASS;356;56;88;52;tak;parametr / pokrętło 5
+10-song-akordy;P6 LENGTH;444;56;88;52;tak;parametr / pokrętło 6
+10-song-akordy;P7 TRANSP.;532;56;88;52;tak;parametr / pokrętło 7
+10-song-akordy;P8 PARTS;620;56;88;52;tak;parametr / pokrętło 8
+10-song-akordy;P9 BARS;708;56;88;52;tak;bank / kontekst
+10-song-akordy;pasek akordów;4;112;704;48;tak;8 taktów × 88 px
+10-song-akordy;rdzeń C;4;164;88;60;tak;
+10-song-akordy;rdzeń C#;92;164;88;60;tak;
+10-song-akordy;rdzeń D;180;164;88;60;tak;
+10-song-akordy;rdzeń D#;268;164;88;60;tak;
+10-song-akordy;rdzeń E;356;164;88;60;tak;
+10-song-akordy;rdzeń F;444;164;88;60;tak;
+10-song-akordy;rdzeń F#;532;164;88;60;tak;
+10-song-akordy;rdzeń G;620;164;88;60;tak;
+10-song-akordy;rdzeń G#;4;224;88;60;tak;
+10-song-akordy;rdzeń A;92;224;88;60;tak;
+10-song-akordy;rdzeń A#;180;224;88;60;tak;
+10-song-akordy;rdzeń B;268;224;88;60;tak;
+10-song-akordy;bas /C;356;224;88;60;tak;
+10-song-akordy;bas /E;444;224;88;60;tak;
+10-song-akordy;bas /G;532;224;88;60;tak;
+10-song-akordy;bas NONE;620;224;88;60;tak;
+10-song-akordy;typ maj;4;284;88;60;tak;
+10-song-akordy;typ m;92;284;88;60;tak;
+10-song-akordy;typ 7;180;284;88;60;tak;
+10-song-akordy;typ m7;268;284;88;60;tak;
+10-song-akordy;typ maj7;356;284;88;60;tak;
+10-song-akordy;typ sus4;444;284;88;60;tak;
+10-song-akordy;typ dim;532;284;88;60;tak;
+10-song-akordy;typ aug;620;284;88;60;tak;
+10-song-akordy;typ 6;4;344;88;60;tak;
+10-song-akordy;typ m6;92;344;88;60;tak;
+10-song-akordy;typ 9;180;344;88;60;tak;
+10-song-akordy;typ m9;268;344;88;60;tak;
+10-song-akordy;typ add9;356;344;88;60;tak;
+10-song-akordy;typ sus2;444;344;88;60;tak;
+10-song-akordy;typ 7sus4;532;344;88;60;tak;
+10-song-akordy;typ m7b5;620;344;88;60;tak;
+10-song-akordy;K1 CHAIN;708;112;88;48;tak;widok
+10-song-akordy;K2 CONTROL;708;160;88;48;tak;widok
+10-song-akordy;K3 TRACKS;708;208;88;48;tak;widok
+10-song-akordy;K4 CHORDS;708;256;88;48;tak;widok
+10-song-akordy;K5 START;708;304;88;48;tak;akcja
+10-song-akordy;K6 ADD;708;352;88;48;tak;akcja
+10-song-akordy;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+10-song-akordy;B1 PLAY;4;432;88;48;tak;zakładka
+10-song-akordy;B2 SECTIONS;92;432;88;48;tak;zakładka
+10-song-akordy;B3 PATTERN;180;432;88;48;tak;zakładka
+10-song-akordy;B4 SONG;268;432;88;48;tak;zakładka
+10-song-akordy;B5 PARTS;356;432;88;48;tak;zakładka
+10-song-akordy;B6 SYSTEM;444;432;88;48;tak;zakładka
+10-song-akordy;B7 UNDO;532;432;88;48;tak;stały przycisk
+10-song-akordy;B8 MENU;620;432;88;48;tak;stały przycisk
+10-song-akordy;B9 BACK;708;432;88;48;tak;stały przycisk
+11-partie;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+11-partie;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+11-partie;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+11-partie;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+11-partie;T5 tryb;532;0;88;52;tak;tryb przełączania
+11-partie;T6 metronom;620;0;88;52;tak;metronom
+11-partie;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+11-partie;P1 NAME;4;56;88;52;tak;parametr / pokrętło 1
+11-partie;P2 PORT;92;56;88;52;tak;parametr / pokrętło 2
+11-partie;P3 CHANNEL;180;56;88;52;tak;parametr / pokrętło 3
+11-partie;P4 VOLUME;268;56;88;52;tak;parametr / pokrętło 4
+11-partie;P5 PAN;356;56;88;52;tak;parametr / pokrętło 5
+11-partie;P6 TRANSP.;444;56;88;52;tak;parametr / pokrętło 6
+11-partie;P7 MUTE;532;56;88;52;tak;parametr / pokrętło 7
+11-partie;P8 INPUT;620;56;88;52;tak;parametr / pokrętło 8
+11-partie;P9 PARTS;708;56;88;52;tak;bank / kontekst
+11-partie;partia 1;4;112;176;72;tak;wybór part
+11-partie;partia 2;180;112;176;72;tak;wybór part
+11-partie;partia 3;4;184;176;72;tak;wybór part
+11-partie;partia 4;180;184;176;72;tak;wybór part
+11-partie;partia 5;4;256;176;72;tak;wybór part
+11-partie;partia 6;180;256;176;72;tak;wybór part
+11-partie;partia 7;4;328;176;72;tak;wybór part
+11-partie;partia 8;180;328;176;72;tak;wybór part
+11-partie;nagłówek INIT;356;112;352;24;nie;
+11-partie;INIT 1;356;136;264;52;tak;wybór
+11-partie;wyślij 1;620;136;88;52;tak;wysyła INIT
+11-partie;INIT 2;356;188;264;52;tak;wybór
+11-partie;wyślij 2;620;188;88;52;tak;wysyła INIT
+11-partie;INIT 3;356;240;264;52;tak;wybór
+11-partie;wyślij 3;620;240;88;52;tak;wysyła INIT
+11-partie;przypisz INIT;356;292;352;52;tak;
+11-partie;użycie part;356;348;352;52;nie;
+11-partie;K1 PARTS;708;112;88;48;tak;widok
+11-partie;K2 MIXER;708;160;88;48;tak;widok
+11-partie;K3 INIT;708;208;88;48;tak;widok
+11-partie;K4 PLAY FX;708;256;88;48;tak;widok
+11-partie;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+11-partie;B1 PLAY;4;432;88;48;tak;zakładka
+11-partie;B2 SECTIONS;92;432;88;48;tak;zakładka
+11-partie;B3 PATTERN;180;432;88;48;tak;zakładka
+11-partie;B4 SONG;268;432;88;48;tak;zakładka
+11-partie;B5 PARTS;356;432;88;48;tak;zakładka
+11-partie;B6 SYSTEM;444;432;88;48;tak;zakładka
+11-partie;B7 UNDO;532;432;88;48;tak;stały przycisk
+11-partie;B8 MENU;620;432;88;48;tak;stały przycisk
+11-partie;B9 BACK;708;432;88;48;tak;stały przycisk
+12-mikser;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+12-mikser;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+12-mikser;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+12-mikser;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+12-mikser;T5 tryb;532;0;88;52;tak;tryb przełączania
+12-mikser;T6 metronom;620;0;88;52;tak;metronom
+12-mikser;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+12-mikser;P1 PAN 1;4;56;88;52;tak;parametr / pokrętło 1
+12-mikser;P2 PAN 2;92;56;88;52;tak;parametr / pokrętło 2
+12-mikser;P3 PAN 3;180;56;88;52;tak;parametr / pokrętło 3
+12-mikser;P4 PAN 4;268;56;88;52;tak;parametr / pokrętło 4
+12-mikser;P5 PAN 5;356;56;88;52;tak;parametr / pokrętło 5
+12-mikser;P6 PAN 6;444;56;88;52;tak;parametr / pokrętło 6
+12-mikser;P7 PAN 7;532;56;88;52;tak;parametr / pokrętło 7
+12-mikser;P8 PAN 8;620;56;88;52;tak;parametr / pokrętło 8
+12-mikser;P9 PARTS;708;56;88;52;tak;bank / kontekst
+12-mikser;kolumna 1;4;112;88;232;tak;przeciąganie = volume
+12-mikser;mute 1;4;348;88;52;tak;mute
+12-mikser;kolumna 2;92;112;88;232;tak;przeciąganie = volume
+12-mikser;mute 2;92;348;88;52;tak;mute
+12-mikser;kolumna 3;180;112;88;232;tak;przeciąganie = volume
+12-mikser;mute 3;180;348;88;52;tak;mute
+12-mikser;kolumna 4;268;112;88;232;tak;przeciąganie = volume
+12-mikser;mute 4;268;348;88;52;tak;mute
+12-mikser;kolumna 5;356;112;88;232;tak;przeciąganie = volume
+12-mikser;mute 5;356;348;88;52;tak;mute
+12-mikser;kolumna 6;444;112;88;232;tak;przeciąganie = volume
+12-mikser;mute 6;444;348;88;52;tak;mute
+12-mikser;kolumna 7;532;112;88;232;tak;przeciąganie = volume
+12-mikser;mute 7;532;348;88;52;tak;mute
+12-mikser;kolumna 8;620;112;88;232;tak;przeciąganie = volume
+12-mikser;mute 8;620;348;88;52;tak;mute
+12-mikser;K1 PARTS;708;112;88;48;tak;widok
+12-mikser;K2 MIXER;708;160;88;48;tak;widok
+12-mikser;K3 INIT;708;208;88;48;tak;widok
+12-mikser;K4 PLAY FX;708;256;88;48;tak;widok
+12-mikser;K5 PAN;708;304;88;48;tak;akcja
+12-mikser;K6 RESET;708;352;88;48;tak;akcja
+12-mikser;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+12-mikser;B1 PLAY;4;432;88;48;tak;zakładka
+12-mikser;B2 SECTIONS;92;432;88;48;tak;zakładka
+12-mikser;B3 PATTERN;180;432;88;48;tak;zakładka
+12-mikser;B4 SONG;268;432;88;48;tak;zakładka
+12-mikser;B5 PARTS;356;432;88;48;tak;zakładka
+12-mikser;B6 SYSTEM;444;432;88;48;tak;zakładka
+12-mikser;B7 UNDO;532;432;88;48;tak;stały przycisk
+12-mikser;B8 MENU;620;432;88;48;tak;stały przycisk
+12-mikser;B9 BACK;708;432;88;48;tak;stały przycisk
+13-init;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+13-init;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+13-init;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+13-init;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+13-init;T5 tryb;532;0;88;52;tak;tryb przełączania
+13-init;T6 metronom;620;0;88;52;tak;metronom
+13-init;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+13-init;P1 NAME;4;56;88;52;tak;parametr / pokrętło 1
+13-init;P2 STEP;92;56;88;52;tak;parametr / pokrętło 2
+13-init;P3 TYPE;180;56;88;52;tak;parametr / pokrętło 3
+13-init;P4 NUMBER;268;56;88;52;tak;parametr / pokrętło 4
+13-init;P5 VALUE;356;56;88;52;tak;parametr / pokrętło 5
+13-init;P6 WAIT;444;56;88;52;tak;parametr / pokrętło 6
+13-init;P7 PORT;532;56;88;52;tak;parametr / pokrętło 7
+13-init;P8 CHANNEL;620;56;88;52;tak;parametr / pokrętło 8
+13-init;P9 INIT;708;56;88;52;tak;bank / kontekst
+13-init;biblioteka 1;4;112;264;48;tak;wybór INIT
+13-init;biblioteka 2;4;160;264;48;tak;wybór INIT
+13-init;biblioteka 3;4;208;264;48;tak;wybór INIT
+13-init;biblioteka 4;4;256;264;48;tak;wybór INIT
+13-init;biblioteka 5;4;304;264;48;tak;wybór INIT
+13-init;biblioteka 6;4;352;264;48;tak;wybór INIT
+13-init;krok INIT 1;268;112;440;48;tak;wybór kroku
+13-init;krok INIT 2;268;160;440;48;tak;wybór kroku
+13-init;krok INIT 3;268;208;440;48;tak;wybór kroku
+13-init;krok INIT 4;268;256;440;48;tak;wybór kroku
+13-init;krok INIT 5;268;304;440;48;tak;wybór kroku
+13-init;krok INIT 6;268;352;440;48;tak;wybór kroku
+13-init;K1 PARTS;708;112;88;48;tak;widok
+13-init;K2 MIXER;708;160;88;48;tak;widok
+13-init;K3 INIT;708;208;88;48;tak;widok
+13-init;K4 PLAY FX;708;256;88;48;tak;widok
+13-init;K5 SEND;708;304;88;48;tak;akcja
+13-init;K6 NEW;708;352;88;48;tak;akcja
+13-init;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+13-init;B1 PLAY;4;432;88;48;tak;zakładka
+13-init;B2 SECTIONS;92;432;88;48;tak;zakładka
+13-init;B3 PATTERN;180;432;88;48;tak;zakładka
+13-init;B4 SONG;268;432;88;48;tak;zakładka
+13-init;B5 PARTS;356;432;88;48;tak;zakładka
+13-init;B6 SYSTEM;444;432;88;48;tak;zakładka
+13-init;B7 UNDO;532;432;88;48;tak;stały przycisk
+13-init;B8 MENU;620;432;88;48;tak;stały przycisk
+13-init;B9 BACK;708;432;88;48;tak;stały przycisk
+14-metronom;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+14-metronom;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+14-metronom;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+14-metronom;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+14-metronom;T5 tryb;532;0;88;52;tak;tryb przełączania
+14-metronom;T6 metronom;620;0;88;52;tak;metronom
+14-metronom;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+14-metronom;P1 STATE;4;56;88;52;tak;parametr / pokrętło 1
+14-metronom;P2 OUTPUT;92;56;88;52;tak;parametr / pokrętło 2
+14-metronom;P3 MODE;180;56;88;52;tak;parametr / pokrętło 3
+14-metronom;P4 COUNT-IN;268;56;88;52;tak;parametr / pokrętło 4
+14-metronom;P5 BEAT;356;56;88;52;tak;parametr / pokrętło 5
+14-metronom;P6 HP VOL.;444;56;88;52;tak;parametr / pokrętło 6
+14-metronom;P9 ROW;708;56;88;52;tak;bank / kontekst
+14-metronom;nagłówek MIDI;4;112;704;24;nie;
+14-metronom;P1 PORT;4;136;88;52;tak;parametr / pokrętło 1
+14-metronom;P2 CHANNEL;92;136;88;52;tak;parametr / pokrętło 2
+14-metronom;nagłówek ACCENT;4;192;704;24;nie;
+14-metronom;P1 NOTE;4;216;88;52;tak;parametr / pokrętło 1
+14-metronom;P2 VELOCITY;92;216;88;52;tak;parametr / pokrętło 2
+14-metronom;P5 NOTE;356;216;88;52;tak;parametr / pokrętło 5
+14-metronom;P6 VELOCITY;444;216;88;52;tak;parametr / pokrętło 6
+14-metronom;próba akcentu;4;284;176;64;tak;
+14-metronom;próba miary;356;284;176;64;tak;
+14-metronom;K1 FILES;708;112;88;48;tak;widok
+14-metronom;K2 METRONOME;708;160;88;48;tak;widok
+14-metronom;K3 MIDI/SYNC;708;208;88;48;tak;widok
+14-metronom;K4 MAPPING;708;256;88;48;tak;widok
+14-metronom;K5 DEVICES;708;304;88;48;tak;widok
+14-metronom;K6 DISPLAY;708;352;88;48;tak;widok
+14-metronom;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+14-metronom;B1 PLAY;4;432;88;48;tak;zakładka
+14-metronom;B2 SECTIONS;92;432;88;48;tak;zakładka
+14-metronom;B3 PATTERN;180;432;88;48;tak;zakładka
+14-metronom;B4 SONG;268;432;88;48;tak;zakładka
+14-metronom;B5 PARTS;356;432;88;48;tak;zakładka
+14-metronom;B6 SYSTEM;444;432;88;48;tak;zakładka
+14-metronom;B7 UNDO;532;432;88;48;tak;stały przycisk
+14-metronom;B8 MENU;620;432;88;48;tak;stały przycisk
+14-metronom;B9 BACK;708;432;88;48;tak;stały przycisk
+15-pliki;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+15-pliki;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+15-pliki;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+15-pliki;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+15-pliki;T5 tryb;532;0;88;52;tak;tryb przełączania
+15-pliki;T6 metronom;620;0;88;52;tak;metronom
+15-pliki;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+15-pliki;P1 TYPE;4;56;88;52;tak;parametr / pokrętło 1
+15-pliki;P2 FOLDER;92;56;88;52;tak;parametr / pokrętło 2
+15-pliki;P3 SORT;180;56;88;52;tak;parametr / pokrętło 3
+15-pliki;P4 FREE;268;56;88;52;tak;parametr / pokrętło 4
+15-pliki;P9 PAGE;708;56;88;52;tak;bank / kontekst
+15-pliki;plik 1;4;112;528;48;tak;"wybór; 2. dotyk = otwórz"
+15-pliki;plik 2;4;160;528;48;tak;"wybór; 2. dotyk = otwórz"
+15-pliki;plik 3;4;208;528;48;tak;"wybór; 2. dotyk = otwórz"
+15-pliki;plik 4;4;256;528;48;tak;"wybór; 2. dotyk = otwórz"
+15-pliki;plik 5;4;304;528;48;tak;"wybór; 2. dotyk = otwórz"
+15-pliki;plik 6;4;352;528;48;tak;"wybór; 2. dotyk = otwórz"
+15-pliki;akcja OPEN;532;112;88;56;tak;
+15-pliki;akcja SAVE;620;112;88;56;tak;
+15-pliki;akcja SAVE AS;532;168;88;56;tak;
+15-pliki;akcja NEW;620;168;88;56;tak;
+15-pliki;akcja IMPORT…;532;224;88;56;tak;
+15-pliki;akcja EXPORT…;620;224;88;56;tak;
+15-pliki;akcja RENAME…;532;280;88;56;tak;
+15-pliki;akcja COPY;620;280;88;56;tak;
+15-pliki;akcja DELETE…;532;336;88;56;tak;
+15-pliki;K1 FILES;708;112;88;48;tak;widok
+15-pliki;K2 METRONOME;708;160;88;48;tak;widok
+15-pliki;K3 MIDI/SYNC;708;208;88;48;tak;widok
+15-pliki;K4 MAPPING;708;256;88;48;tak;widok
+15-pliki;K5 DEVICES;708;304;88;48;tak;widok
+15-pliki;K6 DISPLAY;708;352;88;48;tak;widok
+15-pliki;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+15-pliki;B1 PLAY;4;432;88;48;tak;zakładka
+15-pliki;B2 SECTIONS;92;432;88;48;tak;zakładka
+15-pliki;B3 PATTERN;180;432;88;48;tak;zakładka
+15-pliki;B4 SONG;268;432;88;48;tak;zakładka
+15-pliki;B5 PARTS;356;432;88;48;tak;zakładka
+15-pliki;B6 SYSTEM;444;432;88;48;tak;zakładka
+15-pliki;B7 UNDO;532;432;88;48;tak;stały przycisk
+15-pliki;B8 MENU;620;432;88;48;tak;stały przycisk
+15-pliki;B9 BACK;708;432;88;48;tak;stały przycisk
+16-sterowanie;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+16-sterowanie;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+16-sterowanie;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+16-sterowanie;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+16-sterowanie;T5 tryb;532;0;88;52;tak;tryb przełączania
+16-sterowanie;T6 metronom;620;0;88;52;tak;metronom
+16-sterowanie;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+16-sterowanie;P1 TYPE;4;56;88;52;tak;parametr / pokrętło 1
+16-sterowanie;P2 INPUT;92;56;88;52;tak;parametr / pokrętło 2
+16-sterowanie;P3 CHANNEL;180;56;88;52;tak;parametr / pokrętło 3
+16-sterowanie;P4 FROM NO.;268;56;88;52;tak;parametr / pokrętło 4
+16-sterowanie;P5 COUNT;356;56;88;52;tak;parametr / pokrętło 5
+16-sterowanie;P6 FILL;444;56;88;52;tak;parametr / pokrętło 6
+16-sterowanie;P7 SAVE TO;532;56;88;52;tak;parametr / pokrętło 7
+16-sterowanie;P8 MAP;620;56;88;52;tak;parametr / pokrętło 8
+16-sterowanie;P9 SECTIONS;708;56;88;52;tak;bank / kontekst
+16-sterowanie;nagłówek mapy;4;112;704;24;nie;
+16-sterowanie;funkcja 1;4;136;616;52;tak;wybór
+16-sterowanie;learn 1;620;136;88;52;tak;nasłuch
+16-sterowanie;funkcja 2;4;188;616;52;tak;wybór
+16-sterowanie;learn 2;620;188;88;52;tak;nasłuch
+16-sterowanie;funkcja 3;4;240;616;52;tak;wybór
+16-sterowanie;learn 3;620;240;88;52;tak;nasłuch
+16-sterowanie;funkcja 4;4;292;616;52;tak;wybór
+16-sterowanie;learn 4;620;292;88;52;tak;nasłuch
+16-sterowanie;funkcja 5;4;344;616;52;tak;wybór
+16-sterowanie;learn 5;620;344;88;52;tak;nasłuch
+16-sterowanie;K1 FILES;708;112;88;48;tak;widok
+16-sterowanie;K2 METRONOME;708;160;88;48;tak;widok
+16-sterowanie;K3 MIDI/SYNC;708;208;88;48;tak;widok
+16-sterowanie;K4 MAPPING;708;256;88;48;tak;widok
+16-sterowanie;K5 DEVICES;708;304;88;48;tak;widok
+16-sterowanie;K6 DISPLAY;708;352;88;48;tak;widok
+16-sterowanie;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+16-sterowanie;B1 PLAY;4;432;88;48;tak;zakładka
+16-sterowanie;B2 SECTIONS;92;432;88;48;tak;zakładka
+16-sterowanie;B3 PATTERN;180;432;88;48;tak;zakładka
+16-sterowanie;B4 SONG;268;432;88;48;tak;zakładka
+16-sterowanie;B5 PARTS;356;432;88;48;tak;zakładka
+16-sterowanie;B6 SYSTEM;444;432;88;48;tak;zakładka
+16-sterowanie;B7 UNDO;532;432;88;48;tak;stały przycisk
+16-sterowanie;B8 MENU;620;432;88;48;tak;stały przycisk
+16-sterowanie;B9 BACK;708;432;88;48;tak;stały przycisk
+17-wartosc;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+17-wartosc;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+17-wartosc;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+17-wartosc;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+17-wartosc;T5 tryb;532;0;88;52;tak;tryb przełączania
+17-wartosc;T6 metronom;620;0;88;52;tak;metronom
+17-wartosc;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+17-wartosc;tytuł;4;56;440;52;nie;
+17-wartosc;pole wartości;4;112;440;76;nie;
+17-wartosc;krok −10;4;192;88;64;tak;
+17-wartosc;krok −1;92;192;88;64;tak;
+17-wartosc;krok +1;180;192;88;64;tak;
+17-wartosc;krok +10;268;192;88;64;tak;
+17-wartosc;STEP;356;192;88;64;tak;
+17-wartosc;TAP;4;260;176;72;tak;
+17-wartosc;przywróć;180;260;264;72;tak;
+17-wartosc;anuluj;4;336;176;68;tak;
+17-wartosc;OK;180;336;264;68;tak;
+17-wartosc;cyfra 7;456;56;112;87;tak;
+17-wartosc;cyfra 8;568;56;112;87;tak;
+17-wartosc;cyfra 9;680;56;112;87;tak;
+17-wartosc;cyfra 4;456;143;112;87;tak;
+17-wartosc;cyfra 5;568;143;112;87;tak;
+17-wartosc;cyfra 6;680;143;112;87;tak;
+17-wartosc;cyfra 1;456;230;112;87;tak;
+17-wartosc;cyfra 2;568;230;112;87;tak;
+17-wartosc;cyfra 3;680;230;112;87;tak;
+17-wartosc;cyfra .;456;317;112;87;tak;
+17-wartosc;cyfra 0;568;317;112;87;tak;
+17-wartosc;cyfra ←;680;317;112;87;tak;
+17-wartosc;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+17-wartosc;B1 PLAY;4;432;88;48;tak;zakładka
+17-wartosc;B2 SECTIONS;92;432;88;48;tak;zakładka
+17-wartosc;B3 PATTERN;180;432;88;48;tak;zakładka
+17-wartosc;B4 SONG;268;432;88;48;tak;zakładka
+17-wartosc;B5 PARTS;356;432;88;48;tak;zakładka
+17-wartosc;B6 SYSTEM;444;432;88;48;tak;zakładka
+17-wartosc;B7 UNDO;532;432;88;48;tak;stały przycisk
+17-wartosc;B8 MENU;620;432;88;48;tak;stały przycisk
+17-wartosc;B9 BACK;708;432;88;48;tak;stały przycisk
+18-klawiatura;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+18-klawiatura;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+18-klawiatura;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+18-klawiatura;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+18-klawiatura;T5 tryb;532;0;88;52;tak;tryb przełączania
+18-klawiatura;T6 metronom;620;0;88;52;tak;metronom
+18-klawiatura;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+18-klawiatura;pole tekstu;4;56;616;52;nie;
+18-klawiatura;anuluj;620;56;88;52;tak;
+18-klawiatura;OK;708;56;88;52;tak;
+18-klawiatura;klawisz 1;0;112;80;58;tak;
+18-klawiatura;klawisz 2;80;112;80;58;tak;
+18-klawiatura;klawisz 3;160;112;80;58;tak;
+18-klawiatura;klawisz 4;240;112;80;58;tak;
+18-klawiatura;klawisz 5;320;112;80;58;tak;
+18-klawiatura;klawisz 6;400;112;80;58;tak;
+18-klawiatura;klawisz 7;480;112;80;58;tak;
+18-klawiatura;klawisz 8;560;112;80;58;tak;
+18-klawiatura;klawisz 9;640;112;80;58;tak;
+18-klawiatura;klawisz 0;720;112;80;58;tak;
+18-klawiatura;klawisz q;0;170;80;58;tak;
+18-klawiatura;klawisz w;80;170;80;58;tak;
+18-klawiatura;klawisz e;160;170;80;58;tak;
+18-klawiatura;klawisz r;240;170;80;58;tak;
+18-klawiatura;klawisz t;320;170;80;58;tak;
+18-klawiatura;klawisz y;400;170;80;58;tak;
+18-klawiatura;klawisz u;480;170;80;58;tak;
+18-klawiatura;klawisz i;560;170;80;58;tak;
+18-klawiatura;klawisz o;640;170;80;58;tak;
+18-klawiatura;klawisz p;720;170;80;58;tak;
+18-klawiatura;klawisz a;0;228;80;58;tak;
+18-klawiatura;klawisz s;80;228;80;58;tak;
+18-klawiatura;klawisz d;160;228;80;58;tak;
+18-klawiatura;klawisz f;240;228;80;58;tak;
+18-klawiatura;klawisz g;320;228;80;58;tak;
+18-klawiatura;klawisz h;400;228;80;58;tak;
+18-klawiatura;klawisz j;480;228;80;58;tak;
+18-klawiatura;klawisz k;560;228;80;58;tak;
+18-klawiatura;klawisz l;640;228;80;58;tak;
+18-klawiatura;klawisz -;720;228;80;58;tak;
+18-klawiatura;klawisz z;0;286;80;58;tak;
+18-klawiatura;klawisz x;80;286;80;58;tak;
+18-klawiatura;klawisz c;160;286;80;58;tak;
+18-klawiatura;klawisz v;240;286;80;58;tak;
+18-klawiatura;klawisz b;320;286;80;58;tak;
+18-klawiatura;klawisz n;400;286;80;58;tak;
+18-klawiatura;klawisz m;480;286;80;58;tak;
+18-klawiatura;klawisz ,;560;286;80;58;tak;
+18-klawiatura;klawisz .;640;286;80;58;tak;
+18-klawiatura;klawisz /;720;286;80;58;tak;
+18-klawiatura;klawisz SHIFT;0;344;120;58;tak;
+18-klawiatura;klawisz ĄĆĘ;120;344;120;58;tak;
+18-klawiatura;klawisz SPACE;240;344;320;58;tak;
+18-klawiatura;klawisz ←;560;344;120;58;tak;
+18-klawiatura;klawisz CLEAR;680;344;120;58;tak;
+18-klawiatura;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+18-klawiatura;B1 PLAY;4;432;88;48;tak;zakładka
+18-klawiatura;B2 SECTIONS;92;432;88;48;tak;zakładka
+18-klawiatura;B3 PATTERN;180;432;88;48;tak;zakładka
+18-klawiatura;B4 SONG;268;432;88;48;tak;zakładka
+18-klawiatura;B5 PARTS;356;432;88;48;tak;zakładka
+18-klawiatura;B6 SYSTEM;444;432;88;48;tak;zakładka
+18-klawiatura;B7 UNDO;532;432;88;48;tak;stały przycisk
+18-klawiatura;B8 MENU;620;432;88;48;tak;stały przycisk
+18-klawiatura;B9 BACK;708;432;88;48;tak;stały przycisk
+19-potwierdzenie;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+19-potwierdzenie;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+19-potwierdzenie;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+19-potwierdzenie;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+19-potwierdzenie;T5 tryb;532;0;88;52;tak;tryb przełączania
+19-potwierdzenie;T6 metronom;620;0;88;52;tak;metronom
+19-potwierdzenie;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+19-potwierdzenie;treść;92;72;616;180;nie;
+19-potwierdzenie;anuluj;92;264;264;88;tak;
+19-potwierdzenie;usuń;444;264;264;88;tak;
+19-potwierdzenie;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+19-potwierdzenie;B1 PLAY;4;432;88;48;tak;zakładka
+19-potwierdzenie;B2 SECTIONS;92;432;88;48;tak;zakładka
+19-potwierdzenie;B3 PATTERN;180;432;88;48;tak;zakładka
+19-potwierdzenie;B4 SONG;268;432;88;48;tak;zakładka
+19-potwierdzenie;B5 PARTS;356;432;88;48;tak;zakładka
+19-potwierdzenie;B6 SYSTEM;444;432;88;48;tak;zakładka
+19-potwierdzenie;B7 UNDO;532;432;88;48;tak;stały przycisk
+19-potwierdzenie;B8 MENU;620;432;88;48;tak;stały przycisk
+19-potwierdzenie;B9 BACK;708;432;88;48;tak;stały przycisk
+20-sekcja;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+20-sekcja;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+20-sekcja;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+20-sekcja;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+20-sekcja;T5 tryb;532;0;88;52;tak;tryb przełączania
+20-sekcja;T6 metronom;620;0;88;52;tak;metronom
+20-sekcja;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+20-sekcja;P1 NAME;4;56;88;52;tak;parametr / pokrętło 1
+20-sekcja;P2 LENGTH;92;56;88;52;tak;parametr / pokrętło 2
+20-sekcja;P3 FILL;180;56;88;52;tak;parametr / pokrętło 3
+20-sekcja;P4 TRANSP.;268;56;88;52;tak;parametr / pokrętło 4
+20-sekcja;P5 INIT;356;56;88;52;tak;parametr / pokrętło 5
+20-sekcja;P6 POSITION;444;56;88;52;tak;parametr / pokrętło 6
+20-sekcja;P7 TYPE;532;56;88;52;tak;parametr / pokrętło 7
+20-sekcja;P8 HOTKEY;620;56;88;52;tak;parametr / pokrętło 8
+20-sekcja;P9 SECTION;708;56;88;52;tak;bank / kontekst
+20-sekcja;partia 1;4;112;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 2;92;112;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 3;180;112;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 4;268;112;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 5;356;112;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 6;444;112;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 7;532;112;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 8;620;112;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 9;4;172;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 10;92;172;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 11;180;172;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 12;268;172;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 13;356;172;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 14;444;172;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 15;532;172;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 16;620;172;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 17;4;232;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 18;92;232;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 19;180;232;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 20;268;232;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 21;356;232;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 22;444;232;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 23;532;232;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 24;620;232;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 25;4;292;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 26;92;292;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 27;180;292;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 28;268;292;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 29;356;292;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 30;444;292;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 31;532;292;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;partia 32;620;292;88;60;tak;"wybór; 2. dotyk = edycja patternu"
+20-sekcja;bank part 1–8;708;112;88;60;tak;bank dla kontrolera
+20-sekcja;bank part 9–16;708;172;88;60;tak;bank dla kontrolera
+20-sekcja;bank part 17–24;708;232;88;60;tak;bank dla kontrolera
+20-sekcja;bank part 25–32;708;292;88;60;tak;bank dla kontrolera
+20-sekcja;akcja START;4;352;176;52;tak;
+20-sekcja;akcja DUPLICATE;180;352;176;52;tak;
+20-sekcja;akcja CLEAR;356;352;176;52;tak;
+20-sekcja;akcja DELETE;532;352;176;52;tak;
+20-sekcja;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+20-sekcja;B1 PLAY;4;432;88;48;tak;zakładka
+20-sekcja;B2 SECTIONS;92;432;88;48;tak;zakładka
+20-sekcja;B3 PATTERN;180;432;88;48;tak;zakładka
+20-sekcja;B4 SONG;268;432;88;48;tak;zakładka
+20-sekcja;B5 PARTS;356;432;88;48;tak;zakładka
+20-sekcja;B6 SYSTEM;444;432;88;48;tak;zakładka
+20-sekcja;B7 UNDO;532;432;88;48;tak;stały przycisk
+20-sekcja;B8 MENU;620;432;88;48;tak;stały przycisk
+20-sekcja;B9 BACK;708;432;88;48;tak;stały przycisk
+21-sync;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+21-sync;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+21-sync;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+21-sync;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+21-sync;T5 tryb;532;0;88;52;tak;tryb przełączania
+21-sync;T6 metronom;620;0;88;52;tak;metronom
+21-sync;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+21-sync;P1 SOURCE;4;56;88;52;tak;parametr / pokrętło 1
+21-sync;P2 INPUT;92;56;88;52;tak;parametr / pokrętło 2
+21-sync;P3 CLOCK OUT;180;56;88;52;tak;parametr / pokrętło 3
+21-sync;P4 MTC OUT;268;56;88;52;tak;parametr / pokrętło 4
+21-sync;P5 OFFSET;356;56;88;52;tak;parametr / pokrętło 5
+21-sync;P6 THRU;444;56;88;52;tak;parametr / pokrętło 6
+21-sync;P7 CHASE;532;56;88;52;tak;parametr / pokrętło 7
+21-sync;P8 ON LOSS;620;56;88;52;tak;parametr / pokrętło 8
+21-sync;P9 FILTERS;708;56;88;52;tak;bank / kontekst
+21-sync;stan synchronizacji;4;112;704;72;nie;czekam / zsynchronizowany / utracony
+21-sync;nagłówek filtrów;4;184;704;24;nie;
+21-sync;filtr MIDI IN 1;4;208;88;64;tak;przepuszcza / blokuje
+21-sync;filtr MIDI IN 2;92;208;88;64;tak;przepuszcza / blokuje
+21-sync;filtr MIDI IN 3;180;208;88;64;tak;przepuszcza / blokuje
+21-sync;filtr MIDI IN 4;268;208;88;64;tak;przepuszcza / blokuje
+21-sync;filtr MIDI IN 5;356;208;88;64;tak;przepuszcza / blokuje
+21-sync;filtr MIDI IN 6;444;208;88;64;tak;przepuszcza / blokuje
+21-sync;filtr MIDI IN 7;532;208;88;64;tak;przepuszcza / blokuje
+21-sync;wiersz MIDI IN;620;208;88;64;nie;
+21-sync;filtr OUT-A 1;4;272;88;64;tak;przepuszcza / blokuje
+21-sync;filtr OUT-A 2;92;272;88;64;tak;przepuszcza / blokuje
+21-sync;filtr OUT-A 3;180;272;88;64;tak;przepuszcza / blokuje
+21-sync;filtr OUT-A 4;268;272;88;64;tak;przepuszcza / blokuje
+21-sync;filtr OUT-A 5;356;272;88;64;tak;przepuszcza / blokuje
+21-sync;filtr OUT-A 6;444;272;88;64;tak;przepuszcza / blokuje
+21-sync;filtr OUT-A 7;532;272;88;64;tak;przepuszcza / blokuje
+21-sync;wiersz OUT-A;620;272;88;64;nie;
+21-sync;filtr OUT-B 1;4;336;88;64;tak;przepuszcza / blokuje
+21-sync;filtr OUT-B 2;92;336;88;64;tak;przepuszcza / blokuje
+21-sync;filtr OUT-B 3;180;336;88;64;tak;przepuszcza / blokuje
+21-sync;filtr OUT-B 4;268;336;88;64;tak;przepuszcza / blokuje
+21-sync;filtr OUT-B 5;356;336;88;64;tak;przepuszcza / blokuje
+21-sync;filtr OUT-B 6;444;336;88;64;tak;przepuszcza / blokuje
+21-sync;filtr OUT-B 7;532;336;88;64;tak;przepuszcza / blokuje
+21-sync;wiersz OUT-B;620;336;88;64;nie;
+21-sync;K1 FILES;708;112;88;48;tak;widok
+21-sync;K2 METRONOME;708;160;88;48;tak;widok
+21-sync;K3 MIDI/SYNC;708;208;88;48;tak;widok
+21-sync;K4 MAPPING;708;256;88;48;tak;widok
+21-sync;K5 DEVICES;708;304;88;48;tak;widok
+21-sync;K6 DISPLAY;708;352;88;48;tak;widok
+21-sync;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+21-sync;B1 PLAY;4;432;88;48;tak;zakładka
+21-sync;B2 SECTIONS;92;432;88;48;tak;zakładka
+21-sync;B3 PATTERN;180;432;88;48;tak;zakładka
+21-sync;B4 SONG;268;432;88;48;tak;zakładka
+21-sync;B5 PARTS;356;432;88;48;tak;zakładka
+21-sync;B6 SYSTEM;444;432;88;48;tak;zakładka
+21-sync;B7 UNDO;532;432;88;48;tak;stały przycisk
+21-sync;B8 MENU;620;432;88;48;tak;stały przycisk
+21-sync;B9 BACK;708;432;88;48;tak;stały przycisk
+22-urzadzenia;T1 start/stop;4;0;88;52;tak;stan transportu + przycisk
+22-urzadzenia;T2 pozycja;92;0;176;52;tak;takt.miara + miary taktu
+22-urzadzenia;T3 tempo;268;0;88;52;tak;tempo, metrum, synchronizacja
+22-urzadzenia;T4 sekcja/projekt;356;0;176;52;tak;sekcja grana i oczekująca
+22-urzadzenia;T5 tryb;532;0;88;52;tak;tryb przełączania
+22-urzadzenia;T6 metronom;620;0;88;52;tak;metronom
+22-urzadzenia;T7 urządzenia;708;0;88;52;tak;K klawiatura, N nanoKONTROL, I MIDI IN, S karta SD
+22-urzadzenia;urządzenie K;4;56;352;56;nie;
+22-urzadzenia;urządzenie N;4;112;352;56;nie;
+22-urzadzenia;urządzenie I;4;168;352;56;nie;
+22-urzadzenia;urządzenie S;4;224;352;56;nie;
+22-urzadzenia;nagłówek OUT-A;356;56;352;24;nie;
+22-urzadzenia;OUT-A ch. 1;356;80;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 2;400;80;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 3;444;80;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 4;488;80;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 5;532;80;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 6;576;80;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 7;620;80;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 8;664;80;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 9;356;124;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 10;400;124;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 11;444;124;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 12;488;124;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 13;532;124;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 14;576;124;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 15;620;124;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-A ch. 16;664;124;44;44;nie;aktywność kanału
+22-urzadzenia;nagłówek OUT-B;356;168;352;24;nie;
+22-urzadzenia;OUT-B ch. 1;356;192;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 2;400;192;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 3;444;192;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 4;488;192;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 5;532;192;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 6;576;192;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 7;620;192;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 8;664;192;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 9;356;236;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 10;400;236;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 11;444;236;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 12;488;236;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 13;532;236;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 14;576;236;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 15;620;236;44;44;nie;aktywność kanału
+22-urzadzenia;OUT-B ch. 16;664;236;44;44;nie;aktywność kanału
+22-urzadzenia;ostatnie zdarzenia;4;284;528;120;nie;nagłówek 24 px + 4 wiersze po 24 px
+22-urzadzenia;przepełnienia;532;284;176;68;nie;licznik zgubionych bajtów MIDI
+22-urzadzenia;wyzeruj liczniki;532;352;176;52;tak;
+22-urzadzenia;P9 PORTS;708;56;88;52;tak;bank / kontekst
+22-urzadzenia;K1 FILES;708;112;88;48;tak;widok
+22-urzadzenia;K2 METRONOME;708;160;88;48;tak;widok
+22-urzadzenia;K3 MIDI/SYNC;708;208;88;48;tak;widok
+22-urzadzenia;K4 MAPPING;708;256;88;48;tak;widok
+22-urzadzenia;K5 DEVICES;708;304;88;48;tak;widok
+22-urzadzenia;K6 DISPLAY;708;352;88;48;tak;widok
+22-urzadzenia;R pasek kontrolera / komunikat;4;406;792;24;nie;"mapa NK; komunikat 2 s w tym miejscu"
+22-urzadzenia;B1 PLAY;4;432;88;48;tak;zakładka
+22-urzadzenia;B2 SECTIONS;92;432;88;48;tak;zakładka
+22-urzadzenia;B3 PATTERN;180;432;88;48;tak;zakładka
+22-urzadzenia;B4 SONG;268;432;88;48;tak;zakładka
+22-urzadzenia;B5 PARTS;356;432;88;48;tak;zakładka
+22-urzadzenia;B6 SYSTEM;444;432;88;48;tak;zakładka
+22-urzadzenia;B7 UNDO;532;432;88;48;tak;stały przycisk
+22-urzadzenia;B8 MENU;620;432;88;48;tak;stały przycisk
+22-urzadzenia;B9 BACK;708;432;88;48;tak;stały przycisk

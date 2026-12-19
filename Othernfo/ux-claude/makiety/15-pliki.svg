@@ -1,0 +1,122 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480" shape-rendering="crispEdges" font-family="Consolas, 'DejaVu Sans Mono', monospace" font-weight="bold"><title>SYSTEM – pliki</title><rect x="0" y="0" width="800" height="480" fill="#080C10"/>
+<rect x="4" y="2" width="84" height="48" fill="#283038"/>
+<rect x="36" y="8" width="20" height="20" fill="#F8FCF8"/>
+<text x="30" y="44" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">STOP</text>
+<rect x="92" y="2" width="172" height="48" fill="#182028"/>
+<text x="100" y="35" font-size="29.09" fill="#F8FCF8" textLength="80" lengthAdjust="spacingAndGlyphs" xml:space="preserve">001.1</text>
+<rect x="190" y="18" width="14" height="16" fill="#485058"/>
+<rect x="208" y="18" width="14" height="16" fill="#485058"/>
+<rect x="226" y="18" width="14" height="16" fill="#485058"/>
+<rect x="244" y="18" width="14" height="16" fill="#485058"/>
+<rect x="268" y="2" width="84" height="48" fill="#182028"/>
+<text x="274" y="23" font-size="21.82" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">120.00</text>
+<text x="282" y="42" font-size="14.55" fill="#A0ACB0" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">4/4 INT</text>
+<rect x="356" y="2" width="172" height="48" fill="#182028"/>
+<text x="364" y="25" font-size="21.82" fill="#F8FCF8" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Verse</text>
+<text x="364" y="42" font-size="14.55" fill="#A0ACB0" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">stopped</text>
+<rect x="532" y="2" width="84" height="48" fill="#182028"/>
+<text x="550" y="18" font-size="14.55" fill="#A0ACB0" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SWITCH</text>
+<text x="562" y="40" font-size="14.55" fill="#F8FCF8" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">BAR</text>
+<rect x="620" y="2" width="84" height="48" fill="#182028"/>
+<text x="642" y="18" font-size="14.55" fill="#A0ACB0" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">CLICK</text>
+<text x="634" y="40" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MIDI+HP</text>
+<rect x="708" y="2" width="84" height="48" fill="#182028"/>
+<rect x="711" y="16" width="18" height="20" fill="#A0ACB0"/>
+<text x="716" y="30" font-size="14.55" fill="#000000" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">K</text>
+<rect x="731" y="16" width="18" height="20" fill="#A0ACB0"/>
+<text x="736" y="30" font-size="14.55" fill="#000000" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">N</text>
+<rect x="751.5" y="16.5" width="17" height="19" fill="#182028" stroke="#68747C" stroke-width="1"/>
+<text x="756" y="30" font-size="14.55" fill="#A0ACB0" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">I</text>
+<rect x="771" y="16" width="18" height="20" fill="#A0ACB0"/>
+<text x="776" y="30" font-size="14.55" fill="#000000" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">S</text>
+<rect x="4" y="56" width="84" height="48" fill="#20C8F8"/>
+<text x="30" y="71" font-size="14.55" fill="#000000" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">TYPE</text>
+<text x="18" y="93" font-size="14.55" fill="#000000" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">project</text>
+<rect x="92.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="110" y="71" font-size="14.55" fill="#A0ACB0" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">FOLDER</text>
+<text x="98" y="97" font-size="21.82" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">/seqh7</text>
+<rect x="180.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="206" y="71" font-size="14.55" fill="#A0ACB0" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SORT</text>
+<text x="198" y="97" font-size="21.82" fill="#F8FCF8" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">date</text>
+<rect x="268.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="294" y="71" font-size="14.55" fill="#A0ACB0" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">FREE</text>
+<text x="274" y="97" font-size="21.82" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">7.2 GB</text>
+<rect x="708" y="56" width="84" height="48" fill="#283038"/>
+<text x="734" y="71" font-size="14.55" fill="#A0ACB0" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PAGE</text>
+<text x="726" y="93" font-size="14.55" fill="#F8FCF8" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1 of 3</text>
+<rect x="4" y="112" width="524" height="44" fill="#182028"/>
+<text x="12" y="138" font-size="14.55" fill="#F8FCF8" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Bossa 01</text>
+<text x="220" y="138" font-size="14.55" fill="#A0ACB0" textLength="136" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-12-19  17:42</text>
+<text x="480" y="138" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">84 KB</text>
+<rect x="4" y="160" width="524" height="44" fill="#20C8F8"/>
+<text x="12" y="186" font-size="14.55" fill="#000000" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Bossa 00</text>
+<text x="220" y="186" font-size="14.55" fill="#000000" textLength="136" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-12-18  21:10</text>
+<text x="480" y="186" font-size="14.55" fill="#000000" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">80 KB</text>
+<rect x="4" y="208" width="524" height="44" fill="#182028"/>
+<text x="12" y="234" font-size="14.55" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Waltz 3-4</text>
+<text x="220" y="234" font-size="14.55" fill="#A0ACB0" textLength="136" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-12-14  19:33</text>
+<text x="480" y="234" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">46 KB</text>
+<rect x="4" y="256" width="524" height="44" fill="#182028"/>
+<text x="12" y="282" font-size="14.55" fill="#F8FCF8" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Ballad</text>
+<text x="220" y="282" font-size="14.55" fill="#A0ACB0" textLength="136" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-12-11  20:05</text>
+<text x="472" y="282" font-size="14.55" fill="#F8FCF8" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">112 KB</text>
+<rect x="4" y="304" width="524" height="44" fill="#182028"/>
+<text x="12" y="330" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Demo</text>
+<text x="220" y="330" font-size="14.55" fill="#A0ACB0" textLength="136" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-12-09  18:20</text>
+<text x="480" y="330" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">12 KB</text>
+<rect x="4" y="352" width="524" height="44" fill="#182028"/>
+<text x="12" y="378" font-size="14.55" fill="#F8FCF8" textLength="120" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SD1000 template</text>
+<text x="220" y="378" font-size="14.55" fill="#A0ACB0" textLength="136" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2026-12-01  16:00</text>
+<text x="488" y="378" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">9 KB</text>
+<rect x="533" y="113" width="82" height="50" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="558" y="142" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">OPEN</text>
+<rect x="621" y="113" width="82" height="50" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="646" y="142" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SAVE</text>
+<rect x="533" y="169" width="82" height="50" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="546" y="198" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SAVE AS</text>
+<rect x="621" y="169" width="82" height="50" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="650" y="198" font-size="14.55" fill="#F8FCF8" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">NEW</text>
+<rect x="533" y="225" width="82" height="50" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="546" y="254" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">IMPORT…</text>
+<rect x="621" y="225" width="82" height="50" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="634" y="254" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">EXPORT…</text>
+<rect x="533" y="281" width="82" height="50" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="546" y="310" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">RENAME…</text>
+<rect x="621" y="281" width="82" height="50" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="646" y="310" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">COPY</text>
+<rect x="533" y="337" width="82" height="50" fill="#080C10" stroke="#F84040" stroke-width="2"/>
+<text x="546" y="366" font-size="14.55" fill="#F84040" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">DELETE…</text>
+<rect x="708" y="112" width="84" height="44" fill="#F8FCF8"/>
+<text x="730" y="138" font-size="14.55" fill="#000000" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">FILES</text>
+<rect x="708" y="160" width="84" height="44" fill="#283038"/>
+<text x="714" y="186" font-size="14.55" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">METRONOME</text>
+<rect x="708" y="208" width="84" height="44" fill="#283038"/>
+<text x="714" y="234" font-size="14.55" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MIDI/SYNC</text>
+<rect x="708" y="256" width="84" height="44" fill="#283038"/>
+<text x="722" y="282" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MAPPING</text>
+<rect x="708" y="304" width="84" height="44" fill="#283038"/>
+<text x="722" y="330" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">DEVICES</text>
+<rect x="708" y="352" width="84" height="44" fill="#283038"/>
+<text x="722" y="378" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">DISPLAY</text>
+<rect x="4" y="406" width="792" height="24" fill="#182028"/>
+<rect x="4" y="406" width="28" height="24" fill="#20C8F8"/>
+<text x="10" y="422" font-size="14.55" fill="#000000" textLength="16" lengthAdjust="spacingAndGlyphs" xml:space="preserve">NK</text>
+<text x="40" y="422" font-size="14.55" fill="#A0ACB0" textLength="456" lengthAdjust="spacingAndGlyphs" xml:space="preserve">knobs: row TYPE–SORT | faders: VOLUME 1–8 | strip 9: TYPE</text>
+<rect x="4" y="434" width="84" height="44" fill="#283038"/>
+<text x="30" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PLAY</text>
+<rect x="92" y="434" width="84" height="44" fill="#283038"/>
+<text x="102" y="460" font-size="14.55" fill="#F8FCF8" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SECTIONS</text>
+<rect x="180" y="434" width="84" height="44" fill="#283038"/>
+<text x="194" y="460" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PATTERN</text>
+<rect x="268" y="434" width="84" height="44" fill="#283038"/>
+<text x="294" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SONG</text>
+<rect x="356" y="434" width="84" height="44" fill="#283038"/>
+<text x="378" y="460" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PARTS</text>
+<rect x="444" y="434" width="84" height="44" fill="#F8FCF8"/>
+<text x="462" y="460" font-size="14.55" fill="#000000" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SYSTEM</text>
+<rect x="533" y="435" width="82" height="42" fill="#080C10" stroke="#485058" stroke-width="2"/>
+<text x="558" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">UNDO</text>
+<rect x="621" y="435" width="82" height="42" fill="#080C10" stroke="#485058" stroke-width="2"/>
+<text x="646" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MENU</text>
+<rect x="709" y="435" width="82" height="42" fill="#080C10" stroke="#485058" stroke-width="2"/>
+<text x="734" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">BACK</text></svg>

@@ -1,0 +1,132 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480" shape-rendering="crispEdges" font-family="Consolas, 'DejaVu Sans Mono', monospace" font-weight="bold"><title>PARTS – przypisanie i INIT part</title><rect x="0" y="0" width="800" height="480" fill="#080C10"/>
+<rect x="4" y="2" width="84" height="48" fill="#20D060"/>
+<path d="M38 8L58 18L38 28Z" fill="#000000"/>
+<text x="30" y="44" font-size="14.55" fill="#000000" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PLAY</text>
+<rect x="92" y="2" width="172" height="48" fill="#182028"/>
+<text x="100" y="35" font-size="29.09" fill="#F8FCF8" textLength="80" lengthAdjust="spacingAndGlyphs" xml:space="preserve">003.4</text>
+<rect x="190" y="18" width="14" height="16" fill="#485058"/>
+<rect x="208" y="18" width="14" height="16" fill="#485058"/>
+<rect x="226" y="18" width="14" height="16" fill="#485058"/>
+<rect x="244" y="18" width="14" height="16" fill="#F8FCF8"/>
+<rect x="268" y="2" width="84" height="48" fill="#182028"/>
+<text x="274" y="23" font-size="21.82" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">120.00</text>
+<text x="282" y="42" font-size="14.55" fill="#A0ACB0" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">4/4 INT</text>
+<rect x="356" y="2" width="172" height="48" fill="#182028"/>
+<text x="364" y="25" font-size="21.82" fill="#20D060" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Verse</text>
+<text x="364" y="42" font-size="14.55" fill="#F8B000" textLength="144" lengthAdjust="spacingAndGlyphs" xml:space="preserve">→ Chorus in 1 beat</text>
+<rect x="532" y="2" width="84" height="48" fill="#182028"/>
+<text x="550" y="18" font-size="14.55" fill="#A0ACB0" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SWITCH</text>
+<text x="562" y="40" font-size="14.55" fill="#F8FCF8" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">BAR</text>
+<rect x="620" y="2" width="84" height="48" fill="#182028"/>
+<text x="642" y="18" font-size="14.55" fill="#A0ACB0" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">CLICK</text>
+<text x="634" y="40" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MIDI+HP</text>
+<rect x="708" y="2" width="84" height="48" fill="#182028"/>
+<rect x="711" y="16" width="18" height="20" fill="#A0ACB0"/>
+<text x="716" y="30" font-size="14.55" fill="#000000" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">K</text>
+<rect x="731" y="16" width="18" height="20" fill="#A0ACB0"/>
+<text x="736" y="30" font-size="14.55" fill="#000000" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">N</text>
+<rect x="751.5" y="16.5" width="17" height="19" fill="#182028" stroke="#68747C" stroke-width="1"/>
+<text x="756" y="30" font-size="14.55" fill="#A0ACB0" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">I</text>
+<rect x="771" y="16" width="18" height="20" fill="#A0ACB0"/>
+<text x="776" y="30" font-size="14.55" fill="#000000" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">S</text>
+<rect x="4.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="30" y="71" font-size="14.55" fill="#A0ACB0" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">NAME</text>
+<text x="22" y="97" font-size="21.82" fill="#F8FCF8" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Bass</text>
+<rect x="92.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="118" y="71" font-size="14.55" fill="#A0ACB0" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PORT</text>
+<text x="104" y="97" font-size="21.82" fill="#F8FCF8" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">OUT-A</text>
+<rect x="180" y="56" width="84" height="48" fill="#20C8F8"/>
+<text x="194" y="71" font-size="14.55" fill="#000000" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">CHANNEL</text>
+<text x="216" y="97" font-size="21.82" fill="#000000" textLength="12" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1</text>
+<rect x="268.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="286" y="71" font-size="14.55" fill="#A0ACB0" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">VOLUME</text>
+<text x="292" y="97" font-size="21.82" fill="#F8FCF8" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">100</text>
+<rect x="356.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="386" y="71" font-size="14.55" fill="#A0ACB0" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PAN</text>
+<text x="392" y="97" font-size="21.82" fill="#F8FCF8" textLength="12" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0</text>
+<rect x="444.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="458" y="71" font-size="14.55" fill="#A0ACB0" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">TRANSP.</text>
+<text x="480" y="97" font-size="21.82" fill="#F8FCF8" textLength="12" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0</text>
+<rect x="532.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="558" y="71" font-size="14.55" fill="#A0ACB0" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MUTE</text>
+<text x="562" y="97" font-size="21.82" fill="#F8FCF8" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">no</text>
+<rect x="620.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="642" y="71" font-size="14.55" fill="#A0ACB0" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">INPUT</text>
+<text x="632" y="97" font-size="21.82" fill="#F8FCF8" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">ch. 1</text>
+<rect x="708" y="56" width="84" height="48" fill="#283038"/>
+<text x="730" y="71" font-size="14.55" fill="#A0ACB0" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PARTS</text>
+<text x="738" y="93" font-size="14.55" fill="#F8FCF8" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1–8</text>
+<rect x="4" y="112" width="172" height="68" fill="#20C8F8"/>
+<text x="12" y="137" font-size="21.82" fill="#000000" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1 Bass</text>
+<text x="12" y="164" font-size="14.55" fill="#000000" textLength="88" lengthAdjust="spacingAndGlyphs" xml:space="preserve">OUT-A ch. 1</text>
+<rect x="180" y="112" width="172" height="68" fill="#283038"/>
+<text x="188" y="137" font-size="21.82" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">2 Lead</text>
+<text x="188" y="164" font-size="14.55" fill="#A0ACB0" textLength="88" lengthAdjust="spacingAndGlyphs" xml:space="preserve">OUT-A ch. 2</text>
+<rect x="4" y="184" width="172" height="68" fill="#283038"/>
+<text x="12" y="209" font-size="21.82" fill="#F8FCF8" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">3 Pad</text>
+<text x="12" y="236" font-size="14.55" fill="#A0ACB0" textLength="88" lengthAdjust="spacingAndGlyphs" xml:space="preserve">OUT-A ch. 3</text>
+<rect x="180" y="184" width="172" height="68" fill="#283038"/>
+<text x="188" y="209" font-size="21.82" fill="#F8FCF8" textLength="96" lengthAdjust="spacingAndGlyphs" xml:space="preserve">4 Guitar</text>
+<text x="188" y="236" font-size="14.55" fill="#A0ACB0" textLength="88" lengthAdjust="spacingAndGlyphs" xml:space="preserve">OUT-A ch. 4</text>
+<rect x="4" y="256" width="172" height="68" fill="#283038"/>
+<text x="12" y="281" font-size="21.82" fill="#F8FCF8" textLength="84" lengthAdjust="spacingAndGlyphs" xml:space="preserve">5 Piano</text>
+<text x="12" y="308" font-size="14.55" fill="#A0ACB0" textLength="88" lengthAdjust="spacingAndGlyphs" xml:space="preserve">OUT-A ch. 5</text>
+<rect x="180" y="256" width="172" height="68" fill="#283038"/>
+<text x="188" y="281" font-size="21.82" fill="#F8FCF8" textLength="84" lengthAdjust="spacingAndGlyphs" xml:space="preserve">6 Brass</text>
+<text x="188" y="308" font-size="14.55" fill="#A0ACB0" textLength="88" lengthAdjust="spacingAndGlyphs" xml:space="preserve">OUT-A ch. 6</text>
+<rect x="4" y="328" width="172" height="68" fill="#283038"/>
+<text x="12" y="353" font-size="21.82" fill="#F8FCF8" textLength="108" lengthAdjust="spacingAndGlyphs" xml:space="preserve">7 Strings</text>
+<text x="12" y="380" font-size="14.55" fill="#A0ACB0" textLength="88" lengthAdjust="spacingAndGlyphs" xml:space="preserve">OUT-A ch. 7</text>
+<rect x="180" y="328" width="172" height="68" fill="#283038"/>
+<text x="188" y="353" font-size="21.82" fill="#F8FCF8" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">8 Arp</text>
+<text x="188" y="380" font-size="14.55" fill="#A0ACB0" textLength="88" lengthAdjust="spacingAndGlyphs" xml:space="preserve">OUT-B ch. 1</text>
+<text x="360" y="128" font-size="14.55" fill="#A0ACB0" textLength="120" lengthAdjust="spacingAndGlyphs" xml:space="preserve">INITs of “Bass”</text>
+<rect x="357" y="137" width="258" height="46" fill="#182028" stroke="#20C8F8" stroke-width="2"/>
+<text x="364" y="153" font-size="14.55" fill="#F8FCF8" textLength="88" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Finger Bass</text>
+<text x="364" y="174" font-size="14.55" fill="#A0ACB0" textLength="120" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PC 33 · 5 steps</text>
+<rect x="621" y="137" width="82" height="46" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="646" y="164" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SEND</text>
+<rect x="356" y="188" width="260" height="48" fill="#182028"/>
+<text x="364" y="205" font-size="14.55" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Slap Bass</text>
+<text x="364" y="226" font-size="14.55" fill="#A0ACB0" textLength="120" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PC 36 · 4 steps</text>
+<rect x="621" y="189" width="82" height="46" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="646" y="216" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SEND</text>
+<rect x="356" y="240" width="260" height="48" fill="#182028"/>
+<text x="364" y="257" font-size="14.55" fill="#F8FCF8" textLength="80" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Synth Bass</text>
+<text x="364" y="278" font-size="14.55" fill="#A0ACB0" textLength="120" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PC 38 · 6 steps</text>
+<rect x="621" y="241" width="82" height="46" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="646" y="268" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SEND</text>
+<rect x="357" y="293" width="346" height="46" fill="#080C10" stroke="#485058" stroke-width="2"/>
+<text x="426" y="320" font-size="14.55" fill="#F8FCF8" textLength="208" lengthAdjust="spacingAndGlyphs" xml:space="preserve">+ ASSIGN INIT FROM LIBRARY</text>
+<text x="364" y="364" font-size="14.55" fill="#A0ACB0" textLength="232" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Used in sections: 1 2 3 4 5 6</text>
+<text x="364" y="388" font-size="14.55" fill="#A0ACB0" textLength="176" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Last sent: Finger Bass</text>
+<rect x="708" y="112" width="84" height="44" fill="#F8FCF8"/>
+<text x="730" y="138" font-size="14.55" fill="#000000" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PARTS</text>
+<rect x="708" y="160" width="84" height="44" fill="#283038"/>
+<text x="730" y="186" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MIXER</text>
+<rect x="708" y="208" width="84" height="44" fill="#283038"/>
+<text x="734" y="234" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">INIT</text>
+<rect x="708" y="256" width="84" height="44" fill="#283038"/>
+<text x="722" y="282" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PLAY FX</text>
+<rect x="4" y="406" width="792" height="24" fill="#182028"/>
+<rect x="4" y="406" width="28" height="24" fill="#20C8F8"/>
+<text x="10" y="422" font-size="14.55" fill="#000000" textLength="16" lengthAdjust="spacingAndGlyphs" xml:space="preserve">NK</text>
+<text x="40" y="422" font-size="14.55" fill="#A0ACB0" textLength="488" lengthAdjust="spacingAndGlyphs" xml:space="preserve">knobs: row NAME–INPUT | faders: VOLUME 1–8 | strip 9: CHANNEL</text>
+<rect x="4" y="434" width="84" height="44" fill="#283038"/>
+<text x="30" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PLAY</text>
+<rect x="92" y="434" width="84" height="44" fill="#283038"/>
+<text x="102" y="460" font-size="14.55" fill="#F8FCF8" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SECTIONS</text>
+<rect x="180" y="434" width="84" height="44" fill="#283038"/>
+<text x="194" y="460" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PATTERN</text>
+<rect x="268" y="434" width="84" height="44" fill="#283038"/>
+<text x="294" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SONG</text>
+<rect x="356" y="434" width="84" height="44" fill="#F8FCF8"/>
+<text x="378" y="460" font-size="14.55" fill="#000000" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PARTS</text>
+<rect x="444" y="434" width="84" height="44" fill="#283038"/>
+<text x="462" y="460" font-size="14.55" fill="#F8FCF8" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SYSTEM</text>
+<rect x="533" y="435" width="82" height="42" fill="#080C10" stroke="#485058" stroke-width="2"/>
+<text x="558" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">UNDO</text>
+<rect x="621" y="435" width="82" height="42" fill="#080C10" stroke="#485058" stroke-width="2"/>
+<text x="646" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MENU</text>
+<rect x="709" y="435" width="82" height="42" fill="#080C10" stroke="#485058" stroke-width="2"/>
+<text x="734" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">BACK</text></svg>

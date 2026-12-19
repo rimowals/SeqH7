@@ -1,0 +1,125 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480" shape-rendering="crispEdges" font-family="Consolas, 'DejaVu Sans Mono', monospace" font-weight="bold"><title>SYSTEM – sterowanie i learn</title><rect x="0" y="0" width="800" height="480" fill="#080C10"/>
+<rect x="4" y="2" width="84" height="48" fill="#283038"/>
+<rect x="36" y="8" width="20" height="20" fill="#F8FCF8"/>
+<text x="30" y="44" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">STOP</text>
+<rect x="92" y="2" width="172" height="48" fill="#182028"/>
+<text x="100" y="35" font-size="29.09" fill="#F8FCF8" textLength="80" lengthAdjust="spacingAndGlyphs" xml:space="preserve">001.1</text>
+<rect x="190" y="18" width="14" height="16" fill="#485058"/>
+<rect x="208" y="18" width="14" height="16" fill="#485058"/>
+<rect x="226" y="18" width="14" height="16" fill="#485058"/>
+<rect x="244" y="18" width="14" height="16" fill="#485058"/>
+<rect x="268" y="2" width="84" height="48" fill="#182028"/>
+<text x="274" y="23" font-size="21.82" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">120.00</text>
+<text x="282" y="42" font-size="14.55" fill="#A0ACB0" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">4/4 INT</text>
+<rect x="356" y="2" width="172" height="48" fill="#182028"/>
+<text x="364" y="25" font-size="21.82" fill="#F8FCF8" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Verse</text>
+<text x="364" y="42" font-size="14.55" fill="#A0ACB0" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">stopped</text>
+<rect x="532" y="2" width="84" height="48" fill="#182028"/>
+<text x="550" y="18" font-size="14.55" fill="#A0ACB0" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SWITCH</text>
+<text x="562" y="40" font-size="14.55" fill="#F8FCF8" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">BAR</text>
+<rect x="620" y="2" width="84" height="48" fill="#182028"/>
+<text x="642" y="18" font-size="14.55" fill="#A0ACB0" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">CLICK</text>
+<text x="634" y="40" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MIDI+HP</text>
+<rect x="708" y="2" width="84" height="48" fill="#182028"/>
+<rect x="711" y="16" width="18" height="20" fill="#A0ACB0"/>
+<text x="716" y="30" font-size="14.55" fill="#000000" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">K</text>
+<rect x="731" y="16" width="18" height="20" fill="#A0ACB0"/>
+<text x="736" y="30" font-size="14.55" fill="#000000" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">N</text>
+<rect x="751.5" y="16.5" width="17" height="19" fill="#182028" stroke="#68747C" stroke-width="1"/>
+<text x="756" y="30" font-size="14.55" fill="#A0ACB0" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">I</text>
+<rect x="771" y="16" width="18" height="20" fill="#A0ACB0"/>
+<text x="776" y="30" font-size="14.55" fill="#000000" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">S</text>
+<rect x="4" y="56" width="84" height="48" fill="#20C8F8"/>
+<text x="30" y="71" font-size="14.55" fill="#000000" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">TYPE</text>
+<text x="18" y="93" font-size="14.55" fill="#000000" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Program</text>
+<rect x="92.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="114" y="71" font-size="14.55" fill="#A0ACB0" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">INPUT</text>
+<text x="116" y="97" font-size="21.82" fill="#F8FCF8" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">DIN</text>
+<rect x="180.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="194" y="71" font-size="14.55" fill="#A0ACB0" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">CHANNEL</text>
+<text x="210" y="97" font-size="21.82" fill="#F8FCF8" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">16</text>
+<rect x="268.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="278" y="71" font-size="14.55" fill="#A0ACB0" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">FROM NO.</text>
+<text x="304" y="97" font-size="21.82" fill="#F8FCF8" textLength="12" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0</text>
+<rect x="356.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="378" y="71" font-size="14.55" fill="#A0ACB0" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">COUNT</text>
+<text x="386" y="97" font-size="21.82" fill="#F8FCF8" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">64</text>
+<rect x="444.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="470" y="71" font-size="14.55" fill="#A0ACB0" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">FILL</text>
+<text x="456" y="97" font-size="21.82" fill="#F8FCF8" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">CC 80</text>
+<rect x="532.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="546" y="71" font-size="14.55" fill="#A0ACB0" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SAVE TO</text>
+<text x="546" y="93" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">project</text>
+<rect x="620.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="650" y="71" font-size="14.55" fill="#A0ACB0" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MAP</text>
+<text x="638" y="97" font-size="21.82" fill="#F8FCF8" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">NK 1</text>
+<rect x="708" y="56" width="84" height="48" fill="#283038"/>
+<text x="718" y="71" font-size="14.55" fill="#A0ACB0" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SECTIONS</text>
+<text x="718" y="93" font-size="14.55" fill="#F8FCF8" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">VIA MIDI</text>
+<text x="12" y="128" font-size="14.55" fill="#A0ACB0" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">FUNCTION</text>
+<text x="272" y="128" font-size="14.55" fill="#A0ACB0" textLength="80" lengthAdjust="spacingAndGlyphs" xml:space="preserve">CONTROLLER</text>
+<text x="448" y="128" font-size="14.55" fill="#A0ACB0" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MIDI IN</text>
+<rect x="4" y="136" width="612" height="48" fill="#182028"/>
+<text x="12" y="164" font-size="14.55" fill="#F8FCF8" textLength="96" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Start / stop</text>
+<text x="272" y="164" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">NK PLAY</text>
+<text x="448" y="164" font-size="14.55" fill="#A0ACB0" textLength="96" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Start / Stop</text>
+<rect x="621" y="137" width="82" height="46" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="642" y="164" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">LEARN</text>
+<rect x="4" y="188" width="612" height="48" fill="#182028"/>
+<text x="12" y="216" font-size="14.55" fill="#F8FCF8" textLength="152" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Section 1–8 in bank</text>
+<text x="272" y="216" font-size="14.55" fill="#F8FCF8" textLength="96" lengthAdjust="spacingAndGlyphs" xml:space="preserve">NK upper 1–8</text>
+<text x="448" y="216" font-size="14.55" fill="#A0ACB0" textLength="96" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Program 0–63</text>
+<rect x="621" y="189" width="82" height="46" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="642" y="216" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">LEARN</text>
+<rect x="4" y="240" width="612" height="48" fill="#182028"/>
+<text x="12" y="268" font-size="14.55" fill="#F8FCF8" textLength="128" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Mute 1–8 in bank</text>
+<text x="272" y="268" font-size="14.55" fill="#F8FCF8" textLength="96" lengthAdjust="spacingAndGlyphs" xml:space="preserve">NK lower 1–8</text>
+<text x="448" y="268" font-size="14.55" fill="#A0ACB0" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">—</text>
+<rect x="621" y="241" width="82" height="46" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="642" y="268" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">LEARN</text>
+<rect x="4" y="292" width="612" height="48" fill="#182028"/>
+<text x="12" y="320" font-size="14.55" fill="#F8FCF8" textLength="112" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Next part bank</text>
+<text x="272" y="320" font-size="14.55" fill="#F8FCF8" textLength="80" lengthAdjust="spacingAndGlyphs" xml:space="preserve">NK lower 9</text>
+<text x="448" y="320" font-size="14.55" fill="#A0ACB0" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">—</text>
+<rect x="621" y="293" width="82" height="46" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="642" y="320" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">LEARN</text>
+<rect x="5" y="345" width="610" height="46" fill="#182028" stroke="#20C8F8" stroke-width="2"/>
+<text x="12" y="372" font-size="14.55" fill="#F8FCF8" textLength="184" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Fill of current section</text>
+<text x="272" y="372" font-size="14.55" fill="#20C8F8" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">waiting…</text>
+<text x="448" y="372" font-size="14.55" fill="#A0ACB0" textLength="96" lengthAdjust="spacingAndGlyphs" xml:space="preserve">CC 80 ch. 16</text>
+<rect x="620" y="344" width="84" height="48" fill="#20C8F8"/>
+<text x="638" y="372" font-size="14.55" fill="#000000" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">CANCEL</text>
+<rect x="708" y="112" width="84" height="44" fill="#283038"/>
+<text x="730" y="138" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">FILES</text>
+<rect x="708" y="160" width="84" height="44" fill="#283038"/>
+<text x="714" y="186" font-size="14.55" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">METRONOME</text>
+<rect x="708" y="208" width="84" height="44" fill="#283038"/>
+<text x="714" y="234" font-size="14.55" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MIDI/SYNC</text>
+<rect x="708" y="256" width="84" height="44" fill="#F8FCF8"/>
+<text x="722" y="282" font-size="14.55" fill="#000000" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MAPPING</text>
+<rect x="708" y="304" width="84" height="44" fill="#283038"/>
+<text x="722" y="330" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">DEVICES</text>
+<rect x="708" y="352" width="84" height="44" fill="#283038"/>
+<text x="722" y="378" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">DISPLAY</text>
+<rect x="4" y="406" width="792" height="24" fill="#182028"/>
+<rect x="4" y="406" width="28" height="24" fill="#20C8F8"/>
+<text x="10" y="422" font-size="14.55" fill="#000000" textLength="16" lengthAdjust="spacingAndGlyphs" xml:space="preserve">NK</text>
+<text x="40" y="422" font-size="14.55" fill="#A0ACB0" textLength="472" lengthAdjust="spacingAndGlyphs" xml:space="preserve">LEARN: move a control on nanoKONTROL or send a MIDI message</text>
+<rect x="4" y="434" width="84" height="44" fill="#283038"/>
+<text x="30" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PLAY</text>
+<rect x="92" y="434" width="84" height="44" fill="#283038"/>
+<text x="102" y="460" font-size="14.55" fill="#F8FCF8" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SECTIONS</text>
+<rect x="180" y="434" width="84" height="44" fill="#283038"/>
+<text x="194" y="460" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PATTERN</text>
+<rect x="268" y="434" width="84" height="44" fill="#283038"/>
+<text x="294" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SONG</text>
+<rect x="356" y="434" width="84" height="44" fill="#283038"/>
+<text x="378" y="460" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PARTS</text>
+<rect x="444" y="434" width="84" height="44" fill="#F8FCF8"/>
+<text x="462" y="460" font-size="14.55" fill="#000000" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SYSTEM</text>
+<rect x="533" y="435" width="82" height="42" fill="#080C10" stroke="#485058" stroke-width="2"/>
+<text x="558" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">UNDO</text>
+<rect x="621" y="435" width="82" height="42" fill="#080C10" stroke="#485058" stroke-width="2"/>
+<text x="646" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MENU</text>
+<rect x="709" y="435" width="82" height="42" fill="#080C10" stroke="#485058" stroke-width="2"/>
+<text x="734" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">BACK</text></svg>

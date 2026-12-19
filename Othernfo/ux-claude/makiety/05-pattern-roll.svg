@@ -1,0 +1,170 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="800" height="480" viewBox="0 0 800 480" shape-rendering="crispEdges" font-family="Consolas, 'DejaVu Sans Mono', monospace" font-weight="bold"><title>PATTERN – piano roll z pasmem kontrolera</title><rect x="0" y="0" width="800" height="480" fill="#080C10"/>
+<rect x="4" y="2" width="84" height="48" fill="#20D060"/>
+<path d="M38 8L58 18L38 28Z" fill="#000000"/>
+<text x="30" y="44" font-size="14.55" fill="#000000" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PLAY</text>
+<rect x="92" y="2" width="172" height="48" fill="#182028"/>
+<text x="100" y="35" font-size="29.09" fill="#F8FCF8" textLength="80" lengthAdjust="spacingAndGlyphs" xml:space="preserve">003.4</text>
+<rect x="190" y="18" width="14" height="16" fill="#485058"/>
+<rect x="208" y="18" width="14" height="16" fill="#485058"/>
+<rect x="226" y="18" width="14" height="16" fill="#485058"/>
+<rect x="244" y="18" width="14" height="16" fill="#F8FCF8"/>
+<rect x="268" y="2" width="84" height="48" fill="#182028"/>
+<text x="274" y="23" font-size="21.82" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">120.00</text>
+<text x="282" y="42" font-size="14.55" fill="#A0ACB0" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">4/4 INT</text>
+<rect x="356" y="2" width="172" height="48" fill="#182028"/>
+<text x="364" y="25" font-size="21.82" fill="#20D060" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Verse</text>
+<text x="364" y="42" font-size="14.55" fill="#F8B000" textLength="144" lengthAdjust="spacingAndGlyphs" xml:space="preserve">→ Chorus in 1 beat</text>
+<rect x="532" y="2" width="84" height="48" fill="#182028"/>
+<text x="550" y="18" font-size="14.55" fill="#A0ACB0" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SWITCH</text>
+<text x="562" y="40" font-size="14.55" fill="#F8FCF8" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">BAR</text>
+<rect x="620" y="2" width="84" height="48" fill="#182028"/>
+<text x="642" y="18" font-size="14.55" fill="#A0ACB0" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">CLICK</text>
+<text x="634" y="40" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MIDI+HP</text>
+<rect x="708" y="2" width="84" height="48" fill="#182028"/>
+<rect x="711" y="16" width="18" height="20" fill="#A0ACB0"/>
+<text x="716" y="30" font-size="14.55" fill="#000000" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">K</text>
+<rect x="731" y="16" width="18" height="20" fill="#A0ACB0"/>
+<text x="736" y="30" font-size="14.55" fill="#000000" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">N</text>
+<rect x="751.5" y="16.5" width="17" height="19" fill="#182028" stroke="#68747C" stroke-width="1"/>
+<text x="756" y="30" font-size="14.55" fill="#A0ACB0" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">I</text>
+<rect x="771" y="16" width="18" height="20" fill="#A0ACB0"/>
+<text x="776" y="30" font-size="14.55" fill="#000000" textLength="8" lengthAdjust="spacingAndGlyphs" xml:space="preserve">S</text>
+<rect x="4.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="30" y="71" font-size="14.55" fill="#A0ACB0" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">NOTE</text>
+<text x="34" y="97" font-size="21.82" fill="#F8FCF8" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">E2</text>
+<rect x="92.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="102" y="71" font-size="14.55" fill="#A0ACB0" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">POSITION</text>
+<text x="106" y="93" font-size="14.55" fill="#F8FCF8" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">3.2.000</text>
+<rect x="180.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="198" y="71" font-size="14.55" fill="#A0ACB0" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">LENGTH</text>
+<text x="204" y="97" font-size="21.82" fill="#F8FCF8" textLength="36" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1/8</text>
+<rect x="268" y="56" width="84" height="48" fill="#20C8F8"/>
+<text x="278" y="71" font-size="14.55" fill="#000000" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">VELOCITY</text>
+<text x="298" y="97" font-size="21.82" fill="#000000" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">90</text>
+<rect x="356.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="366" y="71" font-size="14.55" fill="#A0ACB0" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">QUANTIZE</text>
+<text x="374" y="97" font-size="21.82" fill="#F8FCF8" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1/16</text>
+<rect x="444.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="470" y="71" font-size="14.55" fill="#A0ACB0" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">GRID</text>
+<text x="462" y="97" font-size="21.82" fill="#F8FCF8" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1/16</text>
+<rect x="532.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="562" y="71" font-size="14.55" fill="#A0ACB0" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">BAR</text>
+<text x="538" y="97" font-size="21.82" fill="#F8FCF8" textLength="72" lengthAdjust="spacingAndGlyphs" xml:space="preserve">3 of 4</text>
+<rect x="620.5" y="56.5" width="83" height="47" fill="#182028" stroke="#485058" stroke-width="1"/>
+<text x="646" y="71" font-size="14.55" fill="#A0ACB0" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">VIEW</text>
+<text x="632" y="97" font-size="21.82" fill="#F8FCF8" textLength="60" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1 bar</text>
+<rect x="708" y="56" width="84" height="48" fill="#283038"/>
+<text x="726" y="71" font-size="14.55" fill="#A0ACB0" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">1 Bass</text>
+<text x="730" y="93" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">Verse</text>
+<rect x="64" y="112" width="640" height="18" fill="#182028"/>
+<text x="70" y="125" font-size="14.55" fill="#A0ACB0" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">3.1</text>
+<text x="230" y="125" font-size="14.55" fill="#A0ACB0" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">3.2</text>
+<text x="390" y="125" font-size="14.55" fill="#A0ACB0" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">3.3</text>
+<text x="550" y="125" font-size="14.55" fill="#A0ACB0" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">3.4</text>
+<rect x="4" y="132" width="58" height="15" fill="#C8D4D8"/>
+<text x="8" y="144" font-size="14.55" fill="#000000" textLength="16" lengthAdjust="spacingAndGlyphs" xml:space="preserve">C3</text>
+<rect x="64" y="132" width="640" height="15" fill="#182028"/>
+<rect x="4" y="148" width="58" height="15" fill="#C8D4D8"/>
+<text x="8" y="160" font-size="14.55" fill="#000000" textLength="16" lengthAdjust="spacingAndGlyphs" xml:space="preserve">B2</text>
+<rect x="64" y="148" width="640" height="15" fill="#182028"/>
+<rect x="4" y="164" width="58" height="15" fill="#000000"/>
+<text x="8" y="176" font-size="14.55" fill="#A0ACB0" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">A#2</text>
+<rect x="64" y="164" width="640" height="15" fill="#080C10"/>
+<rect x="4" y="180" width="58" height="15" fill="#C8D4D8"/>
+<text x="8" y="192" font-size="14.55" fill="#000000" textLength="16" lengthAdjust="spacingAndGlyphs" xml:space="preserve">A2</text>
+<rect x="64" y="180" width="640" height="15" fill="#182028"/>
+<rect x="4" y="196" width="58" height="15" fill="#000000"/>
+<text x="8" y="208" font-size="14.55" fill="#A0ACB0" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">G#2</text>
+<rect x="64" y="196" width="640" height="15" fill="#080C10"/>
+<rect x="4" y="212" width="58" height="15" fill="#C8D4D8"/>
+<text x="8" y="224" font-size="14.55" fill="#000000" textLength="16" lengthAdjust="spacingAndGlyphs" xml:space="preserve">G2</text>
+<rect x="64" y="212" width="640" height="15" fill="#182028"/>
+<rect x="4" y="228" width="58" height="15" fill="#000000"/>
+<text x="8" y="240" font-size="14.55" fill="#A0ACB0" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">F#2</text>
+<rect x="64" y="228" width="640" height="15" fill="#080C10"/>
+<rect x="4" y="244" width="58" height="15" fill="#C8D4D8"/>
+<text x="8" y="256" font-size="14.55" fill="#000000" textLength="16" lengthAdjust="spacingAndGlyphs" xml:space="preserve">F2</text>
+<rect x="64" y="244" width="640" height="15" fill="#182028"/>
+<rect x="4" y="260" width="58" height="15" fill="#C8D4D8"/>
+<text x="8" y="272" font-size="14.55" fill="#000000" textLength="16" lengthAdjust="spacingAndGlyphs" xml:space="preserve">E2</text>
+<rect x="64" y="260" width="640" height="15" fill="#182028"/>
+<rect x="4" y="276" width="58" height="15" fill="#000000"/>
+<text x="8" y="288" font-size="14.55" fill="#A0ACB0" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">D#2</text>
+<rect x="64" y="276" width="640" height="15" fill="#080C10"/>
+<rect x="4" y="292" width="58" height="15" fill="#C8D4D8"/>
+<text x="8" y="304" font-size="14.55" fill="#000000" textLength="16" lengthAdjust="spacingAndGlyphs" xml:space="preserve">D2</text>
+<rect x="64" y="292" width="640" height="15" fill="#182028"/>
+<rect x="4" y="308" width="58" height="15" fill="#000000"/>
+<text x="8" y="320" font-size="14.55" fill="#A0ACB0" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">C#2</text>
+<rect x="64" y="308" width="640" height="15" fill="#080C10"/>
+<rect x="64" y="132" width="2" height="192" fill="#485058"/>
+<rect x="104" y="132" width="1" height="192" fill="#283038"/>
+<rect x="144" y="132" width="1" height="192" fill="#283038"/>
+<rect x="184" y="132" width="1" height="192" fill="#283038"/>
+<rect x="224" y="132" width="2" height="192" fill="#485058"/>
+<rect x="264" y="132" width="1" height="192" fill="#283038"/>
+<rect x="304" y="132" width="1" height="192" fill="#283038"/>
+<rect x="344" y="132" width="1" height="192" fill="#283038"/>
+<rect x="384" y="132" width="2" height="192" fill="#485058"/>
+<rect x="424" y="132" width="1" height="192" fill="#283038"/>
+<rect x="464" y="132" width="1" height="192" fill="#283038"/>
+<rect x="504" y="132" width="1" height="192" fill="#283038"/>
+<rect x="544" y="132" width="2" height="192" fill="#485058"/>
+<rect x="584" y="132" width="1" height="192" fill="#283038"/>
+<rect x="624" y="132" width="1" height="192" fill="#283038"/>
+<rect x="664" y="132" width="1" height="192" fill="#283038"/>
+<rect x="704" y="132" width="2" height="192" fill="#485058"/>
+<rect x="66" y="181" width="76" height="13" fill="#C8D4D8"/>
+<rect x="186" y="181" width="36" height="13" fill="#A0ACB0"/>
+<rect x="226" y="261" width="76" height="13" fill="#20C8F8"/>
+<rect x="346" y="213" width="36" height="13" fill="#A0ACB0"/>
+<rect x="386" y="181" width="76" height="13" fill="#C8D4D8"/>
+<rect x="506" y="213" width="36" height="13" fill="#A0ACB0"/>
+<rect x="546" y="133" width="116" height="13" fill="#C8D4D8"/>
+<rect x="584" y="132" width="3" height="192" fill="#20D060"/>
+<rect x="225" y="260" width="38" height="15" fill="none" stroke="#F8FCF8" stroke-width="2"/>
+<rect x="64" y="328" width="640" height="74" fill="#182028"/>
+<text x="4" y="342" font-size="14.55" fill="#A0ACB0" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">VELOC.</text>
+<text x="4" y="396" font-size="14.55" fill="#A0ACB0" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">0–127</text>
+<rect x="66" y="347" width="16" height="55" fill="#C8D4D8"/>
+<rect x="186" y="363" width="16" height="39" fill="#C8D4D8"/>
+<rect x="226" y="352" width="16" height="50" fill="#20C8F8"/>
+<rect x="346" y="369" width="16" height="33" fill="#C8D4D8"/>
+<rect x="386" y="345" width="16" height="57" fill="#C8D4D8"/>
+<rect x="506" y="363" width="16" height="39" fill="#C8D4D8"/>
+<rect x="546" y="349" width="16" height="53" fill="#C8D4D8"/>
+<rect x="584" y="328" width="3" height="74" fill="#20D060"/>
+<rect x="708" y="112" width="84" height="44" fill="#F8FCF8"/>
+<text x="734" y="138" font-size="14.55" fill="#000000" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">ROLL</text>
+<rect x="708" y="160" width="84" height="44" fill="#283038"/>
+<text x="730" y="186" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">STEPS</text>
+<rect x="708" y="208" width="84" height="44" fill="#283038"/>
+<text x="734" y="234" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">LIST</text>
+<rect x="708" y="256" width="84" height="44" fill="#283038"/>
+<text x="738" y="282" font-size="14.55" fill="#F8FCF8" textLength="24" lengthAdjust="spacingAndGlyphs" xml:space="preserve">JOB</text>
+<rect x="709" y="305" width="82" height="42" fill="#080C10" stroke="#F84040" stroke-width="2"/>
+<text x="726" y="330" font-size="14.55" fill="#F8FCF8" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">RECORD</text>
+<rect x="709" y="353" width="82" height="42" fill="#080C10" stroke="#A0ACB0" stroke-width="2"/>
+<text x="734" y="378" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">LANE</text>
+<rect x="4" y="406" width="792" height="24" fill="#182028"/>
+<rect x="4" y="406" width="28" height="24" fill="#20C8F8"/>
+<text x="10" y="422" font-size="14.55" fill="#000000" textLength="16" lengthAdjust="spacingAndGlyphs" xml:space="preserve">NK</text>
+<text x="40" y="422" font-size="14.55" fill="#A0ACB0" textLength="552" lengthAdjust="spacingAndGlyphs" xml:space="preserve">knobs: row NOTE–VIEW | faders: VELOCITY steps 1–8 | strip 9: VELOCITY</text>
+<rect x="4" y="434" width="84" height="44" fill="#283038"/>
+<text x="30" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PLAY</text>
+<rect x="92" y="434" width="84" height="44" fill="#283038"/>
+<text x="102" y="460" font-size="14.55" fill="#F8FCF8" textLength="64" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SECTIONS</text>
+<rect x="180" y="434" width="84" height="44" fill="#F8FCF8"/>
+<text x="194" y="460" font-size="14.55" fill="#000000" textLength="56" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PATTERN</text>
+<rect x="268" y="434" width="84" height="44" fill="#283038"/>
+<text x="294" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SONG</text>
+<rect x="356" y="434" width="84" height="44" fill="#283038"/>
+<text x="378" y="460" font-size="14.55" fill="#F8FCF8" textLength="40" lengthAdjust="spacingAndGlyphs" xml:space="preserve">PARTS</text>
+<rect x="444" y="434" width="84" height="44" fill="#283038"/>
+<text x="462" y="460" font-size="14.55" fill="#F8FCF8" textLength="48" lengthAdjust="spacingAndGlyphs" xml:space="preserve">SYSTEM</text>
+<rect x="533" y="435" width="82" height="42" fill="#080C10" stroke="#485058" stroke-width="2"/>
+<text x="558" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">UNDO</text>
+<rect x="621" y="435" width="82" height="42" fill="#080C10" stroke="#485058" stroke-width="2"/>
+<text x="646" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">MENU</text>
+<rect x="709" y="435" width="82" height="42" fill="#080C10" stroke="#485058" stroke-width="2"/>
+<text x="734" y="460" font-size="14.55" fill="#F8FCF8" textLength="32" lengthAdjust="spacingAndGlyphs" xml:space="preserve">BACK</text></svg>
