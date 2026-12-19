@@ -45,10 +45,10 @@ static volatile uint8_t  new_parts[SEQ_MAX_PARTS];
 static volatile bool     new_ready;
 static volatile uint32_t new_seq, new_taken;   /* different while one waits */
 
-/* control changes from the main loop */
-#define CC_QUEUE 128u
-static volatile struct { uint8_t port, status, cc, value; } cc_queue[CC_QUEUE];
-static volatile uint8_t  cc_head, cc_tail;
+/* control and program changes from the main loop; room for the INIT of 32 parts twice */
+#define CC_QUEUE 512u
+static volatile struct { uint8_t port, status, d1, d2; } cc_queue[CC_QUEUE];
+static volatile uint16_t cc_head, cc_tail;
 
 /* playback state (owned by the tick interrupt) */
 static volatile bool     running;
@@ -378,24 +378,35 @@ void seq_engine_change_song(const seq_song_t *s, const uint8_t *map, const uint8
     new_ready = true;
 }
 
-bool seq_engine_send_cc(uint8_t port, uint8_t channel, uint8_t cc, uint8_t value)
+static bool send_later(uint8_t port, uint8_t status, uint8_t d1, uint8_t d2)
 {
-    uint8_t next = (uint8_t)((cc_head + 1u) % CC_QUEUE);
+    uint16_t next = (uint16_t)((cc_head + 1u) % CC_QUEUE);
     if (next == cc_tail || port >= SEQ_MIDI_PORTS) return false;
     cc_queue[cc_head].port = port;
-    cc_queue[cc_head].status = (uint8_t)(0xB0u | (channel & 0x0Fu));
-    cc_queue[cc_head].cc = cc & 0x7Fu;
-    cc_queue[cc_head].value = value & 0x7Fu;
+    cc_queue[cc_head].status = status;
+    cc_queue[cc_head].d1 = d1 & 0x7Fu;
+    cc_queue[cc_head].d2 = d2 & 0x7Fu;
     cc_head = next;
     return true;
 }
 
+bool seq_engine_send_cc(uint8_t port, uint8_t channel, uint8_t cc, uint8_t value)
+{
+    return send_later(port, (uint8_t)(0xB0u | (channel & 0x0Fu)), cc, value);
+}
+
+bool seq_engine_send_program(uint8_t port, uint8_t channel, uint8_t program)
+{
+    return send_later(port, (uint8_t)(0xC0u | (channel & 0x0Fu)), program, 0u);
+}
+
 static void send_waiting_cc(void)
 {
-    uint8_t i = cc_tail;
+    uint16_t i = cc_tail;
     if (i == cc_head || midi_out_pending(cc_queue[i].port) != 0u) return;
-    midi_out_put3(cc_queue[i].port, cc_queue[i].status, cc_queue[i].cc, cc_queue[i].value);
-    cc_tail = (uint8_t)((i + 1u) % CC_QUEUE);
+    uint8_t m[3] = { cc_queue[i].status, cc_queue[i].d1, cc_queue[i].d2 };
+    midi_out_put(cc_queue[i].port, m, (m[0] & 0xF0u) == 0xC0u ? 2u : 3u);
+    cc_tail = (uint16_t)((i + 1u) % CC_QUEUE);
 }
 
 void seq_engine_request_start(void) { if (song) req_start = true; }

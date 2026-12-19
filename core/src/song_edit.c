@@ -379,11 +379,10 @@ bool edit_set_part(uint8_t p, const seq_part_t *values, const char *what)
     version_t *v = begin();
     if (v == NULL || p >= v->song.part_count) return false;
     seq_part_t *part = &v->song.parts[p];
-    part->port = values->port;
-    part->channel = values->channel;
-    part->transpose = values->transpose;
-    part->volume = values->volume;
-    part->pan = values->pan;
+    seq_part_t was = *part;
+    *part = *values;
+    part->name = was.name;
+    part->mute = was.mute;
     return commit(v, what, part_name_of(p));
 }
 

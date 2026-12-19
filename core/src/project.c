@@ -2,6 +2,7 @@
  * project.c - see project.h.
  */
 #include "project.h"
+#include <stdio.h>
 #include <string.h>
 
 #define HEADER_BYTES 20u
@@ -127,6 +128,14 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
         w8(&o, g->parts[p].volume);
         w8(&o, g->parts[p].pan);
         w8(&o, (uint8_t)g->parts[p].transpose);
+        w8(&o, g->parts[p].reverb);
+        w8(&o, g->parts[p].chorus);
+        w8(&o, g->parts[p].sound);
+        w8(&o, g->parts[p].msb);
+        w8(&o, g->parts[p].lsb);
+        w8(&o, g->parts[p].program);
+        wstr(&o, g->parts[p].list);
+        wstr(&o, g->parts[p].sound_name);
         end(&o, r);
     }
     end(&o, c0);
@@ -250,10 +259,25 @@ static project_err_t read_parts(in_t c, project_pool_t *m)
         part->name = m->part_name[p];
         part->volume = part->pan = 0u;
         part->transpose = 0;
+        part->reverb = part->chorus = part->sound = part->msb = part->lsb = part->program = 0u;
+        part->list[0] = part->sound_name[0] = 0;
         if (r.n > 0u) {
             part->volume = (uint8_t)r8(&r);
             part->pan = (uint8_t)r8(&r);
             part->transpose = (int8_t)r8(&r);
+        }
+        if (r.n > 0u) {
+            char name[PROJECT_NAME_BYTES];
+            part->reverb = (uint8_t)r8(&r);
+            part->chorus = (uint8_t)r8(&r);
+            part->sound = (uint8_t)r8(&r);
+            part->msb = (uint8_t)r8(&r);
+            part->lsb = (uint8_t)r8(&r);
+            part->program = (uint8_t)r8(&r);
+            rstr(&r, name);
+            snprintf(part->list, sizeof part->list, "%.*s", (int)sizeof part->list - 1, name);
+            rstr(&r, name);
+            snprintf(part->sound_name, sizeof part->sound_name, "%.*s", (int)sizeof part->sound_name - 1, name);
         }
         if (r.bad) return PROJECT_DAMAGED;
     }

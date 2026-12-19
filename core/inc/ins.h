@@ -143,6 +143,19 @@ uint32_t ins_bank_count(const ins_db_t *db, int32_t instr);
 bool     ins_bank_at(const ins_db_t *db, int32_t instr, uint32_t index,
                      int32_t *bank, char *out, size_t n);
 
+/* All sounds of an instrument, for a list to choose from: those written in the
+ * lists of its banks, and the inherited ones (BasedOn) only for bank 0 or *,
+ * because a variation bank inherits what the device plays instead of it.
+ * Returns how many; at most max are stored. */
+typedef struct {
+    int32_t     bank;                       /* MSB*128+LSB or INS_ANY */
+    uint8_t     prog;
+    const char *name;
+    const char *list;                       /* name of the bank's list */
+} ins_patch_t;
+uint32_t ins_patches(const ins_db_t *db, int32_t instr, ins_patch_t *out, uint32_t max);
+uint8_t  ins_bank_method(const ins_db_t *db, int32_t instr);     /* BankSelMethod */
+
 /* Bank number as stored in .ins for given MSB/LSB under the instrument's method. */
 int32_t  ins_bank_number(const ins_db_t *db, int32_t instr, uint8_t msb, uint8_t lsb);
 

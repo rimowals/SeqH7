@@ -484,6 +484,43 @@ uint32_t ins_bank_count(const ins_db_t *db, int32_t instr)
     return c;
 }
 
+uint8_t ins_bank_method(const ins_db_t *db, int32_t instr)
+{
+    const ins_instr_t *in = instr_at(db, instr);
+    return in ? in->bank_sel : 0u;
+}
+
+uint32_t ins_patches(const ins_db_t *db, int32_t instr, ins_patch_t *out, uint32_t max)
+{
+    const ins_instr_t *in = instr_at(db, instr);
+    uint32_t n = 0;
+    if (!in) return 0;
+    for (uint32_t m = in->first; m < in->first + in->count; m++) {
+        const ins_map_t *mp = &db->maps[m];
+        if (mp->type != INS_MAP_PATCH) continue;
+        uint32_t seen[4] = { 0, 0, 0, 0 };
+        int16_t list = mp->list;
+        for (int depth = 0; depth < MAX_BASE_DEPTH && list >= 0 && (uint32_t)list < db->n_lists; depth++) {
+            const ins_list_t *l = &db->lists[list];
+            for (uint32_t i = l->first + l->count; i-- > l->first;) {   /* last one wins */
+                uint16_t num = db->pairs[i].num;
+                if (num > 127u || (seen[num >> 5] >> (num & 31u) & 1u) != 0u) continue;
+                seen[num >> 5] |= 1u << (num & 31u);
+                if (n < max) {
+                    out[n].bank = mp->bank;
+                    out[n].prog = (uint8_t)num;
+                    out[n].name = str(db, db->pairs[i].name);
+                    out[n].list = str(db, mp->ref_name);
+                }
+                n++;
+            }
+            if (mp->bank > 0 && l->count > 0u) break;
+            list = l->base;
+        }
+    }
+    return n;
+}
+
 bool ins_bank_at(const ins_db_t *db, int32_t instr, uint32_t index,
                  int32_t *bank, char *out, size_t n)
 {
