@@ -112,7 +112,7 @@ void app_edited(void)
     seq_status_t st;
     seq_engine_status(&st);
     song = edit_song();
-    seq_engine_change_song(song, edit_map());
+    seq_engine_change_song(song, edit_map(), edit_part_map());
     unsaved = true;
     /* the section it would start with is gone (only possible while stopped) */
     if (!st.running && st.section < SEQ_MAX_SECTIONS && edit_map()[st.section] == SEQ_NONE) {

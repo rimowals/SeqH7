@@ -41,8 +41,14 @@ static seq_click_t       click_new;
 /* a changed song (seq_engine_change_song) */
 static const seq_song_t *volatile new_song;
 static volatile uint8_t  new_map[SEQ_MAX_SECTIONS];
+static volatile uint8_t  new_parts[SEQ_MAX_PARTS];
 static volatile bool     new_ready;
 static volatile uint32_t new_seq, new_taken;   /* different while one waits */
+
+/* control changes from the main loop */
+#define CC_QUEUE 128u
+static volatile struct { uint8_t port, status, cc, value; } cc_queue[CC_QUEUE];
+static volatile uint8_t  cc_head, cc_tail;
 
 /* playback state (owned by the tick interrupt) */
 static volatile bool     running;
@@ -168,6 +174,16 @@ static void take_song(void)
     new_ready = false;
     new_taken = new_seq;
     const seq_section_t *was = &song->sections[cur];
+    bool m[SEQ_MAX_PARTS] = { false };
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) if (new_parts[p] < SEQ_MAX_PARTS) m[new_parts[p]] = mute[p];
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) mute[p] = m[p];
+    for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) {
+        pending_off_t *o = &offs[i];
+        if (o->active && o->part < SEQ_MAX_PARTS) {
+            o->part = new_parts[o->part];
+            if (o->part >= SEQ_MAX_PARTS) send_note_off(o);     /* the part is gone */
+        }
+    }
     uint8_t now = moved(cur);
     song = new_song;
     if (now >= song->section_count) {          /* should not happen: see the header */
@@ -236,7 +252,8 @@ static void emit(const seq_part_t *part, uint8_t p, const seq_event_t *e)
     }
     uint8_t ch = part->channel;
     if (hi == 0x90u && e->d2 != 0u) {
-        if (!mute[p]) play_note(p, part->port, ch, e->d1, e->d2, e->gate);
+        int note = e->d1 + part->transpose;
+        if (!mute[p] && note >= 0 && note <= 127) play_note(p, part->port, ch, (uint8_t)note, e->d2, e->gate);
     } else if (hi == 0xC0u || hi == 0xD0u) {
         uint8_t m[2] = { (uint8_t)(hi | ch), e->d1 };
         midi_out_put(part->port, m, 2u);
@@ -301,6 +318,7 @@ void seq_engine_init(void)
 {
     song = NULL;
     running = req_start = req_stop = req_panic = false;
+    cc_head = cc_tail = 0u;
     pos = 0u;
     frac_q24 = 0u;
     switch_mode = SEQ_SWITCH_BAR;
@@ -338,7 +356,7 @@ bool seq_engine_set_song(const seq_song_t *s)
     return true;
 }
 
-void seq_engine_change_song(const seq_song_t *s, const uint8_t *map)
+void seq_engine_change_song(const seq_song_t *s, const uint8_t *map, const uint8_t *parts)
 {
     if (song == NULL) return;
     new_ready = false;
@@ -348,12 +366,36 @@ void seq_engine_change_song(const seq_song_t *s, const uint8_t *map)
         uint8_t k = waiting ? new_map[i] : i;
         new_map[i] = k < SEQ_MAX_SECTIONS ? map[k] : SEQ_NONE;
     }
+    for (uint8_t i = 0; i < SEQ_MAX_PARTS; i++) {
+        uint8_t k = waiting ? new_parts[i] : i;
+        new_parts[i] = parts != NULL && k < SEQ_MAX_PARTS ? parts[k] : k;
+    }
     if (req_section_seq != req_section_seen && req_section_val < SEQ_MAX_SECTIONS) {
         req_section_val = map[req_section_val]; /* a request made before the change */
     }
     new_song = s;
     new_seq = new_seq + 1u;
     new_ready = true;
+}
+
+bool seq_engine_send_cc(uint8_t port, uint8_t channel, uint8_t cc, uint8_t value)
+{
+    uint8_t next = (uint8_t)((cc_head + 1u) % CC_QUEUE);
+    if (next == cc_tail || port >= SEQ_MIDI_PORTS) return false;
+    cc_queue[cc_head].port = port;
+    cc_queue[cc_head].status = (uint8_t)(0xB0u | (channel & 0x0Fu));
+    cc_queue[cc_head].cc = cc & 0x7Fu;
+    cc_queue[cc_head].value = value & 0x7Fu;
+    cc_head = next;
+    return true;
+}
+
+static void send_waiting_cc(void)
+{
+    uint8_t i = cc_tail;
+    if (i == cc_head || midi_out_pending(cc_queue[i].port) != 0u) return;
+    midi_out_put3(cc_queue[i].port, cc_queue[i].status, cc_queue[i].cc, cc_queue[i].value);
+    cc_tail = (uint8_t)((i + 1u) % CC_QUEUE);
 }
 
 void seq_engine_request_start(void) { if (song) req_start = true; }
@@ -497,6 +539,7 @@ uint32_t seq_engine_tick(void)
             }
         }
     }
+    send_waiting_cc();                       /* after the notes of this tick */
     state_seq = state_seq + 1u;
     return next_period_us();
 }

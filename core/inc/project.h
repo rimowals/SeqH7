@@ -5,7 +5,8 @@
  *   "SEQH7PRJ"  u16 version  u16 0  u32 payload length  u32 CRC-32 of the payload
  *   payload = chunks: 4 characters, u32 length, data
  *     SONG  meter, tempo, switch mode, metronome, name
- *     PART  u16 count, records: port, channel, mute, name
+ *     PART  u16 count, records: port, channel, mute, name, then (missing in the first
+ *           files) volume, pan, transpose as in seq_part_t
  *     CLIP  u16 count, records: u32 length, u16 events, 11 bytes per event
  *     SECT  u16 count, records: bars, fill, name, u8 parts, u16 clip per part (0xFFFF = none),
  *           u8 1 = a fill (missing in the first files)

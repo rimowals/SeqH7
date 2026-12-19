@@ -124,6 +124,9 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
         w8(&o, g->parts[p].channel);
         w8(&o, g->parts[p].mute ? 1u : 0u);
         wstr(&o, g->parts[p].name);
+        w8(&o, g->parts[p].volume);
+        w8(&o, g->parts[p].pan);
+        w8(&o, (uint8_t)g->parts[p].transpose);
         end(&o, r);
     }
     end(&o, c0);
@@ -245,6 +248,13 @@ static project_err_t read_parts(in_t c, project_pool_t *m)
         part->mute = r8(&r) != 0u;
         rstr(&r, m->part_name[p]);
         part->name = m->part_name[p];
+        part->volume = part->pan = 0u;
+        part->transpose = 0;
+        if (r.n > 0u) {
+            part->volume = (uint8_t)r8(&r);
+            part->pan = (uint8_t)r8(&r);
+            part->transpose = (int8_t)r8(&r);
+        }
         if (r.bad) return PROJECT_DAMAGED;
     }
     m->song.part_count = (uint8_t)n;

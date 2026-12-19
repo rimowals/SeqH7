@@ -93,12 +93,18 @@ bool     seq_engine_set_song(const seq_song_t *song);
 
 /* Replace the song by a changed version of it, also while playing; it takes
  * effect on the next tick and the old one must stay valid until then. The
- * parts and the meter stay the same, sections may come, go and move:
+ * meter stays the same, sections and parts may come, go and move:
  * map[old index] = new index, or SEQ_NONE for one that is gone
- * (SEQ_MAX_SECTIONS entries, copied). The caller keeps the sections that play
+ * (SEQ_MAX_SECTIONS entries, copied), parts the same for SEQ_MAX_PARTS parts
+ * (NULL: they did not move). The mutes move with the parts. The caller keeps the sections that play
  * or wait. Playback goes on from the same place, a section made shorter wraps
  * around. `song` must pass seq_song_validate(). */
-void     seq_engine_change_song(const seq_song_t *song, const uint8_t *map);
+void     seq_engine_change_song(const seq_song_t *song, const uint8_t *map, const uint8_t *parts);
+
+/* Send a control change (volume, pan...) also while playing. It goes out when
+ * the port has nothing else to send, so it delays no note by more than 1 ms.
+ * False when too many are waiting. Main loop only. */
+bool     seq_engine_send_cc(uint8_t port, uint8_t channel, uint8_t cc, uint8_t value);
 
 void     seq_engine_request_start(void);
 void     seq_engine_request_stop(void);

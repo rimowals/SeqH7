@@ -31,6 +31,7 @@ const seq_song_t *edit_song(void);          /* the version now */
 /* Where the sections of the previous version are: [old index] = new index or
  * SEQ_NONE. SEQ_MAX_SECTIONS entries. */
 const uint8_t    *edit_map(void);
+const uint8_t    *edit_part_map(void);      /* the same for parts, SEQ_MAX_PARTS entries */
 const char       *edit_error(void);         /* why the last change failed */
 
 /* on: the next change becomes one undo step with the one before, for a knob
@@ -49,6 +50,12 @@ bool    edit_delete(uint8_t section);
 bool    edit_clear(uint8_t section);                            /* all its patterns */
 bool    edit_set_pattern(uint8_t section, uint8_t part, const seq_clip_t *clip, const char *what);
 const seq_clip_t *edit_empty_clip(uint8_t bars);                /* a pattern without notes */
+
+/* Parts. `values` gives all but the name and the mute. */
+bool    edit_set_part(uint8_t part, const seq_part_t *values, const char *what);
+bool    edit_set_part_name(uint8_t part, const char *name);
+uint8_t edit_new_part(void);                /* after the last, on a channel no part uses */
+bool    edit_delete_part(uint8_t part);     /* with its patterns */
 
 /* dir -1 undo, +1 redo. edit_undo_map(): what edit_map() will be, or NULL when
  * there is nothing to undo. edit_undo(): the name of the step or NULL. */
