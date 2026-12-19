@@ -359,7 +359,7 @@ static void ask_open(void)
         return;
     }
     snprintf(ask_name, sizeof ask_name, "%s", e->name);
-    snprintf(ask_title, sizeof ask_title, "Open “%s”?", ask_name);
+    snprintf(ask_title, sizeof ask_title, "Open \"%s\"?", ask_name);
     ask_line1 = unsaved ? "Changes of the project that is open now are not saved and will be lost." : "The song will stop.";
     ask_line2 = unsaved && seq_engine_running() ? "The song will stop." : "";
     ask_destructive = unsaved;
@@ -372,7 +372,7 @@ static void ask_delete(void)
     if (opening || !card_ready("DELETE")) return;
     if (e == 0) { say("DELETE: no project chosen"); return; }
     snprintf(ask_name, sizeof ask_name, "%s", e->name);
-    snprintf(ask_title, sizeof ask_title, "Delete file “%s”?", ask_name);
+    snprintf(ask_title, sizeof ask_title, "Delete file \"%s\"?", ask_name);
     ask_line1 = "UNDO cannot restore a deleted file.";
     ask_line2 = "The backup of its previous version (.bak) is deleted too.";
     ask_destructive = true;
