@@ -1,0 +1,3 @@
+FatFs R0.15 (elm-chan.org/fsw/ff) as shipped in STM32Cube_FW_H7RS V1.3.0.
+Do not edit ff.*, ffunicode.c, diskio.h; ffconf.h is ours.
+The disk functions are in port_stm32/sd_h7s78.c.

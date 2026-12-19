@@ -1,0 +1,5 @@
+SD card driver from STM32Cube_FW_H7RS V1.3.0 (Drivers/STM32H7RSxx_HAL_Driver).
+Kept here because CubeMX deletes drivers of unused peripherals from fw/Drivers.
+HAL_SD_MODULE_ENABLED is defined in the CubeIDE project, not in hal_conf.h.
+One change, marked "SeqH7" in stm32h7rsxx_ll_sdmmc.h: two timeouts that never
+ended, so a card taken out or broken cannot stop the program.
