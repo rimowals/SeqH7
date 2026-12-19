@@ -490,7 +490,9 @@ static void test_touch(void)
     seq_engine_status(&st);
     CHECK(st.section == 2, "holding does not change the start section (%u)", st.section);
     bool was = seq_engine_muted(2);
-    hold(224, 230, 650); SAYS("PARTS: Coming soon"); up();
+    hold(224, 230, 650); up(); poll(10);
+    CHECK(ui_hit(100, 210, &arg) == UI_PART_CELL, "holding a part opens PARTS");
+    tap(48, 450);
     CHECK(seq_engine_muted(2) == was, "holding does not mute");
     tap(224, 230);
     CHECK(seq_engine_muted(2) != was, "a tap does");
@@ -773,6 +775,125 @@ static void test_sections(void)
     projects_delete("Bossa 01");
 }
 
+/* ---- PARTS ---- */
+
+static const seq_song_t *chosen(int x, int y)        /* tap a field of the bank */
+{
+    tap(x, y);
+    return playing_song();
+}
+
+static void test_part_screen(void)
+{
+    static project_pool_t pool;
+    static uint8_t a[PROJECT_MAX_FILE], b[PROJECT_MAX_FILE];
+    project_settings_t set;
+    seq_status_t st;
+    int arg;
+    n_fingers = 0;
+    card_state = STORAGE_READY;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));                                  /* 12 parts */
+    run(BAR / 2u);
+    key(0x22, 0x01);                                               /* Ctrl+5 */
+    run(2500);
+    check_screen("40-parts"); resync();
+    int bad = 0;
+    for (int x = 4; x < 796; x++) for (int y = 112; y < 400; y++) {        /* zones as in the design */
+        int c = x < 356 ? (x - 4) / 176 + 2 * ((y - 112) / 72) : 0;
+        ui_target_t t = ui_hit(x, y, &arg);
+        if (x < 356 ? t != UI_PART_CELL || arg != c
+            : x >= 708 ? (y < 304 ? t != UI_PART_VIEW || arg != (y - 112) / 48 : t != UI_NONE)
+            : y >= 296 ? t != UI_PART_OP || arg != (x - 356) / 176 + 2 * ((y - 296) / 52) : t != UI_NONE) bad++;
+    }
+    CHECK(bad == 0, "%d points of the screen give a wrong zone", bad);
+
+    /* values from the keys, the knobs and a finger; a quick series is one step */
+    chosen(260, 140);                                              /* part 2 */
+    seq_part_t was = playing_song()->parts[1];
+#define PART(i) (&playing_song()->parts[i])
+    tap(224, 80); SAYS("CHANNEL: hold to choose from a list, or drag up or down");
+    key(0x2E, 0); key(0x2E, 0);
+    CHECK(PART(1)->channel == was.channel + 2, "channel by + (%u)", PART(1)->channel);
+    key(0x1D, 0x01); CHECK(PART(1)->channel == was.channel, "one undo step");
+    ctl_cmd_t k = { CTL_KNOB, 1, 3 };                              /* knob 4: volume */
+    CHECK(PART(1)->volume == 0, "nothing is sent until it is set");
+    app_command(&k); SAYS("Lead: volume 100");
+    k.value = 40; app_command(&k); SAYS("Lead: volume 127");
+    down(0, 400, 80); down(0, 400, 56); up(); SAYS("Lead: pan 0");
+    down(0, 400, 80); down(0, 400, 56); up(); SAYS("Lead: pan R3");
+    poll(1500);
+    k.index = 5; k.value = -100; app_command(&k); SAYS("Lead: -48 semitones");
+    k.index = 7; k.value = 1; app_command(&k); SAYS("INPUT: Coming soon");
+    tap(570, 80); SAYS("Mute: 2 Lead");
+    CHECK(seq_engine_muted(1), "muted");
+    run(2500);
+    check_screen("41-part-values"); resync();
+    tap(570, 80); SAYS("Unmute: 2 Lead");
+
+    /* lists */
+    hold(224, 80, 650); up(); check_screen("42-list-of-channels"); resync();
+    tap(500, 80); SAYS("Lead: channel 2");
+    hold(224, 80, 650); up(); tap(500, 370); tap(100, 80); SAYS("Lead: channel 12");
+    hold(136, 80, 650); up(); tap(500, 80); SAYS("Lead: OUT-B");
+    hold(48, 80, 650); up(); check_screen("43-list-of-names"); resync();
+    tap(100, 140); SAYS("Part 2: Pad");
+    CHECK(strcmp(seq_part_name(playing_song(), 1), "Pad") == 0, "the name");
+    hold(312, 80, 650); up(); tap(100, 80); SAYS("Pad: volume not sent, the instrument keeps its own");
+    hold(400, 80, 650); up(); check_screen("44-list-of-pans"); resync();
+    key(0x29, 0);
+
+    /* keys: cursor, a list by Enter, the next field */
+    key(0x4A, 0); key(0x51, 0); key(0x4F, 0);                      /* part 4 */
+    key(0x4C, 0); run(5);
+    CHECK(strncmp(app_message(), "Deleted: ", 9) == 0 && playing_song()->part_count == 11, "deleted while playing: %s", app_message());
+    seq_engine_status(&st);
+    CHECK(st.running, "still playing");
+    key(0x1D, 0x01); CHECK(playing_song()->part_count == 12, "back");
+    key(0x30, 0); key(0x28, 0); poll(10);
+    CHECK(ui_hit(100, 80, &arg) == UI_MENU_ITEM, "Enter opens the list of the chosen field");
+    key(0x29, 0); poll(10);
+    CHECK(ui_hit(100, 140, &arg) == UI_PART_CELL, "Esc closes only the list");
+
+    /* a new part in the first free place, the empty ones after it */
+    tap(750, 80); poll(10);                                        /* bank 9-16 */
+    run(2500);
+    check_screen("45-parts-bank-2"); resync();
+    tap(260, 350); SAYS("Part 16 is empty");
+    tap(100, 280); CHECK(strncmp(app_message(), "New: Part 13", 12) == 0, "new: %s", app_message());
+    CHECK(playing_song()->part_count == 13, "13 parts");
+    check_screen("46-new-part"); resync();
+    tap(570, 450); CHECK(playing_song()->part_count == 12, "undone");
+    hold(100, 140, 650); up(); check_screen("47-part-menu"); resync();
+    key(0x29, 0);
+    while (playing_song()->part_count < 32) key(0x49, 0);          /* Insert */
+    key(0x49, 0); SAYS("New part: 32 parts at most");
+    check_screen("48-32-parts"); resync();
+    for (int i = 0; i < 20; i++) key(0x1D, 0x01);
+    while (playing_song()->part_count > 1) key(0x4C, 0);
+    key(0x4C, 0); SAYS("Delete: the song needs at least one part");
+    for (int i = 0; i < 11; i++) key(0x1D, 0x01);
+    CHECK(playing_song()->part_count == 12, "all are back (%u)", playing_song()->part_count);
+
+    /* the cursor on a free place: fields say so */
+    key(0x4D, 0); key(0x4F, 0); tap(224, 80); SAYS("Part 13 is empty");
+    run(2500); check_screen("49-free-place"); resync();
+    hold(224, 80, 650); up(); SAYS("Part 13 is empty");
+
+    /* saved and opened it is the same */
+    key(0x16, 0x01); SAYS("Saved: Bossa 01");
+    int32_t n = storage_read("Bossa 01.sq7", a, sizeof a);
+    CHECK(n > 0 && project_read(a, (size_t)n, &pool, &set) == PROJECT_OK, "reads back");
+    const seq_part_t *p = &pool.song.parts[1];
+    CHECK(p->port == 1 && p->channel == 11 && p->volume == 0 && p->pan == 68 && p->transpose == -48 && strcmp(p->name, "Pad") == 0,
+          "the values are in the file (%u %u %u %u %d %s)", p->port, p->channel, p->volume, p->pan, p->transpose, p->name);
+    key(0x23, 0x01); key(0x28, 0); key(0x28, 0); run(40); SAYS("Opened: Bossa 01");
+    key(0x16, 0x01);
+    CHECK(storage_read("Bossa 01.sq7", b, sizeof b) == n && memcmp(a, b, (size_t)n) == 0, "opened and saved again: the same file");
+    card_state = STORAGE_NO_CARD;
+    projects_delete("Bossa 01");
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -782,6 +903,7 @@ int main(int argc, char **argv)
     test_touch();
     test_projects();
     test_sections();
+    test_part_screen();
     app_init();                             /* the built-in demo */
     run(500);
     check_screen("demo");
