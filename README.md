@@ -7,11 +7,12 @@ Nazwa robocza, łatwo ją zmienić.
 ```
 SeqH7/
   core/          rdzeń sekwencera, czyste C99, bez HAL (testowany na PC)
-    inc/         seq_config.h, seq_model.h, seq_engine.h, midi_out.h, seq_port.h, demo_pattern.h
+    inc/         seq_config.h, seq_model.h, seq_engine.h, midi_out.h, seq_port.h, demo_pattern.h,
+                 song_edit.h (zmiany w utworze z cofaniem, także podczas grania)
     src/         seq_model.c, seq_engine.c, midi_out.c, demo_pattern.c (demo utworu),
                  project.c (format pliku projektu .sq7), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
-                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); gfx.c = prostokąty i tekst;
+                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); gfx.c = prostokąty i tekst;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain), board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
@@ -99,7 +100,8 @@ Kod SeqH7 jest podpięty do projektu Appli jako foldery linkowane `SeqH7/core`, 
 ```
 cd test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/seq_engine.c ../core/src/seq_model.c \
-    ../core/src/midi_out.c ../core/src/demo_pattern.c ../core/src/ctl_map.c host_test.c -o host_test
+    ../core/src/midi_out.c ../core/src/demo_pattern.c ../core/src/ctl_map.c \\
+    ../core/src/project.c ../core/src/song_edit.c host_test.c -o host_test
 ./host_test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/ins.c ins_test.c -o ins_test
 ./ins_test
@@ -109,7 +111,8 @@ Sprawdza: brak wiszących nut, liczbę MIDI Clock, Start/Stop, brak dryfu tempa
 (1000 ćwierćnut przy 133,37 BPM z dokładnością do 1 µs), walidację utworu, zapętlanie patternów
 w sekcji (FR-016), moment przełączenia na takcie i na końcu sekcji (FR-024), fill-iny (FR-023),
 regułę „ostatnie żądanie wygrywa” (FR-018), anulowanie, fill na żądanie, czas do zmiany sekcji, mute,
-kanał partii i port OUT-B, metrum 3/4 i 6/8, mapy klawiatury i obu nanoKONTROL.
+kanał partii i port OUT-B, metrum 3/4 i 6/8, mapy klawiatury i obu nanoKONTROL,
+cofanie 12 800 losowych zmian utworu i 3000 takich zmian podczas grania (bez wiszących nut).
 
 `ui_test` (budowany razem z symulatorem) uruchamia `app/` na sztucznej płytce z dwoma buforami ramki: sprawdza
 komunikaty oraz to, że ekran odświeżany tylko w zmienionych miejscach jest identyczny z narysowanym od nowa.
@@ -174,7 +177,28 @@ takcie, END = na końcu sekcji), metronom (CLICK), urządzenia. Pod nią: co gra
 miar takty) i FILL; dalej 8 sekcji banku i wszystkie 32 partie: nazwa, aktywność MIDI, pasek pętli (tyle pól, ile taktów
 ma pattern). Kolory: zielony = gra, bursztynowy = czeka, fioletowy = fill, błękitny = wybór i bank kontrolera.
 Każda akcja daje komunikat na 2 s. Fill nie ma numeru w rzędzie sekcji; litera F oznacza sekcję, która ma fill.
-Ekrany SECTIONS–PARTS, UNDO i MENU przyjdą w następnych etapach („Coming soon”).
+UNDO i MENU działają na każdym ekranie; PATTERN, SONG i PARTS przyjdą w następnych etapach („Coming soon”).
+
+### Ekran SECTIONS
+
+Tabela utworu: wiersz = sekcja (5 na stronie, fille na końcu listy), kolumna = partia (8 z banku), pole = pattern.
+W polu jest długość patternu i pasek z długością sekcji podzieloną na powtórzenia; **≠** znaczy, że pattern nie mieści
+się w sekcji całą liczbę razy. „+” to puste miejsce, partie z mute są przygaszone. Zielona nazwa = gra,
+bursztynowa = czeka, fioletowa = fill, błękitne = wybrane.
+
+Wszystko można zmieniać także podczas grania; zmiana wchodzi od razu, bez przerwy w nutach i zegarze. Nie da się tylko
+usunąć sekcji, która gra albo czeka. Zmiany zapisuje dopiero SAVE.
+
+- **Wybór i otwieranie:** pierwsze dotknięcie wybiera, drugie otwiera. Puste pole dostaje pattern 4 takty bez nut,
+  nazwa sekcji otwiera warstwę z wszystkimi 32 partiami tej sekcji i przyciskami START, DUPLICATE, CLEAR, DELETE.
+- **Pola u góry** dotyczą wybranej sekcji: LENGTH 1–64 takty, FILL, POSITION (kolejność, a więc też klawisz F),
+  TYPE (sekcja / fill). Zmienia się je przeciąganiem palca (8 px = 1 takt, listy 3 razy wolniej), klawiszami
+  `[` `]` (które pole) i `+` `−`, albo pokrętłami 1–8 (listy: 4 kroki = 1 pozycja).
+- **MENU** (też przytrzymanie pola): nowa sekcja, nowy fill, duplikat, start, czyszczenie, usuwanie, kopiowanie
+  i wklejanie patternu, Redo, PANIC.
+- **UNDO** cofa 32 ostatnie zmiany utworu i pisze, co cofnęło; przytrzymane ponawia. Szybka seria zmian tej samej
+  wartości (przerwy poniżej 1 s) to jeden krok. Otwarcie projektu czyści historię; tempo, mute i pliki jej nie mają.
+- NAME, TRANSP., INIT, wpisywanie liczb i edycja nut: „Coming soon”.
 
 ### Ekran FILES (zakładka SYSTEM) i karta SD
 
@@ -205,14 +229,19 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | CLICK | metronom wł./wył. | następne wyjścia (MIDI + słuchawki → MIDI → słuchawki) |
 | NEXT | anuluj żądanie sekcji | – |
 | FILL | fill bieżącej sekcji | – |
-| sekcja 1–8 | żądanie sekcji | przy zatrzymanym: ekran SECTIONS (później) |
+| sekcja 1–8 | żądanie sekcji | przy zatrzymanym: ta sekcja na ekranie SECTIONS |
 | SECTIONS 1–8… | następny bank sekcji | poprzedni bank |
 | partia 1–32 | mute | przy zatrzymanym: ekran PARTS (później) |
 | 1–8, 9–16, 17–24, 25–32 | bank partii dla klawiszy i kontrolera | – |
 | utwór, zakładka SYSTEM | ekran FILES | – |
 | plik na liście | wybór, drugie dotknięcie = OPEN | – |
-| BACK | zamknij pytanie albo wróć do PLAY | – |
-| pozycja, urządzenia, pozostałe zakładki, UNDO, MENU | „Coming soon” | – |
+| SECTIONS: pattern, nazwa sekcji | wybór, drugie dotknięcie = otwarcie | menu |
+| SECTIONS: przesunięcie palcem po tabeli | w górę / w dół = strona, w lewo / w prawo = bank partii | – |
+| SECTIONS: pole u góry | staje się aktywne; przeciąganie zmienia wartość | – |
+| UNDO | cofnij | ponów |
+| MENU | otwórz / zamknij menu | – |
+| BACK | zamknij pytanie, menu albo warstwę, potem wróć do PLAY | – |
+| pozycja, urządzenia, pozostałe zakładki | „Coming soon” | – |
 
 ### Klawiatura
 
@@ -233,7 +262,20 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | ↑ ↓, + − | tempo ±1 BPM (Shift ±10, Ctrl ±0,01); ↑ ↓ na FILES: wybór pliku |
 | T | zmiana sekcji: takt / koniec sekcji |
 | K / L | metronom wł./wył. / wyjścia |
-| Esc | wstecz (anuluj pytanie, wróć do PLAY) – **nie zatrzymuje już grania** |
+| Ctrl+Z / Ctrl+Y | cofnij / ponów zmianę utworu |
+| M | menu (strzałki, Enter) |
+| Esc | wstecz (anuluj pytanie, zamknij menu albo warstwę, wróć do PLAY) – **nie zatrzymuje już grania** |
+
+Na ekranie SECTIONS inaczej działają:
+
+| Klawisz | Funkcja |
+|---|---|
+| strzałki, Home / End, PgUp / PgDn | kursor, pierwszy / ostatni wiersz, strona (w warstwie sekcji: poprzednia / następna sekcja) |
+| Enter | otwórz (puste pole: nowy pattern) |
+| Insert / Delete | nowy / usuń: pattern, a na nazwie sekcja |
+| Ctrl+C, Ctrl+X, Ctrl+V | kopiuj, wytnij, wklej pattern |
+| `[` `]` | poprzednie / następne pole do zmiany |
+| + − | zmień wartość pola (Shift ±10) |
 
 ### nanoKONTROL
 
@@ -248,8 +290,9 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | tryb zmiany | LOOP (przy puszczeniu) | CYCLE |
 | metronom wł./wył. | LOOP przytrzymany 0,6 s | MARKER SET (przy puszczeniu) |
 | tempo | pokrętło 9 (±1 BPM na krok), suwak 9 tylko przy zatrzymanym | SET + pokrętło 8 |
+| SECTIONS: pola NAME–HOTKEY | pokrętła 1–8 | pokrętła 1–8 |
 
-Pokrętło tempa działa różnicą położenia, więc pierwszy ruch po podłączeniu tylko ustala punkt odniesienia.
+Pokrętła działają różnicą położenia, więc pierwszy ruch po podłączeniu tylko ustala punkt odniesienia.
 Model jest wybierany po PID USB (0x0117 = nanoKONTROL2, inny PID Korga = pierwszy model). Mapy zakładają fabryczną
 scenę (w 1. generacji scenę 1), CC na dowolnym kanale i przyciski w trybie momentary.
 
