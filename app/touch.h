@@ -12,15 +12,18 @@
 
 #define TOUCH_HOLD_MS   600u
 #define TOUCH_DRAG_STEP 8           /* pixels per step of a value */
+#define TOUCH_SWIPE     48          /* pixels that turn a page */
 
 typedef enum {
     TOUCH_DOWN,         /* a finger came down                                         */
     TOUCH_TAP,          /* it went up on the same zone, before TOUCH_HOLD_MS          */
     TOUCH_HOLD,         /* it has stayed on the zone for TOUCH_HOLD_MS                */
+    TOUCH_SWIPE_X,      /* it went TOUCH_SWIPE pixels: steps +1 left, -1 right         */
+    TOUCH_SWIPE_Y,      /* the same up (+1) or down (-1)                              */
     TOUCH_DRAG          /* it moved: steps > 0 up or right, < 0 down or left          */
 } touch_event_t;
 
-/* Returns true when the event had an effect. After a used DOWN or HOLD the
+/* Returns true when the event had an effect. After a used DOWN, HOLD or SWIPE the
  * finger gives nothing more until it goes up, after a used DRAG only drags. */
 typedef bool (*touch_handler_t)(touch_event_t e, ui_target_t target, int arg, int steps);
 

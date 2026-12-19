@@ -7,7 +7,8 @@
  *     SONG  meter, tempo, switch mode, metronome, name
  *     PART  u16 count, records: port, channel, mute, name
  *     CLIP  u16 count, records: u32 length, u16 events, 11 bytes per event
- *     SECT  u16 count, records: bars, fill, name, u8 parts, u16 clip per part (0xFFFF = none)
+ *     SECT  u16 count, records: bars, fill, name, u8 parts, u16 clip per part (0xFFFF = none),
+ *           u8 1 = a fill (missing in the first files)
  *   Every record starts with its u32 length; strings are u8 length + UTF-8.
  * A newer program may add chunks and fields at the end of records: they are
  * skipped here. It raises the version only when old programs must not read it.

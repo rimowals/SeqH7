@@ -3,6 +3,7 @@
  * against the spec (v0.2): FR-016, FR-018, FR-021..FR-025.
  * Build: gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/seq_engine.c
  *        ../core/src/seq_model.c ../core/src/midi_out.c ../core/src/demo_pattern.c
+ *        ../core/src/ctl_map.c ../core/src/project.c ../core/src/song_edit.c
  *        host_test.c -o host_test
  */
 #include <stdio.h>
@@ -13,6 +14,8 @@
 #include "demo_pattern.h"
 #include "seq_config.h"
 #include "ctl_map.h"
+#include "project.h"
+#include "song_edit.h"
 
 #define BAR   (4u * SEQ_PPQN)
 #define STEP  (SEQ_PPQN / 4u)
@@ -624,12 +627,15 @@ static void test_ctl_map(void)
     CHECK(key(0x44, 0, CTL_FILL, 0) && key(0x45, 0, CTL_TAB, 0), "F11, F12");
     CHECK(key(0x1E, 0, CTL_MUTE_TOGGLE, 0) && key(0x25, 0, CTL_MUTE_TOGGLE, 7), "1, 8");
     CHECK(key(0x26, 0, CTL_PART_BANK, -1) && key(0x27, 0, CTL_PART_BANK, 1), "9, 0");
-    CHECK(key(0x4B, 0, CTL_PART_BANK, -1) && key(0x4E, 0, CTL_PART_BANK, 1), "PgUp, PgDn");
-    CHECK(key(0x4A, 0, CTL_PART_BANK_SET, 0) && key(0x4D, 0, CTL_PART_BANK_SET, 3), "Home, End");
+    CHECK(key(0x4B, 0, CTL_PAGE, -1) && key(0x4E, 0, CTL_PAGE, 1), "PgUp, PgDn");
+    CHECK(key(0x4A, 0, CTL_FIRST, 0) && key(0x4D, 0, CTL_LAST, 0), "Home, End");
+    CHECK(key(0x2F, 0, CTL_PARAM, -1) && key(0x30, 0, CTL_PARAM, 1) && key(0x49, 0, CTL_INSERT, 0) && key(0x10, 0, CTL_MENU, 0), "[ ] Insert M");
+    CHECK(key(0x1D, 0x01, CTL_UNDO, 0) && key(0x1C, 0x01, CTL_REDO, 0) && key(0x06, 0x01, CTL_COPY, 0) &&
+          key(0x1B, 0x01, CTL_CUT, 0) && key(0x19, 0x01, CTL_PASTE, 0), "Ctrl+Z Y C X V");
     CHECK(key(0x1E, 0x01, CTL_TAB, 0) && key(0x23, 0x01, CTL_TAB, 5), "Ctrl+1, Ctrl+6");
     CHECK(!ctl_from_hid_key(0x24, 0x01, &c), "Ctrl+7 unmapped");
     CHECK(key(0x52, 0, CTL_UP, 100) && key(0x51, 0x20, CTL_DOWN, -1000), "up, shift down");
-    CHECK(key(0x2E, 0x01, CTL_TEMPO_DELTA, 1) && key(0x56, 0, CTL_TEMPO_DELTA, -100), "Ctrl+plus, keypad minus");
+    CHECK(key(0x2E, 0x01, CTL_VALUE_DELTA, 1) && key(0x56, 0, CTL_VALUE_DELTA, -100), "Ctrl+plus, keypad minus");
     CHECK(key(0x50, 0, CTL_LEFT, 0) && key(0x4F, 0, CTL_RIGHT, 0), "left, right");
     CHECK(key(0x4C, 0, CTL_DELETE, 0) && key(0x28, 0, CTL_ENTER, 0) && key(0x16, 0x01, CTL_SAVE, 0), "Delete, Enter, Ctrl+S");
     CHECK(key(0x29, 0, CTL_BACK, 0), "Esc = back, not stop");
@@ -647,7 +653,9 @@ static void test_ctl_map(void)
     CHECK(cc(61, 127, 0, CTL_SECTION_BANK, -1) && cc(62, 127, 0, CTL_SECTION_BANK, 1), "MARKER");
     CHECK(cc(46, 127, 0, CTL_SWITCH_MODE, 0), "CYCLE");
     CHECK(!ctl_from_midi(0xB0, 60, 127, 0, &c) && cc(60, 0, 50, CTL_CLICK_TOGGLE, 0), "SET acts on release");
-    CHECK(!ctl_from_midi(0xB0, 23, 50, 60, &c) && !ctl_from_midi(0xB0, 23, 52, 70, &c), "knob 8 without SET");
+    CHECK(!ctl_from_midi(0xB0, 23, 50, 60, &c) && cc(23, 52, 70, CTL_KNOB, 2), "knob 8 without SET");
+    CHECK(!ctl_from_midi(0xB0, 17, 10, 60, &c) && ctl_from_midi(0xB0, 17, 7, 70, &c) && c.action == CTL_KNOB &&
+          c.value == -3 && c.index == 1, "knob 2 by difference");
     CHECK(!ctl_from_midi(0xB0, 60, 127, 100, &c) && cc(23, 55, 110, CTL_TEMPO_DELTA, 300), "SET + knob 8: +3 BPM");
     CHECK(!ctl_midi_hold(5000, &c), "holding SET does nothing by itself");
     CHECK(!ctl_from_midi(0xB0, 60, 0, 5000, &c), "SET used with the knob: no metronome on release");
@@ -674,8 +682,144 @@ static void test_ctl_map(void)
     ctl_set_midi_map(CTL_MIDI_NANOKONTROL);
     CHECK(!ctl_from_midi(0xB0, 22, 10, 0, &c), "reconnected: position forgotten");
     CHECK(cc(13, 127, 0, CTL_TEMPO_FADER, 127), "v1 fader 9");
-    CHECK(!ctl_from_midi(0xB0, 14, 64, 0, &c), "v1 knob 1 has no function yet");
+    CHECK(!ctl_from_midi(0xB0, 14, 64, 0, &c) && cc(14, 65, 0, CTL_KNOB, 1) && c.index == 0, "v1 knob 1");
     ctl_set_midi_map(CTL_MIDI_NANOKONTROL2);
+}
+
+/* ---- changes to the song ---- */
+
+static unsigned rnd(unsigned n)
+{
+    static uint32_t x = 12345u;
+    x = x * 1664525u + 1013904223u;
+    return (x >> 8) % n;
+}
+
+static size_t image(uint8_t *buf, size_t cap)
+{
+    static const project_settings_t set = { .tempo_x100 = 12000u };
+    return project_write(edit_song(), &set, buf, cap);
+}
+
+static void edit_anything(void)
+{
+    uint8_t n = edit_song()->section_count, s = (uint8_t)rnd(n);
+    switch (rnd(10)) {
+    case 0: edit_set_bars(s, (uint8_t)(1u + rnd(64))); break;
+    case 1: edit_set_fill(s, rnd(3) ? (uint8_t)rnd(n) : SEQ_NONE); break;
+    case 2: edit_set_is_fill(s, rnd(2) != 0u); break;
+    case 3: edit_move(s, (uint8_t)rnd(n)); break;
+    case 4: edit_new_section(s); break;
+    case 5: edit_new_fill(s); break;
+    case 6: edit_duplicate(s); break;
+    case 7: case 8: edit_delete(s); break;
+    default: edit_set_pattern(s, (uint8_t)rnd(3), rnd(2) ? edit_empty_clip((uint8_t)(1u + rnd(8))) : NULL, "pattern"); break;
+    }
+}
+
+static void test_edit(void)
+{
+    enum { CAP = 60000 };
+    static uint8_t img[EDIT_UNDO_STEPS + 1u][CAP], now[CAP];
+    static size_t  len[EDIT_UNDO_STEPS + 1u];
+    void *m = malloc(edit_memory_size());
+    edit_init(m);
+    edit_load(demo_song());
+    CHECK(edit_undo(-1) == NULL && edit_undo(1) == NULL, "nothing to undo after loading");
+
+    /* names follow the sections through every map; undo and redo give back the same file */
+    for (int round = 0; round < 400; round++) {
+        uint32_t steps = 0;
+        char name[SEQ_MAX_SECTIONS][EDIT_NAME_BYTES];
+        edit_load(demo_song());
+        len[0] = image(img[0], CAP);
+        while (steps < EDIT_UNDO_STEPS) {
+            const seq_song_t *before = edit_song();
+            uint8_t n = before->section_count;
+            for (uint8_t i = 0; i < n; i++) strcpy(name[i], seq_section_name(before, i));
+            edit_anything();
+            if (edit_song() == before) continue;
+            steps++;
+            const uint8_t *map = edit_map();
+            for (uint8_t i = 0; i < n; i++) {
+                CHECK(map[i] == SEQ_NONE || strcmp(name[i], seq_section_name(edit_song(), map[i])) == 0, "section lost its place");
+            }
+            len[steps] = image(img[steps], CAP);
+            CHECK(len[steps] > 0u, "a change gives a song that can be saved");
+        }
+        for (uint32_t i = steps; i > 0u; i--) {
+            CHECK(edit_undo(-1) != NULL && image(now, CAP) == len[i - 1u] && memcmp(now, img[i - 1u], len[i - 1u]) == 0, "undo %u", i);
+        }
+        CHECK(edit_undo(-1) == NULL, "32 steps");
+        for (uint32_t i = 1; i <= steps; i++) {
+            CHECK(edit_undo(1) != NULL && image(now, CAP) == len[i] && memcmp(now, img[i], len[i]) == 0, "redo %u", i);
+        }
+        if (failures) break;
+    }
+
+    /* one turn of a knob is one step */
+    edit_load(demo_song());
+    edit_set_bars(0, 3); edit_join(true); edit_set_bars(0, 4); edit_join(true); edit_set_bars(0, 5);
+    CHECK(edit_song()->sections[0].bars == 5 && edit_undo(-1) && edit_song()->sections[0].bars == 2 && !edit_undo(-1), "joined steps");
+    CHECK(strcmp(seq_section_name(edit_song(), edit_duplicate(0)), "A 2") == 0, "name of a copy");
+    CHECK(strcmp(seq_section_name(edit_song(), edit_duplicate(1)), "A 3") == 0, "name of a copy of a copy");
+    edit_init(NULL);
+    edit_load(demo_song());
+    CHECK(edit_song() == demo_song() && !edit_set_bars(0, 3), "no memory: the song plays, changes fail");
+    free(m);
+}
+
+/* Changes while playing: no hanging notes, the right place, the same section. */
+static void test_edit_playing(void)
+{
+    seq_status_t st;
+    void *m = malloc(edit_memory_size());
+    edit_init(m);
+    reset(edit_load(demo_song()));
+    seq_engine_request_start();
+    run(BAR + 100u);
+    uint8_t s = edit_new_section(SEQ_NONE);
+    seq_engine_change_song(edit_song(), edit_map());
+    CHECK(edit_move(s, 0) && seq_section_is_fill(edit_song(), 3), "move before the first one");
+    seq_engine_change_song(edit_song(), edit_map());        /* two changes before the next tick */
+    run(1);
+    seq_engine_status(&st);
+    CHECK(st.song == edit_song() && st.section == 1 && st.section_pos == BAR + 101u, "A plays on as the second one: %u %lu",
+          st.section, (unsigned long)st.section_pos);
+    seq_engine_request_section(2);                          /* B, then everything moves again */
+    edit_undo(-1);
+    seq_engine_change_song(edit_song(), edit_map());
+    edit_undo(-1);
+    seq_engine_change_song(edit_song(), edit_map());
+    run(1);
+    seq_engine_status(&st);
+    CHECK(st.section == 0 && st.pending == 1, "back, B still waits: %u %u", st.section, st.pending);
+    seq_engine_cancel_request();
+    run(1);
+    edit_set_bars(0, 1);                                    /* shorter than the place we are at */
+    seq_engine_change_song(edit_song(), edit_map());
+    run(1);
+    seq_engine_status(&st);
+    CHECK(st.section_len == BAR && st.section_pos == 104u, "wrapped on the same beat: %lu", (unsigned long)st.section_pos);
+
+    for (int i = 0; i < 3000; i++) {                        /* anything goes, also deleting what plays */
+        const seq_song_t *before = edit_song();
+        if (rnd(4)) edit_anything(); else edit_undo(rnd(2) ? 1 : -1);
+        if (edit_song() != before) seq_engine_change_song(edit_song(), edit_map());
+        if (rnd(3) == 0) seq_engine_request_section((uint8_t)rnd(edit_song()->section_count));
+        if (rnd(5) == 0) seq_engine_request_fill();
+        run(rnd(40));
+    }
+    run(1);
+    seq_engine_status(&st);
+    CHECK(st.song == edit_song() && st.section < st.song->section_count, "still a section of the song");
+    stop();
+    int c, a, b;
+    parse(0, &c, &a, &b);
+    CHECK(a == 1 && b == 1, "one start and stop");
+    edit_init(NULL);
+    seq_engine_init();
+    free(m);
 }
 
 int main(void)
@@ -698,6 +842,8 @@ int main(void)
     test_mute_now();
     test_panic();
     test_ctl_map();
+    test_edit();
+    test_edit_playing();
     printf(failures ? "%d FAILURE(S)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }

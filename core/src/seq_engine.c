@@ -38,6 +38,12 @@ static volatile uint32_t click_seq;            /* bumped by seq_engine_set_click
 static uint32_t          click_seen;
 static seq_click_t       click_new;
 
+/* a changed song (seq_engine_change_song) */
+static const seq_song_t *volatile new_song;
+static volatile uint8_t  new_map[SEQ_MAX_SECTIONS];
+static volatile bool     new_ready;
+static volatile uint32_t new_seq, new_taken;   /* different while one waits */
+
 /* playback state (owned by the tick interrupt) */
 static volatile bool     running;
 static uint32_t          pos;                 /* ticks since start */
@@ -154,6 +160,39 @@ static void switch_to(uint8_t t)
     }
 }
 
+static uint8_t moved(uint8_t s) { return s < SEQ_MAX_SECTIONS ? new_map[s] : SEQ_NONE; }
+
+static void take_song(void)
+{
+    if (!new_ready) return;
+    new_ready = false;
+    new_taken = new_seq;
+    const seq_section_t *was = &song->sections[cur];
+    uint8_t now = moved(cur);
+    song = new_song;
+    if (now >= song->section_count) {          /* should not happen: see the header */
+        now = 0u;
+        in_fill = false;
+        sec_pos = 0u;
+    }
+    cur = now;
+    start_section = moved(start_section);
+    if (start_section >= song->section_count) start_section = now;
+    pending = moved(pending);
+    if (in_fill) {
+        fill_from = moved(fill_from);
+        if (fill_from >= song->section_count) fill_from = now;
+        fill_target = moved(fill_target);
+        if (fill_target >= song->section_count) fill_target = fill_from;
+    }
+    sec_len = seq_section_ticks(song, cur);
+    bool wrap = sec_pos >= sec_len;
+    if (wrap) sec_pos = sec_pos % sec_len;
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) {
+        if (wrap || was->pattern[p] != song->sections[cur].pattern[p]) ev_idx[p] = 0u;
+    }
+}
+
 static void take_request(void)
 {
     uint32_t seq = req_section_seq;
@@ -266,6 +305,8 @@ void seq_engine_init(void)
     frac_q24 = 0u;
     switch_mode = SEQ_SWITCH_BAR;
     req_section_seen = req_section_seq;
+    new_ready = false;
+    new_taken = new_seq;
     pending = SEQ_NONE;
     in_fill = false;
     cur = start_section = 0u;
@@ -282,6 +323,8 @@ bool seq_engine_set_song(const seq_song_t *s)
     if (running || s == NULL || seq_song_validate(s, NULL) != SEQ_OK) {
         return false;
     }
+    new_ready = false;
+    new_taken = new_seq;
     song = s;
     bar_len = seq_song_bar_ticks(s);
     for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) {
@@ -293,6 +336,24 @@ bool seq_engine_set_song(const seq_song_t *s)
     pending = SEQ_NONE;
     in_fill = false;
     return true;
+}
+
+void seq_engine_change_song(const seq_song_t *s, const uint8_t *map)
+{
+    if (song == NULL) return;
+    new_ready = false;
+    while ((state_seq & 1u) != 0u) { }          /* only on a PC, where the tick is a thread */
+    bool waiting = new_taken != new_seq;        /* the last one was not taken yet: add this change to it */
+    for (uint8_t i = 0; i < SEQ_MAX_SECTIONS; i++) {
+        uint8_t k = waiting ? new_map[i] : i;
+        new_map[i] = k < SEQ_MAX_SECTIONS ? map[k] : SEQ_NONE;
+    }
+    if (req_section_seq != req_section_seen && req_section_val < SEQ_MAX_SECTIONS) {
+        req_section_val = map[req_section_val]; /* a request made before the change */
+    }
+    new_song = s;
+    new_seq = new_seq + 1u;
+    new_ready = true;
 }
 
 void seq_engine_request_start(void) { if (song) req_start = true; }
@@ -385,6 +446,7 @@ static void panic(void)
 uint32_t seq_engine_tick(void)
 {
     state_seq = state_seq + 1u;
+    take_song();
     if (req_panic) {
         req_panic = false;
         panic();
@@ -452,6 +514,7 @@ void seq_engine_status(seq_status_t *st)
     uint32_t s;
     do {                                     /* retry when a tick came in between */
         s = state_seq;
+        st->song        = song;
         st->running     = running;
         st->section     = cur;
         st->pending     = pending;

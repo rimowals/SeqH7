@@ -318,7 +318,7 @@ static void test_commands(void)
     key(0x4F, 0); SAYS("Intro: enters at bar 2");
     key(0x4C, 0);
     run(5);
-    key(0x1F, 0x01); SAYS("SECTIONS: Coming soon");
+    key(0x20, 0x01); SAYS("PATTERN: Coming soon");
     run(2500);
     key(0x29, 0);
     CHECK(app_message()[0] == 0 && seq_engine_running(), "Esc on PLAY: nothing, the song plays on");
@@ -379,7 +379,7 @@ static void down(int i, int x, int y)       /* finger i comes down or moves */
     poll(10); ticks(2);
 }
 static void up(void) { n_fingers = 0; poll(10); ticks(2); }
-static void tap(int x, int y) { down(0, x, y); up(); }
+static void tap(int x, int y) { down(0, x, y); up(); poll(10); }     /* the result is drawn before the next one */
 static void hold(int x, int y, uint32_t t) { down(0, x, y); poll(t); ticks(2); }
 
 /* every point of the zones in makiety/strefy.csv gives the right target */
@@ -412,6 +412,7 @@ static void test_zones(void)
 static void test_touch(void)
 {
     seq_status_t st;
+    int arg;
     n_fingers = 0;
     app_usb_status(0);
     app_init_song(mock_song(10));
@@ -473,9 +474,8 @@ static void test_touch(void)
     up(); SAYS(msg);
 
     /* tabs and fixed buttons */
-    tap(136, 450); SAYS("SECTIONS: Coming soon");
-    tap(570, 450); SAYS("UNDO: Coming soon");
-    tap(660, 450); SAYS("MENU: Coming soon");
+    tap(224, 450); SAYS("PATTERN: Coming soon");
+    tap(570, 450); SAYS("Nothing to undo");
     run(2500);
     tap(48, 450); tap(750, 450); tap(100, 100);
     CHECK(app_message()[0] == 0, "PLAY, BACK and NOW do nothing here");
@@ -484,7 +484,9 @@ static void test_touch(void)
     down(0, 48, 20); SAYS("Stop"); up(); run(5);
     CHECK(!seq_engine_running(), "stopped by touch");
     hold(224, 174, 100); SAYS("Stop"); up(); SAYS("Start section: Chorus");
-    hold(48, 174, 650); SAYS("SECTIONS: Coming soon"); up(); run(5);
+    hold(48, 174, 650); up(); run(5);
+    CHECK(ui_hit(750, 160, &arg) == UI_CELL, "holding a section opens SECTIONS");
+    tap(48, 450);
     seq_engine_status(&st);
     CHECK(st.section == 2, "holding does not change the start section (%u)", st.section);
     bool was = seq_engine_muted(2);
@@ -582,6 +584,195 @@ static void test_projects(void)
     card_state = STORAGE_NO_CARD;
 }
 
+/* ---- SECTIONS ---- */
+
+static const seq_song_t *playing_song(void)
+{
+    seq_status_t st;
+    ticks(1);
+    seq_engine_status(&st);
+    return st.song;
+}
+#define SEC(i) (&playing_song()->sections[i])
+#define NAMED_AS(i, n) CHECK(strcmp(seq_section_name(playing_song(), i), n) == 0, "section %d is \"%s\", not \"%s\"", i, seq_section_name(playing_song(), i), n)
+
+static void test_sections(void)
+{
+    static project_pool_t pool;
+    project_settings_t set;
+    seq_status_t st;
+    int arg;
+    n_fingers = 0;
+    card_state = STORAGE_READY;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));                                  /* 10 sections, then FILL 1, FILL 2 */
+    run(BAR / 2u);
+    key(0x1F, 0x01);                                               /* Ctrl+2 */
+    run(2500);
+    check_screen("20-sections"); resync();
+    int bad = 0;
+    for (int x = 4; x < 796; x++) {                                /* zones as in the design */
+        int c = (x - 4) / 88;
+        for (int y = 56; y < 108; y++) if (ui_hit(x, y, &arg) != (c < 8 ? UI_PARAM : UI_CORNER) || arg != (c < 8 ? c : 0)) bad++;
+        for (int y = 140; y < 400; y++) if (ui_hit(x, y, &arg) != UI_CELL || arg != (y - 140) / 52 * 9 + c) bad++;
+    }
+    CHECK(bad == 0, "%d points of the table give a wrong zone", bad);
+
+    /* values: keys, one undo step for a quick series */
+    uint8_t bars = SEC(0)->bars;
+    uint16_t tempo = app_tempo();
+    key(0x2E, 0); key(0x2E, 0); key(0x2E, 0x02);                   /* + + Shift+ */
+    CHECK(SEC(0)->bars == bars + 12 && app_tempo() == tempo, "+ changes the length here, not the tempo (%u)", SEC(0)->bars);
+    key(0x1D, 0x01); SAYS("Undo: length of Intro");
+    CHECK(SEC(0)->bars == bars, "one step back");
+    key(0x1D, 0x01); SAYS("Nothing to undo");
+    key(0x1C, 0x01); SAYS("Redo: length of Intro");
+    CHECK(SEC(0)->bars == bars + 12, "redo");
+    key(0x2D, 0); poll(1500); key(0x2D, 0);
+    key(0x1D, 0x01); CHECK(SEC(0)->bars == bars + 11, "slow changes are separate steps");
+    key(0x2D, 0x02); key(0x2D, 0x02); key(0x2D, 0x02); CHECK(SEC(0)->bars == 1, "not less than 1 bar");
+    key(0x2D, 0);                                                  /* already 1: no change, and nothing to join */
+    poll(1500);
+    key(0x1D, 0x01);
+
+    /* knobs by the difference of positions; the list goes 4 times slower */
+    ctl_cmd_t k = { CTL_KNOB, 2, 1 };
+    bars = SEC(0)->bars;
+    app_command(&k); CHECK(SEC(0)->bars == bars + 2, "knob 2 = LENGTH");
+    k.index = 2; k.value = 3; app_command(&k); CHECK(SEC(0)->fill == SEQ_NONE, "knob 3: not yet");
+    k.value = 1; app_command(&k); CHECK(SEC(0)->fill == 10, "knob 3: FILL 1 (%u)", SEC(0)->fill);
+    SAYS("Intro: FILL 1");
+    k.index = 0; app_command(&k); SAYS("NAME: Coming soon");
+
+    /* the section that plays or waits stays */
+    key(0x4F, 0); key(0x4F, 0);                                    /* part 3 */
+    for (int i = 0; i < 6; i++) key(0x4F, 0);                      /* the name */
+    key(0x4C, 0); SAYS("Delete: Intro plays now");
+    key(0x3B, 0);                                                  /* F2 */
+    key(0x51, 0); key(0x4C, 0); SAYS("Delete: Verse is waiting to play");
+    key(0x51, 0); key(0x4C, 0); SAYS("Deleted: Chorus  (UNDO brings it back)");
+    run(10);
+    seq_engine_status(&st);
+    CHECK(st.pending == 1 && st.song->section_count == 11 && st.running, "Verse still waits, the song plays");
+    check_screen("21-sections-deleted"); resync();
+    key(0x1D, 0x01); SAYS("Undo: delete section Chorus");
+    NAMED_AS(2, "Chorus");
+
+    /* copy, paste, cut, clear, new pattern */
+    key(0x50, 0); key(0x4A, 0);                                    /* part 8, first section */
+    key(0x06, 0x01); SAYS("Copied: Arp in Intro");
+    key(0x4D, 0);                                                  /* the last row: FILL 2 */
+    key(0x19, 0x01); SAYS("Pasted: Arp in FILL 2");
+    CHECK(SEC(11)->pattern[7] == SEC(0)->pattern[7] && SEC(11)->pattern[7], "pasted");
+    key(0x4C, 0); SAYS("Cleared: Arp in FILL 2");
+    CHECK(SEC(11)->pattern[7] == 0, "cleared");
+    key(0x28, 0); SAYS("New pattern: Arp in FILL 2, 4 bars, no notes yet");
+    CHECK(SEC(11)->pattern[7] && SEC(11)->pattern[7]->length == 4u * BAR, "4 bars");
+    key(0x28, 0); SAYS("PATTERN: Coming soon");
+    key(0x1B, 0x01); SAYS("Cut: Arp in FILL 2");
+    key(0x4C, 0); SAYS("There is no pattern here");
+
+    /* the menu */
+    key(0x10, 0); check_screen("22-menu"); resync();
+    key(0x28, 0); SAYS("New: Sec 11");
+    NAMED_AS(10, "Sec 11");
+    check_screen("23-new-section"); resync();
+    key(0x10, 0); key(0x4F, 0); key(0x28, 0); SAYS("New: FILL 3, fill of Sec 11");
+    key(0x10, 0); poll(10); CHECK(ui_hit(750, 160, &arg) == UI_NONE || ui_hit(400, 160, &arg) == UI_MENU_ITEM, "M opens the menu");
+    key(0x29, 0); poll(10);
+    CHECK(ui_hit(750, 160, &arg) == UI_CELL, "Esc closes only the menu");
+
+    /* order and type */
+    key(0x4A, 0);
+    key(0x30, 0); key(0x30, 0); key(0x2E, 0); SAYS("Intro: position 2");
+    NAMED_AS(0, "Verse"); NAMED_AS(1, "Intro");
+    key(0x30, 0); key(0x2E, 0); SAYS("TYPE: it has a fill of its own, set FILL to none first");
+    key(0x2F, 0);
+
+    /* the layer with one section */
+    key(0x28, 0); check_screen("24-section"); resync();
+    CHECK(ui_hit(90, 380, &arg) == UI_SECTION_OP && arg == 0, "START");
+    tap(260, 380); tap(570, 450);
+    tap(260, 380); SAYS("Intro copied to Intro 2");                /* after undo the original is chosen */
+    tap(440, 380); SAYS("Cleared: all patterns of Intro 2");
+    tap(620, 380); SAYS("Deleted: Intro 2  (UNDO brings it back)");
+    tap(570, 450); tap(570, 450);
+    CHECK(playing_song()->sections[2].pattern[0] != 0, "the copy is back with its patterns");
+    tap(48, 140); tap(48, 140); SAYS("PATTERN: Coming soon");
+    tap(750, 80); run(2500);
+    check_screen("25-next-section"); resync();
+    key(0x29, 0); poll(10); CHECK(ui_hit(750, 160, &arg) == UI_CELL, "Esc: back to the table");
+
+    /* started from here while stopped */
+    key(0x2C, 0); run(5);
+    key(0x4A, 0);
+    tap(750, 220); tap(750, 220); run(20); tap(90, 380); poll(10); run(20);
+    seq_engine_status(&st);
+    CHECK(st.running && st.section == 1, "START plays the section (%u)", st.section);
+    key(0x29, 0);
+
+    /* touch: choose, again = open, swipe, drag, hold */
+    key(0x4A, 0);
+    down(0, 400, 180); down(0, 400, 120); up();                    /* up: the next page */
+    tap(48, 160); tap(48, 160); SAYS("PATTERN: Coming soon");
+    run(2500);
+    check_screen("26-page-2"); resync();
+    down(0, 400, 180); down(0, 300, 180); up();                    /* left: the next bank */
+    run(2500);
+    check_screen("27-bank-2"); resync();
+    key(0x06, 0x01); CHECK(strncmp(app_message(), "Copied: Perc 1 in", 17) == 0, "the cursor follows the bank: %s", app_message());
+    tap(48 + 88 * 7, 160); tap(48 + 88 * 7, 160); SAYS("Part 16 is empty");
+    down(0, 136, 80); down(0, 136, 56); up();                      /* 24 px on LENGTH: 3 bars */
+    tap(570, 450); CHECK(strncmp(app_message(), "Undo: length of", 15) == 0, "dragged: %s", app_message());
+    hold(660, 160, 650); up(); check_screen("28-hold-menu"); resync();
+    tap(660, 450); run(2500);
+    CHECK(ui_hit(750, 160, &arg) == UI_CELL && app_message()[0] == 0, "MENU closes the menu");
+
+    /* TYPE and FILL: holding opens a list */
+    key(0x4A, 0);
+    run(2500);
+    int fills = playing_song()->section_count - seq_slot_count(playing_song());
+    uint8_t first = seq_slot_section(playing_song(), 0), had = SEC(first)->fill;
+    tap(570, 80); SAYS("TYPE: hold to choose from a list, or drag up or down");
+    hold(224, 80, 650); up(); check_screen("29-list-of-fills"); resync();
+    CHECK(ui_hit(100, 80, &arg) == UI_MENU_ITEM && arg == 0, "the list is open");
+    tap(100, 80); SAYS("Verse: no fill");
+    CHECK(SEC(first)->fill == SEQ_NONE, "none chosen");
+    tap(570, 450); CHECK(SEC(first)->fill == had, "undo of a choice");
+    hold(224, 80, 650); up(); tap(500, 140);                       /* none, 1, 2, 3: the third fill */
+    CHECK(SEC(first)->fill != had && SEC(first)->fill != SEQ_NONE, "another fill chosen");
+    hold(224, 80, 650); up(); tap(fills % 2 ? 100 : 500, 80 + 58 * ((fills + 1) / 2));
+    CHECK(strncmp(app_message(), "New: FILL", 9) == 0 && SEC(first)->fill == playing_song()->section_count - 1, "new fill: %s", app_message());
+    uint8_t count = playing_song()->section_count;
+    tap(570, 450); CHECK(playing_song()->section_count == count - 1, "one undo step takes it all back");
+    hold(570, 80, 650); up(); tap(500, 80); SAYS("TYPE: it has a fill of its own, set FILL to none first");
+    hold(224, 80, 650); up(); tap(100, 80);          /* FILL: none */
+    hold(570, 80, 650); up(); check_screen("30-list-of-types"); resync();
+    tap(500, 80); SAYS("Verse: fill");
+    CHECK(SEC(first)->is_fill, "a fill now");
+    hold(570, 80, 650); up(); tap(100, 80); SAYS("Verse: section");
+    tap(570, 450); tap(570, 450); tap(570, 450);
+    key(0x4A, 0);
+    for (int i = 0; i < 12; i++) { key(0x10, 0); key(0x4F, 0); key(0x28, 0); key(0x4A, 0); }       /* many fills: pages */
+    hold(224, 80, 650); up(); check_screen("31-many-fills"); resync();
+    tap(500, 370); check_screen("32-many-fills-2"); resync();
+    key(0x29, 0); poll(10);
+    for (int i = 0; i < 12; i++) key(0x1D, 0x01);
+
+    /* saved and opened it is the same */
+    static uint8_t a[PROJECT_MAX_FILE], b[PROJECT_MAX_FILE];
+    key(0x16, 0x01); SAYS("Saved: Bossa 01");
+    int32_t n = storage_read("Bossa 01.sq7", a, sizeof a);
+    CHECK(n > 0 && project_read(a, (size_t)n, &pool, &set) == PROJECT_OK && pool.song.section_count == playing_song()->section_count,
+          "every section is in the file");
+    key(0x23, 0x01); key(0x28, 0); key(0x28, 0); run(40); SAYS("Opened: Bossa 01");
+    key(0x1D, 0x01); SAYS("Nothing to undo");
+    key(0x16, 0x01);
+    CHECK(storage_read("Bossa 01.sq7", b, sizeof b) == n && memcmp(a, b, (size_t)n) == 0, "opened and saved again: the same file");
+    card_state = STORAGE_NO_CARD;
+    projects_delete("Bossa 01");
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -590,6 +781,7 @@ int main(int argc, char **argv)
     test_zones();
     test_touch();
     test_projects();
+    test_sections();
     app_init();                             /* the built-in demo */
     run(500);
     check_screen("demo");

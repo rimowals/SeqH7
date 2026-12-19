@@ -49,6 +49,7 @@ typedef struct {
     const seq_clip_t *pattern[SEQ_MAX_PARTS];   /* NULL = part silent here */
     uint8_t           bars;                     /* 1..64 */
     uint8_t           fill;                     /* section index or SEQ_NONE */
+    bool              is_fill;                  /* a fill even when no section uses it now */
 } seq_section_t;
 
 typedef struct {
@@ -81,7 +82,7 @@ uint32_t  seq_section_ticks(const seq_song_t *s, uint8_t section);
 const char *seq_section_name(const seq_song_t *s, uint8_t section);
 const char *seq_part_name(const seq_song_t *s, uint8_t part);
 
-/* True when some section uses `section` as its fill-in. */
+/* True when `section` is marked as a fill or some section uses it as one. */
 bool      seq_section_is_fill(const seq_song_t *s, uint8_t section);
 
 /* Sections as the player sees them: slots 0, 1, 2... hold the sections that
@@ -89,6 +90,9 @@ bool      seq_section_is_fill(const seq_song_t *s, uint8_t section);
 uint8_t   seq_slot_count(const seq_song_t *s);
 uint8_t   seq_slot_section(const seq_song_t *s, uint8_t slot);
 uint8_t   seq_section_slot(const seq_song_t *s, uint8_t section);
+
+/* The order of a list of all sections: the slots, then the fills. */
+void      seq_section_order(const seq_song_t *s, uint8_t order[SEQ_MAX_SECTIONS]);
 
 /* Check the song against the spec rules. `where` (optional) gets the index
  * of the offending section or part. */

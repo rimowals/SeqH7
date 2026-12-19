@@ -1,0 +1,23 @@
+/*
+ * app_priv.h - what the files of app/ that handle one screen share with app.c.
+ */
+#ifndef APP_PRIV_H
+#define APP_PRIV_H
+
+#include <stdint.h>
+#include <stdbool.h>
+#include "seq_model.h"
+
+void app_say(const char *fmt, ...);             /* message at the bottom of the screen */
+
+const seq_song_t *app_song(void);               /* the newest version */
+void     app_edited(void);                      /* song_edit.h made a change: play it */
+
+/* False, with a message, when a section that plays or waits would be gone. */
+bool     app_sections_free(const uint8_t *map, const char *what);
+
+uint8_t  app_part_bank(void);
+void     app_show_part_bank(uint8_t bank);      /* without a message */
+void     app_start_section(uint8_t section);    /* request it; plays when stopped */
+
+#endif /* APP_PRIV_H */

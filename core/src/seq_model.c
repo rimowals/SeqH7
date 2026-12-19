@@ -26,6 +26,7 @@ const char *seq_part_name(const seq_song_t *s, uint8_t part)
 
 bool seq_section_is_fill(const seq_song_t *s, uint8_t section)
 {
+    if (section < s->section_count && s->sections[section].is_fill) return true;
     for (uint8_t i = 0; i < s->section_count; i++) {
         if (s->sections[i].fill == section) return true;
     }
@@ -57,6 +58,17 @@ uint8_t seq_section_slot(const seq_song_t *s, uint8_t section)
         if (!seq_section_is_fill(s, i)) slot++;
     }
     return slot;
+}
+
+void seq_section_order(const seq_song_t *s, uint8_t order[SEQ_MAX_SECTIONS])
+{
+    uint8_t n = 0;
+    for (int fills = 0; fills < 2; fills++) {
+        for (uint8_t i = 0; i < s->section_count; i++) {
+            if (seq_section_is_fill(s, i) == (fills != 0)) order[n++] = i;
+        }
+    }
+    while (n < SEQ_MAX_SECTIONS) order[n++] = SEQ_NONE;
 }
 
 static bool clip_ok(const seq_song_t *s, const seq_clip_t *c)

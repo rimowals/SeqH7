@@ -1,0 +1,58 @@
+/*
+ * song_edit.h - changes to the song, with undo, also while it plays.
+ *
+ * Every change makes a new version of the song's structure (parts, sections,
+ * which clip plays where) and leaves the old one untouched, so the engine can
+ * play one version until the tick when it takes the next
+ * (seq_engine_change_song()). Undo is going back to an older version.
+ * Clips are shared between versions and never changed in place.
+ *
+ * After a function that returns success take edit_song() and edit_map().
+ * Main loop only. Portable C, no hardware.
+ */
+#ifndef SONG_EDIT_H
+#define SONG_EDIT_H
+
+#include <stddef.h>
+#include "seq_model.h"
+
+#define EDIT_UNDO_STEPS 32u
+#define EDIT_NAME_BYTES 48u
+
+/* Memory for the versions, kept until the next call. */
+size_t edit_memory_size(void);
+void   edit_init(void *memory);             /* NULL: every change fails */
+
+/* Starts with a song and an empty history. Returns the first version, or s
+ * itself when there is no memory. The clips and names of s must stay. */
+const seq_song_t *edit_load(const seq_song_t *s);
+
+const seq_song_t *edit_song(void);          /* the version now */
+/* Where the sections of the previous version are: [old index] = new index or
+ * SEQ_NONE. SEQ_MAX_SECTIONS entries. */
+const uint8_t    *edit_map(void);
+const char       *edit_error(void);         /* why the last change failed */
+
+/* on: the next change becomes one undo step with the one before, for a knob
+ * that goes through many values. */
+void edit_join(bool on);
+
+/* These return false, or SEQ_NONE for an index, when nothing was changed. */
+bool    edit_set_bars(uint8_t section, uint8_t bars);
+bool    edit_set_fill(uint8_t section, uint8_t fill);           /* SEQ_NONE = no fill */
+bool    edit_set_is_fill(uint8_t section, bool fill);
+bool    edit_move(uint8_t section, uint8_t to);                 /* to the place of section `to` */
+uint8_t edit_new_section(uint8_t after);                        /* SEQ_NONE = after the last */
+uint8_t edit_new_fill(uint8_t section);     /* and gives it to `section` if that has none */
+uint8_t edit_duplicate(uint8_t section);
+bool    edit_delete(uint8_t section);
+bool    edit_clear(uint8_t section);                            /* all its patterns */
+bool    edit_set_pattern(uint8_t section, uint8_t part, const seq_clip_t *clip, const char *what);
+const seq_clip_t *edit_empty_clip(uint8_t bars);                /* a pattern without notes */
+
+/* dir -1 undo, +1 redo. edit_undo_map(): what edit_map() will be, or NULL when
+ * there is nothing to undo. edit_undo(): the name of the step or NULL. */
+const uint8_t *edit_undo_map(int dir);
+const char    *edit_undo(int dir);
+
+#endif /* SONG_EDIT_H */

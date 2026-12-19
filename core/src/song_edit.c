@@ -1,0 +1,381 @@
+/*
+ * song_edit.c - see song_edit.h.
+ */
+#include "song_edit.h"
+#include <stdio.h>
+#include <string.h>
+
+#define VERSIONS (EDIT_UNDO_STEPS + 1u)
+/* More slots than versions: a version that was dropped may still play until
+ * the next tick, so its slot is not used again at once. */
+#define SLOTS    (VERSIONS + 7u)
+
+typedef struct {
+    seq_song_t    song;
+    seq_section_t sections[SEQ_MAX_SECTIONS];
+    char          names[SEQ_MAX_SECTIONS][EDIT_NAME_BYTES];
+    uint8_t       map[SEQ_MAX_SECTIONS];        /* from the version before it in the history */
+    char          label[EDIT_NAME_BYTES + 24u];
+} version_t;
+
+typedef struct {
+    version_t  slot[SLOTS];
+    seq_clip_t empty[SEQ_MAX_BARS];
+} memory_t;
+
+static memory_t         *mem;
+static const seq_song_t *current;
+static const char       *error = "";
+static uint8_t  history[VERSIONS];              /* slots, oldest first */
+static uint8_t  count, at;                      /* versions, the current one */
+static uint8_t  unused[SLOTS], unused_count;    /* the longest unused first */
+static uint8_t  map[SEQ_MAX_SECTIONS];
+static bool     join;
+
+size_t edit_memory_size(void) { return (sizeof(memory_t) + 31u) & ~(size_t)31u; }
+
+void edit_init(void *memory)
+{
+    mem = memory;
+    current = NULL;
+    count = at = 0u;
+}
+
+const seq_song_t *edit_song(void)  { return current; }
+const uint8_t    *edit_map(void)   { return map; }
+const char       *edit_error(void) { return error; }
+void              edit_join(bool on) { join = on; }
+
+static void identity(uint8_t m[SEQ_MAX_SECTIONS])
+{
+    for (uint8_t i = 0; i < SEQ_MAX_SECTIONS; i++) m[i] = i;
+}
+
+static bool fail(const char *why)
+{
+    error = why;
+    join = false;
+    return false;
+}
+
+/* ---- versions ------------------------------------------------------------- */
+
+static void set_name(version_t *v, uint8_t s, const char *name)
+{
+    snprintf(v->names[s], EDIT_NAME_BYTES, "%s", name ? name : "");
+    v->sections[s].name = v->names[s];
+}
+
+static void copy_version(version_t *v, const seq_song_t *from)
+{
+    v->song = *from;
+    v->song.sections = v->sections;
+    for (uint8_t i = 0; i < from->section_count; i++) {
+        v->sections[i] = from->sections[i];
+        set_name(v, i, from->sections[i].name);
+    }
+    identity(v->map);
+    v->label[0] = 0;
+}
+
+/* A copy of the current version to work on; it counts only after commit(). */
+static version_t *begin(void)
+{
+    if (mem == NULL || current == NULL) {
+        (void)fail("no memory");
+        return NULL;
+    }
+    version_t *v = &mem->slot[unused[0]];
+    copy_version(v, current);
+    return v;
+}
+
+static void drop(uint8_t slot) { unused[unused_count++] = slot; }
+
+static bool commit(version_t *v, const char *what, const char *name)
+{
+    if (seq_song_validate(&v->song, NULL) != SEQ_OK) return fail("not possible");
+    uint8_t slot = unused[0];
+    unused_count--;
+    memmove(unused, unused + 1, unused_count);
+    snprintf(v->label, sizeof v->label, "%s %s", what, name);
+    memcpy(map, v->map, sizeof map);
+
+    while (count > at + 1u) drop(history[--count]);             /* nothing to redo any more */
+    if (join && at > 0u) {
+        const version_t *old = &mem->slot[history[at]];
+        uint8_t both[SEQ_MAX_SECTIONS];
+        for (uint8_t i = 0; i < SEQ_MAX_SECTIONS; i++) {
+            both[i] = old->map[i] < SEQ_MAX_SECTIONS ? v->map[old->map[i]] : SEQ_NONE;
+        }
+        memcpy(v->map, both, sizeof both);
+        drop(history[at]);
+    } else {
+        if (count == VERSIONS) {
+            drop(history[0]);
+            memmove(history, history + 1, --count);
+            at--;
+        }
+        count++;
+        at++;
+    }
+    history[at] = slot;
+    join = false;
+    current = &v->song;
+    return true;
+}
+
+const seq_song_t *edit_load(const seq_song_t *s)
+{
+    join = false;
+    identity(map);
+    current = s;
+    if (mem == NULL) return s;
+    unused_count = 0u;
+    for (uint8_t i = 1; i < SLOTS; i++) unused[unused_count++] = i;
+    history[0] = 0u;
+    count = 1u;
+    at = 0u;
+    version_t *v = &mem->slot[0];
+    copy_version(v, s);
+    for (uint8_t i = 0; i < s->section_count; i++) {            /* files from before the flag */
+        if (seq_section_is_fill(s, i)) v->sections[i].is_fill = true;
+    }
+    for (uint8_t i = 0; i < SEQ_MAX_BARS; i++) {
+        mem->empty[i].events = NULL;
+        mem->empty[i].count = 0u;
+        mem->empty[i].length = seq_song_bar_ticks(s) * (i + 1u);
+    }
+    current = &v->song;
+    return current;
+}
+
+const uint8_t *edit_undo_map(int dir)
+{
+    static uint8_t m[SEQ_MAX_SECTIONS];
+    if (mem == NULL || (dir < 0 ? at == 0u : at + 1u >= count)) return NULL;
+    if (dir > 0) return mem->slot[history[at + 1u]].map;
+    const uint8_t *forward = mem->slot[history[at]].map;
+    memset(m, (int)SEQ_NONE, sizeof m);
+    for (uint8_t i = 0; i < SEQ_MAX_SECTIONS; i++) {
+        if (forward[i] < SEQ_MAX_SECTIONS) m[forward[i]] = i;
+    }
+    return m;
+}
+
+const char *edit_undo(int dir)
+{
+    const uint8_t *m = edit_undo_map(dir);
+    if (m == NULL) return NULL;
+    memcpy(map, m, sizeof map);
+    join = false;
+    const char *label = mem->slot[history[dir < 0 ? at : at + 1u]].label;
+    at = (uint8_t)(at + dir);
+    current = &mem->slot[history[at]].song;
+    return label;
+}
+
+/* ---- sections -------------------------------------------------------------- */
+
+static const char *name_of(uint8_t s) { return seq_section_name(current, s); }
+
+static void fix_fills(version_t *v, const uint8_t *m)
+{
+    for (uint8_t i = 0; i < v->song.section_count; i++) {
+        uint8_t f = v->sections[i].fill;
+        if (f != SEQ_NONE) v->sections[i].fill = m[f];
+    }
+}
+
+/* Makes room at `pos`; the place holds a section without patterns. */
+static bool insert(version_t *v, uint8_t pos)
+{
+    uint8_t n = v->song.section_count;
+    if (n >= SEQ_MAX_SECTIONS) return fail("64 sections at most");
+    for (uint8_t i = n; i > pos; i--) {
+        v->sections[i] = v->sections[i - 1u];
+        set_name(v, i, v->names[i - 1u]);
+    }
+    for (uint8_t i = 0; i < n; i++) v->map[i] = i >= pos ? (uint8_t)(i + 1u) : i;
+    for (uint8_t i = n; i < SEQ_MAX_SECTIONS; i++) v->map[i] = SEQ_NONE;
+    v->song.section_count = (uint8_t)(n + 1u);
+    memset(&v->sections[pos], 0, sizeof v->sections[pos]);
+    v->sections[pos].fill = SEQ_NONE;
+    v->sections[pos].bars = 4u;
+    fix_fills(v, v->map);
+    return true;
+}
+
+static bool name_taken(const char *name)
+{
+    for (uint8_t i = 0; i < current->section_count; i++) if (strcmp(name_of(i), name) == 0) return true;
+    return false;
+}
+
+/* "Sec 5", "FILL 3", "Verse 2": the first free number from `from` on. */
+static void free_name(char out[EDIT_NAME_BYTES], const char *base, unsigned from)
+{
+    size_t n = strlen(base);
+    if (n > EDIT_NAME_BYTES - 5u) {
+        n = EDIT_NAME_BYTES - 5u;
+        while (n > 0u && ((uint8_t)base[n] & 0xC0u) == 0x80u) n--;
+    }
+    do {
+        snprintf(out, EDIT_NAME_BYTES, "%.*s %u", (int)n, base, from % 1000u);
+        from++;
+    } while (name_taken(out));
+}
+
+bool edit_set_bars(uint8_t s, uint8_t bars)
+{
+    version_t *v = begin();
+    if (v == NULL || s >= v->song.section_count) return false;
+    if (bars < 1u || bars > SEQ_MAX_BARS) return fail("1 to 64 bars");
+    v->sections[s].bars = bars;
+    return commit(v, "length of", name_of(s));
+}
+
+bool edit_set_fill(uint8_t s, uint8_t fill)
+{
+    version_t *v = begin();
+    if (v == NULL || s >= v->song.section_count) return false;
+    if (fill != SEQ_NONE && seq_section_is_fill(current, s)) return fail("a fill has no fill of its own");
+    v->sections[s].fill = fill;
+    if (fill < v->song.section_count) v->sections[fill].is_fill = true;
+    return commit(v, "fill of", name_of(s));
+}
+
+bool edit_set_is_fill(uint8_t s, bool fill)
+{
+    version_t *v = begin();
+    if (v == NULL || s >= v->song.section_count) return false;
+    if (fill) {
+        if (v->sections[s].fill != SEQ_NONE) return fail("it has a fill of its own, set FILL to none first");
+        if (seq_slot_count(current) < 2u) return fail("the song needs at least one section");
+    } else {
+        for (uint8_t i = 0; i < v->song.section_count; i++) {
+            if (v->sections[i].fill == s) return fail("other sections use it as a fill");
+        }
+    }
+    v->sections[s].is_fill = fill;
+    return commit(v, "type of", name_of(s));
+}
+
+bool edit_move(uint8_t s, uint8_t to)
+{
+    version_t *v = begin();
+    if (v == NULL || s >= v->song.section_count || to >= v->song.section_count) return false;
+    int d = to > s ? 1 : -1;
+    for (int i = s; i != (int)to; i += d) {
+        v->sections[i] = current->sections[i + d];
+        set_name(v, (uint8_t)i, name_of((uint8_t)(i + d)));
+        v->map[i + d] = (uint8_t)i;
+    }
+    v->sections[to] = current->sections[s];
+    set_name(v, to, name_of(s));
+    v->map[s] = to;
+    fix_fills(v, v->map);
+    return commit(v, "move section", name_of(s));
+}
+
+static uint8_t after_last_section(void)
+{
+    uint8_t n = seq_slot_count(current);
+    return n ? (uint8_t)(seq_slot_section(current, (uint8_t)(n - 1u)) + 1u) : current->section_count;
+}
+
+uint8_t edit_new_section(uint8_t after)
+{
+    char name[EDIT_NAME_BYTES];
+    version_t *v = begin();
+    if (v == NULL) return SEQ_NONE;
+    uint8_t pos = after < v->song.section_count && !seq_section_is_fill(current, after) ? (uint8_t)(after + 1u)
+                                                                                        : after_last_section();
+    if (!insert(v, pos)) return SEQ_NONE;
+    free_name(name, "Sec", seq_slot_count(current) + 1u);
+    set_name(v, pos, name);
+    return commit(v, "new section", name) ? pos : SEQ_NONE;
+}
+
+uint8_t edit_new_fill(uint8_t s)
+{
+    char name[EDIT_NAME_BYTES];
+    version_t *v = begin();
+    if (v == NULL) return SEQ_NONE;
+    uint8_t pos = v->song.section_count;
+    if (!insert(v, pos)) return SEQ_NONE;
+    free_name(name, "FILL", pos - seq_slot_count(current) + 1u);
+    set_name(v, pos, name);
+    v->sections[pos].bars = 1u;
+    v->sections[pos].is_fill = true;
+    if (s < pos && !seq_section_is_fill(current, s) && v->sections[s].fill == SEQ_NONE) v->sections[s].fill = pos;
+    return commit(v, "new fill", name) ? pos : SEQ_NONE;
+}
+
+uint8_t edit_duplicate(uint8_t s)
+{
+    char name[EDIT_NAME_BYTES], base[EDIT_NAME_BYTES];
+    version_t *v = begin();
+    if (v == NULL || s >= v->song.section_count) return SEQ_NONE;
+    if (!insert(v, (uint8_t)(s + 1u))) return SEQ_NONE;
+    v->sections[s + 1u] = v->sections[s];
+    /* "Verse" -> "Verse 2" -> "Verse 3" */
+    snprintf(base, sizeof base, "%s", name_of(s));
+    unsigned number = 1u;
+    char *space = strrchr(base, ' ');
+    if (space != NULL && space != base && space[1] != 0 && strspn(space + 1, "0123456789") == strlen(space + 1) && strlen(space) < 5u) {
+        number = 0u;
+        for (const char *c = space + 1; *c; c++) number = number * 10u + (unsigned)(*c - '0');
+        *space = 0;
+    }
+    free_name(name, base, number + 1u);
+    set_name(v, (uint8_t)(s + 1u), name);
+    return commit(v, "duplicate section", name_of(s)) ? (uint8_t)(s + 1u) : SEQ_NONE;
+}
+
+bool edit_delete(uint8_t s)
+{
+    version_t *v = begin();
+    if (v == NULL || s >= v->song.section_count) return false;
+    if (!seq_section_is_fill(current, s) && seq_slot_count(current) < 2u) return fail("the song needs at least one section");
+    uint8_t n = (uint8_t)(v->song.section_count - 1u);
+    for (uint8_t i = s; i < n; i++) {
+        v->sections[i] = v->sections[i + 1u];
+        set_name(v, i, v->names[i + 1u]);
+    }
+    v->song.section_count = n;
+    for (uint8_t i = 0; i < SEQ_MAX_SECTIONS; i++) v->map[i] = i < s ? i : i == s || i > n ? SEQ_NONE : (uint8_t)(i - 1u);
+    fix_fills(v, v->map);
+    return commit(v, "delete section", name_of(s));
+}
+
+/* ---- patterns ---------------------------------------------------------------- */
+
+bool edit_clear(uint8_t s)
+{
+    version_t *v = begin();
+    if (v == NULL || s >= v->song.section_count) return false;
+    bool any = false;
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) {
+        if (v->sections[s].pattern[p] != NULL) any = true;
+        v->sections[s].pattern[p] = NULL;
+    }
+    if (!any) return fail("it is empty already");
+    return commit(v, "clear section", name_of(s));
+}
+
+bool edit_set_pattern(uint8_t s, uint8_t part, const seq_clip_t *clip, const char *what)
+{
+    version_t *v = begin();
+    if (v == NULL || s >= v->song.section_count) return false;
+    if (part >= v->song.part_count) return fail("there is no such part");
+    v->sections[s].pattern[part] = clip;
+    char label[EDIT_NAME_BYTES + 20u];
+    snprintf(label, sizeof label, "%.12s in %s", seq_part_name(current, part), name_of(s));
+    return commit(v, what, label);
+}
+
+const seq_clip_t *edit_empty_clip(uint8_t bars)
+{
+    return mem != NULL && bars >= 1u && bars <= SEQ_MAX_BARS ? &mem->empty[bars - 1u] : NULL;
+}

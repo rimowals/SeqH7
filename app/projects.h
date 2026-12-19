@@ -19,8 +19,9 @@ typedef struct {
     uint32_t size;
 } projects_entry_t;
 
-/* Gives the module its memory (board_memory()). */
-void projects_init(void);
+/* The module needs this much memory (see board_memory()); NULL: no projects. */
+size_t projects_memory_size(void);
+void projects_init(void *memory);
 
 /* Finishes interrupted saves and reads the list, sorted by name.
  * Returns the number of projects, -1 on a card error. */

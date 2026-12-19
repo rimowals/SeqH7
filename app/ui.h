@@ -13,8 +13,22 @@
 #define UI_LEVEL_MAX 76u            /* part activity bar, pixels */
 
 #define UI_FILE_ROWS 6              /* files on one page */
+#define UI_SECTION_ROWS 5           /* sections on one page of the table */
+#define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION } ui_screen_t;
+
+/* The fields over the table of sections. */
+typedef enum {
+    UI_P_NAME = 0, UI_P_LENGTH, UI_P_FILL, UI_P_TRANSP, UI_P_INIT, UI_P_POSITION, UI_P_TYPE, UI_P_HOTKEY, UI_PARAMS
+} ui_param_t;
+
+typedef struct {
+    const char *name;
+    bool        off;                /* dimmed, says why when chosen */
+    bool        now;                /* a list of values: the one set now */
+    bool        red;
+} ui_menu_item_t;
 
 /* A question over the screen; title NULL = none. */
 typedef struct {
@@ -25,6 +39,14 @@ typedef struct {
 typedef struct {
     ui_screen_t   screen;
     ui_confirm_t  confirm;
+    const ui_menu_item_t *menu;     /* commands or values over the screen, NULL = none */
+    const char   *menu_title;       /* what the values are for, NULL = commands */
+    int           menu_count, menu_sel;
+    /* SECTIONS */
+    uint8_t       sel_section, sel_part;
+    bool          on_name;          /* the name of the section is chosen, not a pattern */
+    int           param;            /* the active field, ui_param_t */
+    bool          can_undo;
     const char   *project;          /* name of the open project */
     bool          saved;            /* it is a file on the card */
     bool          unsaved;          /* changed since it was saved or opened */
@@ -68,6 +90,12 @@ typedef enum {
     UI_FILE_ACTION,                 /* arg: ui_file_action_t */
     UI_VIEW,                        /* arg: 0..5, view of the SYSTEM tab */
     UI_CONFIRM,                     /* arg: 0 cancel, 1 do it */
+    UI_PARAM,                       /* arg: ui_param_t */
+    UI_CORNER,                      /* field 9 of that row: next bank, or next section */
+    UI_CELL,                        /* arg: row * 9 + column, column 8 = name of the section */
+    UI_LAYER_PART,                  /* arg: part 0..31 */
+    UI_SECTION_OP,                  /* arg: 0 START, 1 DUPLICATE, 2 CLEAR, 3 DELETE */
+    UI_MENU_ITEM,                   /* arg: index */
     UI_TAB                          /* arg: 0..5 screens, 6 UNDO, 7 MENU, 8 BACK */
 } ui_target_t;
 
