@@ -11,13 +11,14 @@ SeqH7/
     src/         seq_model.c, seq_engine.c, midi_out.c, demo_pattern.c (demo utworu),
                  ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
-                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; gfx.c = prostokąty i tekst;
+                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; touch.c = palce na ekranie; gfx.c = prostokąty i tekst;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain), board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
                  usb_host.c = host USB na CN18 (TinyUSB: hub, MIDI, klawiatura HID), tusb_config.h,
                  audio_h7s78.c = klik metronomu na kodeku WM8904 (I2S6, gniazdo słuchawkowe),
-                 i2c1.c = wspólna magistrala I2C1 (TCPP03, WM8904), wm8904/ = sterownik ST
+                 i2c1.c = wspólna magistrala I2C1 (TCPP03, WM8904, GT911), wm8904/ = sterownik ST,
+                 touch_gt911.c = panel dotykowy (odczyt co 10 ms z pętli głównej, do 5 palców)
   lib/tinyusb/   TinyUSB 0.21.0 (tylko src/ z portem DWC2), nie edytować
   test/          host_test.c – testy rdzenia na PC, ui_test.c – testy ekranu i sterowania bez okna
   sim/           symulator płytki na Windows: ten sam core/ + app/, okno zamiast HAL
@@ -129,6 +130,7 @@ sim/main.c         <- Windows: wątek zamiast TIM2, port MIDI zamiast UART7, okn
   z debuggerem, breakpointy w `app.c` / `seq_engine.c` działają jak na PC.
 
 **Obsługa:** klawisze są te same co na płytce (tabela niżej); Backspace czyści monitor, przycisk USER naciska się myszą.
+Mysz na ekranie LCD działa jak jeden palec (kilka palców naraz sprawdza tylko `ui_test`).
 Menu *MIDI OUT* wybiera port (OUT-A i OUT-B idą na ten sam port Windowsa). nanoKONTROL podłączony do PC jest
 wykrywany po nazwie i działa jak na płytce. Opóźnienie kliku z karty dźwiękowej PC to ok. 46 ms.
 
@@ -167,6 +169,25 @@ miar takty) i FILL; dalej 8 sekcji banku i wszystkie 32 partie: nazwa, aktywnoś
 ma pattern). Kolory: zielony = gra, bursztynowy = czeka, fioletowy = fill, błękitny = wybór i bank kontrolera.
 Każda akcja daje komunikat na 2 s. Fill nie ma numeru w rzędzie sekcji; litera F oznacza sekcję, która ma fill.
 Ekrany SECTIONS–SYSTEM, UNDO i MENU przyjdą w następnych etapach („Coming soon”).
+
+### Dotyk
+
+Start/stop działa przy przyłożeniu palca, sekcje i mute też, gdy utwór gra. Pozostałe pola działają przy puszczeniu;
+zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = kilka mute naraz.
+
+| Pole | Dotknięcie | Przytrzymanie 0,6 s |
+|---|---|---|
+| PLAY / STOP | start / stop | – |
+| tempo | podpowiedź; przeciągnięcie w górę lub w prawo przyspiesza, w dół lub w lewo zwalnia (8 px = 1 BPM) | – |
+| SWITCH | zmiana sekcji: takt / koniec sekcji | – |
+| CLICK | metronom wł./wył. | następne wyjścia (MIDI + słuchawki → MIDI → słuchawki) |
+| NEXT | anuluj żądanie sekcji | – |
+| FILL | fill bieżącej sekcji | – |
+| sekcja 1–8 | żądanie sekcji | przy zatrzymanym: ekran SECTIONS (później) |
+| SECTIONS 1–8… | następny bank sekcji | poprzedni bank |
+| partia 1–32 | mute | przy zatrzymanym: ekran PARTS (później) |
+| 1–8, 9–16, 17–24, 25–32 | bank partii dla klawiszy i kontrolera | – |
+| pozycja, utwór, urządzenia, zakładki, UNDO, MENU | „Coming soon” | – |
 
 ### Klawiatura
 
@@ -218,5 +239,5 @@ wybór wyjść: L (MIDI + słuchawki → MIDI → słuchawki).
 1. Etap 2 rdzenia: Chord Track i transpozycja sekcji (FR-032), INIT (FR-005–FR-011), SysEx w klipach.
 2. FreeRTOS: zadania UI / pliki / USB, sekwencer zostaje w przerwaniu timera.
 3. Model danych utworu + odczyt/zapis SMF z microSD.
-4. Ekran: dotyk GT911 na tych samych strefach (etap 1b projektu UX), potem etapy 2–4 z `Othernfo/ux-claude/SeqH7-UX.md`.
+4. Ekran: etapy 2–4 z `Othernfo/ux-claude/SeqH7-UX.md`.
 5. USB: device MIDI na CN17 (FS); mapa kontrolera MIDI do edycji (learn).
