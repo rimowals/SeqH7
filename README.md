@@ -10,17 +10,20 @@ SeqH7/
     inc/         seq_config.h, seq_model.h, seq_engine.h, midi_out.h, seq_port.h, demo_pattern.h
     src/         seq_model.c, seq_engine.c, midi_out.c, demo_pattern.c (demo utworu),
                  ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
-  app/           aplikacja (przycisk, LED-y, ekran) – też bez HAL, korzysta z board.h
+  app/           aplikacja – też bez HAL, korzysta z board.h
+                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; gfx.c = prostokąty i tekst;
+                 ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain), board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
                  usb_host.c = host USB na CN18 (TinyUSB: hub, MIDI, klawiatura HID), tusb_config.h,
                  audio_h7s78.c = klik metronomu na kodeku WM8904 (I2S6, gniazdo słuchawkowe),
                  i2c1.c = wspólna magistrala I2C1 (TCPP03, WM8904), wm8904/ = sterownik ST
   lib/tinyusb/   TinyUSB 0.21.0 (tylko src/ z portem DWC2), nie edytować
-  test/          host_test.c – testy rdzenia na PC (gcc)
+  test/          host_test.c – testy rdzenia na PC, ui_test.c – testy ekranu i sterowania bez okna
   sim/           symulator płytki na Windows: ten sam core/ + app/, okno zamiast HAL
   instruments/   definicje urządzeń w formacie Cakewalk/SONAR (.ins)
-  tools/         ins_dump – podgląd, co SeqH7 rozumie z pliku .ins
+  tools/         ins_dump – podgląd, co SeqH7 rozumie z pliku .ins; fontgen – generator czcionek
+  Othernfo/ux-claude/  projekt UX: opis ekranów (SeqH7-UX.md) i makiety
   fw/            projekt STM32CubeMX/CubeIDE: SeqH7.ioc, Boot, Appli, ExtMemLoader (z szablonu ST Template_XIP)
   backup/        lokalne kopie robocze (poza gitem, w .gitignore)
 ```
@@ -36,6 +39,9 @@ SeqH7/
   żądanie sekcji w trakcie grania ustawia sekcję oczekującą, ostatnie żądanie wygrywa (FR-018),
   przełączenie na najbliższym takcie albo na końcu sekcji (FR-024), fill-in gra raz przed sekcją
   docelową, a żądanie w trakcie fill-inu zmienia jego cel (FR-023). Wybranie tej samej sekcji gra jej fill-in.
+- Żądanie można anulować; anulowane w trakcie fill-inu wraca do poprzedniej sekcji. Fill na żądanie gra fill
+  bieżącej sekcji i do niej wraca (według trybu zmiany BAR / END).
+- Mute działa od razu: brzmiące nuty dostają note off. CC i Program Change wyciszonej partii nadal idą.
 - Stop w trakcie fill-inu: kolejny start gra sekcję docelową, bez fill-inu.
 - Jeszcze nie ma: SysEx w klipach, Program Change z INIT, Chord Track, Song Mode, Pattern Chain, wejście MIDI.
   Program Change nie jest w patternach demo: brzmienia na Ketronie ustaw ręcznie (kanał 1 bas, 2 lead, 10 perkusja).
@@ -89,7 +95,7 @@ Kod SeqH7 jest podpięty do projektu Appli jako foldery linkowane `SeqH7/core`, 
 ```
 cd test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/seq_engine.c ../core/src/seq_model.c \
-    ../core/src/midi_out.c ../core/src/demo_pattern.c host_test.c -o host_test
+    ../core/src/midi_out.c ../core/src/demo_pattern.c ../core/src/ctl_map.c host_test.c -o host_test
 ./host_test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/ins.c ins_test.c -o ins_test
 ./ins_test
@@ -98,7 +104,12 @@ gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/ins.c ins_test.c -o ins_tes
 Sprawdza: brak wiszących nut, liczbę MIDI Clock, Start/Stop, brak dryfu tempa
 (1000 ćwierćnut przy 133,37 BPM z dokładnością do 1 µs), walidację utworu, zapętlanie patternów
 w sekcji (FR-016), moment przełączenia na takcie i na końcu sekcji (FR-024), fill-iny (FR-023),
-regułę „ostatnie żądanie wygrywa” (FR-018), mute, kanał partii i port OUT-B, metrum 3/4 i 6/8.
+regułę „ostatnie żądanie wygrywa” (FR-018), anulowanie, fill na żądanie, czas do zmiany sekcji, mute,
+kanał partii i port OUT-B, metrum 3/4 i 6/8, mapy klawiatury i obu nanoKONTROL.
+
+`ui_test` (budowany razem z symulatorem) uruchamia `app/` na sztucznej płytce z dwoma buforami ramki: sprawdza
+komunikaty oraz to, że ekran odświeżany tylko w zmienionych miejscach jest identyczny z narysowanym od nowa.
+`ui_test --bmp FOLDER` zapisuje sprawdzone ekrany jako BMP.
 
 ## Symulator płytki na Windows (`sim/`)
 
@@ -117,16 +128,15 @@ sim/main.c         <- Windows: wątek zamiast TIM2, port MIDI zamiast UART7, okn
 - Visual Studio → *File → Open → Folder…* → `D:\MyGit\SeqH7\sim` (CMake), cel `seqsim.exe`, F5 –
   z debuggerem, breakpointy w `app.c` / `seq_engine.c` działają jak na PC.
 
-**Obsługa:** SPACJA (przytrzymaj) = USER → start/stop, `+`/`-` tempo ±1 BPM, `[`/`]` ±0,1 BPM,
-`1`–`9` mute partii, `F1`–`F4` sekcja A, B, FILL A, FILL B, `T` przełączanie na takcie / na końcu sekcji,
-`K` metronom wł./wył., `L` wyjście metronomu: MIDI + urządzenie / MIDI / urządzenie
-(MIDI: kanał 10 na OUT-A, wood block, akcent nuta 76, pozostałe miary 77; urządzenie: karta dźwiękowa PC,
-na płytce kodek i gniazdo słuchawkowe – jeszcze nieuruchomione, opóźnienie w symulatorze ok. 46 ms),
-`M` czyści monitor, menu *MIDI OUT* wybiera port (OUT-A i OUT-B idą na ten sam port Windowsa).
-Ekran (ten sam na płytce): na dole 16 pól aktywności MIDI kanałów OUT-A (błysk przy każdym komunikacie,
-jasność wg velocity, kanał 10 pomarańczowy, kreska pod polem = kanał używany); u góry bloki sekcji (bieżąca jasna, fill fioletowy, oczekująca miga na żółto), pasek postępu sekcji,
-pod spodem takt bieżącego patternu każdej partii.
-LED-y: LD1 gra, LD2 każda ćwierćnuta, LD3 zgubione bajty MIDI, LD4 każdy takt (szybko miga, gdy sekcja czeka).
+**Obsługa:** klawisze są te same co na płytce (tabela niżej); Backspace czyści monitor, przycisk USER naciska się myszą.
+Menu *MIDI OUT* wybiera port (OUT-A i OUT-B idą na ten sam port Windowsa). nanoKONTROL podłączony do PC jest
+wykrywany po nazwie i działa jak na płytce. Opóźnienie kliku z karty dźwiękowej PC to ok. 46 ms.
+
+Opcje: `--port N` (-1 = bez MIDI), `--in NAZWA` (inne wejście MIDI niż nanoKONTROL), `--nk1` / `--nk2` (pokaż kontroler
+jako podłączony), `--mock N` (utwór testowy jak na makietach, N sekcji).
+
+LED-y: LD1 gra, LD2 każda miara, LD3 miga 2 s po zgubieniu bajtów MIDI, LD4 każdy takt (szybko miga, gdy sekcja
+czeka; świeci stale w czasie fill-inu).
 „spóźnienie tiku max” to jitter Windowsa (setki µs są normalne; na płytce < 1 µs).
 
 **Definicje instrumentów (.ins):** symulator wczytuje wszystkie pliki z `instruments\`.
@@ -146,39 +156,67 @@ więc hub nie musi mieć zasilacza, o ile urządzenia biorą razem < ~1 A.
 Do huba z wtykiem USB-A potrzebna przejściówka USB-C (wtyk) → USB-A (gniazdo), typu OTG.
 CN17 (FS) jest tylko urządzeniem – nie do klawiatury.
 
-Lewy górny róg ekranu, cztery kwadraty: czerwony = zasilanie VBUS, biały = jest urządzenie,
-zielony = kontroler MIDI, niebieski = klawiatura. Biała ramka mignie, gdy przyszła komenda.
+Litery w prawym górnym rogu ekranu: K = klawiatura, N = nanoKONTROL (wypełnione = podłączone), I i S = MIDI IN i karta
+(jeszcze nie ma). Odłączenie urządzenia niczego nie zatrzymuje.
 
-| Klawiatura | Funkcja | nanoKONTROL2 |
+### Ekran PLAY
+
+Napisy na ekranie są po angielsku. Górna belka: start/stop, pozycja, tempo, utwór, tryb zmiany (SWITCH: BAR = na
+takcie, END = na końcu sekcji), metronom (CLICK), urządzenia. Pod nią: co gra, co nastąpi i za ile (miary, powyżej 8
+miar takty) i FILL; dalej 8 sekcji banku i wszystkie 32 partie: nazwa, aktywność MIDI, pasek pętli (tyle pól, ile taktów
+ma pattern). Kolory: zielony = gra, bursztynowy = czeka, fioletowy = fill, błękitny = wybór i bank kontrolera.
+Każda akcja daje komunikat na 2 s. Fill nie ma numeru w rzędzie sekcji; litera F oznacza sekcję, która ma fill.
+Ekrany SECTIONS–SYSTEM, UNDO i MENU przyjdą w następnych etapach („Coming soon”).
+
+### Klawiatura
+
+| Klawisz | Funkcja |
+|---|---|
+| Spacja | start / stop |
+| Ctrl+Spacja | wszystkie nuty off (PANIC) |
+| F1–F8 | sekcja 1–8 w banku |
+| F9 / F10 | poprzedni / następny bank sekcji (puste są pomijane) |
+| F11 | fill bieżącej sekcji |
+| F12, Ctrl+1–6 | ekran PLAY, ekrany 1–6 |
+| ← / → | poprzednia / następna sekcja |
+| Delete | anuluj żądanie sekcji |
+| 1–8 | mute partii 1–8 w banku |
+| 9 / 0, PgUp / PgDn | poprzedni / następny bank partii (Home / End = pierwszy / ostatni) |
+| ↑ ↓, + − | tempo ±1 BPM (Shift ±10, Ctrl ±0,01) |
+| T | zmiana sekcji: takt / koniec sekcji |
+| K / L | metronom wł./wył. / wyjścia |
+| Esc | wstecz – **nie zatrzymuje już grania** |
+
+### nanoKONTROL
+
+| Funkcja | nanoKONTROL (1. generacja) | nanoKONTROL2 |
 |---|---|---|
-| Spacja | start / stop | PLAY (start), STOP |
-| Esc | stop | |
-| F1–F12 | sekcja 1–12 | S1–S8 = sekcja 1–8, R1–R8 = 9–16 |
-| ← / → | poprzednia / następna sekcja | ◀◀ / ▶▶, TRACK ◀ / ▶ |
-| ↑ ↓ = − (Shift ×10) | tempo ±1 BPM | pokrętło 1: 60–187 BPM |
-| 1–9, 0 | mute ścieżki 1–10 | M1–M8 |
-| T | zmiana sekcji: takt / koniec | SET |
-| K / L | metronom wł./wył. / wyjścia | CYCLE / REC |
+| sekcja 1–8 w banku | górne 1–8 | S1–S8 |
+| następny bank sekcji | górny 9 | MARKER ◀ ▶ (poprzedni / następny) |
+| mute 1–8 w banku | dolne 1–8 | M1–M8 |
+| następny bank partii | dolny 9 | TRACK ◀ ▶ (poprzedni / następny) |
+| poprzednia / następna sekcja | REW / FF | REW / FF |
+| start, stop | PLAY, STOP (przy zatrzymanym: wszystkie nuty off) | tak samo |
+| tryb zmiany | LOOP (przy puszczeniu) | CYCLE |
+| metronom wł./wył. | LOOP przytrzymany 0,6 s | MARKER SET (przy puszczeniu) |
+| tempo | pokrętło 9 (±1 BPM na krok), suwak 9 tylko przy zatrzymanym | SET + pokrętło 8 |
 
-Pierwszy nanoKONTROL (ze scenami) ma inną mapę – wybierana automatycznie po PID USB
-(0x0117 = nanoKONTROL2, inny PID Korga = pierwszy model), dla fabrycznej sceny 1:
-PLAY start, STOP stop, REW/FF poprzednia/następna sekcja, LOOP metronom, REC wyjścia metronomu,
-górne przyciski 1–9 = sekcje, dolne 1–9 = mute, pokrętło 1 = tempo.
-
-Obie mapy zakładają fabryczną scenę (CC na dowolnym kanale, przyciski w trybie momentary). Strzałki, Esc i F9–F12 działają też w symulatorze, przez tę samą mapę.
+Pokrętło tempa działa różnicą położenia, więc pierwszy ruch po podłączeniu tylko ustala punkt odniesienia.
+Model jest wybierany po PID USB (0x0117 = nanoKONTROL2, inny PID Korga = pierwszy model). Mapy zakładają fabryczną
+scenę (w 1. generacji scenę 1), CC na dowolnym kanale i przyciski w trybie momentary.
 
 ## Metronom z płytki (gniazdo słuchawkowe)
 
 Wyjście „urządzenie” metronomu (FR-034) gra na kodeku WM8904 płytki – gniazdo słuchawkowe.
 I2S6 (MCK PA3, CK PA5, WS PA4, SDO PB5), zegar z PLL3Q 50 MHz → MCLK 12,5 MHz, fs ≈ 48,8 kHz,
 bez DMA (przerwanie SPI6 dopełnia FIFO). Dźwięk jak w symulatorze: gasnący sinus
-1760 Hz (akcent) / 1100 Hz. Włączanie: K na klawiaturze albo LOOP na nanoKONTROL,
-wybór wyjść: L / REC (MIDI + urządzenie → MIDI → urządzenie).
+1760 Hz (akcent) / 1100 Hz. Włączanie: K na klawiaturze, przytrzymany LOOP (nanoKONTROL) albo SET (nanoKONTROL2),
+wybór wyjść: L (MIDI + słuchawki → MIDI → słuchawki).
 
 ## Następne kroki
 
 1. Etap 2 rdzenia: Chord Track i transpozycja sekcji (FR-032), INIT (FR-005–FR-011), SysEx w klipach.
 2. FreeRTOS: zadania UI / pliki / USB, sekwencer zostaje w przerwaniu timera.
 3. Model danych utworu + odczyt/zapis SMF z microSD.
-4. LVGL na ekranie 800×480.
+4. Ekran: dotyk GT911 na tych samych strefach (etap 1b projektu UX), potem etapy 2–4 z `Othernfo/ux-claude/SeqH7-UX.md`.
 5. USB: device MIDI na CN17 (FS); mapa kontrolera MIDI do edycji (learn).
