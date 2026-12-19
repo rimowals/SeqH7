@@ -50,7 +50,8 @@ void seq_port_click(bool a, uint8_t l) { (void)a; (void)l; }
 void *board_memory(uint32_t n) { static void *p; if (!p) p = calloc(1, n); return p; }
 
 /* ---- fake card: files in memory; after `power` changes everything fails ---- */
-static struct { char name[STORAGE_NAME_BYTES]; uint8_t *data; uint32_t size; } disk[40];
+static struct { char name[STORAGE_NAME_BYTES]; uint8_t *data; uint32_t size; bool freed; } disk[40];
+static bool split;                          /* power lost in a rename leaves both names on one file */
 static storage_state_t card_state = STORAGE_NO_CARD;
 static int power = -1;                      /* -1 = never */
 
@@ -77,7 +78,10 @@ bool storage_remove(const char *n)
     int i = slot(n);
     if (i < 0) return true;
     if (!alive()) return false;
-    free(disk[i].data); disk[i].data = 0;
+    bool shared = false;
+    for (int k = 0; k < 40; k++) if (k != i && disk[k].data == disk[i].data) shared = disk[k].freed = true;
+    if (!shared) free(disk[i].data);
+    disk[i].data = 0;
     return true;
 }
 bool storage_write(const char *n, const uint8_t *b, uint32_t size)
@@ -87,6 +91,7 @@ bool storage_write(const char *n, const uint8_t *b, uint32_t size)
     for (int i = 0; i < 40; i++) if (!disk[i].data) {
         strcpy(disk[i].name, n);
         disk[i].data = malloc(size + 1u);
+        disk[i].freed = false;
         disk[i].size = ok ? size : size / 2u;
         memcpy(disk[i].data, b, disk[i].size);
         return ok;
@@ -96,7 +101,15 @@ bool storage_write(const char *n, const uint8_t *b, uint32_t size)
 bool storage_rename(const char *a, const char *b)
 {
     int i = slot(a);
-    if (i < 0 || slot(b) >= 0 || !alive()) return false;
+    if (i < 0 || slot(b) >= 0) return false;
+    if (!alive()) {
+        for (int k = 0; k < 40 && split; k++) if (!disk[k].data) {
+            disk[k] = disk[i];
+            strcpy(disk[k].name, b);
+            split = false;
+        }
+        return false;
+    }
     strcpy(disk[i].name, b);
     return true;
 }
@@ -519,17 +532,20 @@ static void test_projects(void)
     n_fingers = 0;
     card_state = STORAGE_READY;
     app_init_song(mock_song(6));
-    for (int cut = 0; cut < 8; cut++) {
+    for (int cut = 0; cut < 16; cut++) {
         power = -1;
         projects_delete("X");
         s.tempo_x100 = 10000; CHECK(projects_save("X", mock_song(6), &s) == 0, "first save");
         s.tempo_x100 = 11000; CHECK(projects_save("X", mock_song(6), &s) == 0, "second save");
         s.tempo_x100 = 12000;
-        power = cut;
+        power = cut % 8;
+        split = cut >= 8;
         (void)projects_save("X", mock_song(6), &s);
         power = -1;
         CHECK(projects_list() == 1 && projects_load("X", &t, &err) != 0 && (t.tempo_x100 == 11000 || t.tempo_x100 == 12000),
               "save cut at step %d", cut);
+        split = false;
+        for (int i = 0; i < 40; i++) CHECK(!disk[i].data || !disk[i].freed, "%s lost its space, step %d", disk[i].name, cut);
     }
     projects_delete("X");
 

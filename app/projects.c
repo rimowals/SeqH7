@@ -41,6 +41,7 @@ static const char *with_ext(char out[STORAGE_NAME_BYTES], const char *name, cons
 static bool base_name(const char *file, const char *ext, char out[PROJECT_NAME_BYTES])
 {
     size_t n = strlen(file), e = strlen(ext);
+    if (file[0] == '.') return false;           /* "._X.sq7": made by macOS */
     if (n <= e || n - e >= PROJECT_NAME_BYTES || strcmp(file + n - e, ext) != 0) return false;
     memcpy(out, file, n - e);
     out[n - e] = 0;
@@ -56,6 +57,26 @@ static bool good_file(const char *file)
     return n > 0 && project_read(mem->file, (size_t)n, &mem->pool[loaded], &s) == PROJECT_OK;
 }
 
+/* X.sq7 and X.tmp both exist. Power lost in the middle of a rename on a FAT
+ * card can leave one file under both names, sharing its space: removing one
+ * frees the space the other still uses. So look for names with the same
+ * contents, and write X.sq7 again after removing them. */
+static bool remove_leftover(const char *name)
+{
+    static const char *const ext[2] = { EXT_TMP, EXT_BAK };
+    char sq7[STORAGE_NAME_BYTES], f[STORAGE_NAME_BYTES];
+    int32_t n = storage_read(with_ext(sq7, name, EXT), mem->file, PROJECT_MAX_FILE);
+    bool again = false;
+    for (int e = 0; e < 2; e++) {
+        bool same = n > 0 && storage_read(with_ext(f, name, ext[e]), mem->check, PROJECT_MAX_FILE) == n &&
+                    memcmp(mem->file, mem->check, (size_t)n) == 0;
+        if (same) again = true;
+        if (same || e == 0) (void)storage_remove(with_ext(f, name, ext[e]));
+    }
+    if (again) (void)storage_write(sq7, mem->file, (uint32_t)n);
+    return true;
+}
+
 /* A save was interrupted: X.sq7 is missing, or an old X.tmp is left.
  * Returns true when something was renamed or removed. */
 static bool repair(const char *file)
@@ -64,6 +85,7 @@ static bool repair(const char *file)
     if (base_name(file, EXT_TMP, name)) {
         if (!storage_exists(with_ext(sq7, name, EXT)) && good_file(file)) return storage_rename(file, sq7);
         /* broken, or left over: the .sq7 or the .bak is the good version */
+        if (storage_exists(with_ext(sq7, name, EXT))) return remove_leftover(name);
         return storage_remove(file);
     }
     if (base_name(file, EXT_BAK, name)) {
@@ -203,7 +225,7 @@ void projects_free_name(const char *name, bool always, char out[PROJECT_NAME_BYT
     base[n] = 0;
     do {
         num++;
-        snprintf(out, PROJECT_NAME_BYTES, "%s %02u", base, num % 1000u);
+        snprintf(out, PROJECT_NAME_BYTES, "%.*s %02u", (int)PROJECT_NAME_BYTES - 5, base, num % 1000u);
     } while (taken(out) && num < 999u);
 }
 
