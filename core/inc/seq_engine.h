@@ -60,6 +60,7 @@ typedef struct {
 } seq_click_t;
 
 typedef struct {
+    const seq_song_t *song; /* the one the section numbers below belong to */
     bool     running;
     uint8_t  section;       /* section being played (the fill itself during a fill) */
     uint8_t  pending;       /* requested section waiting for its moment, or SEQ_NONE */
@@ -89,6 +90,15 @@ void     seq_engine_init(void);
  * change while playing. Returns false (and keeps the old song) if the song
  * fails seq_song_validate(). Selects section 0. */
 bool     seq_engine_set_song(const seq_song_t *song);
+
+/* Replace the song by a changed version of it, also while playing; it takes
+ * effect on the next tick and the old one must stay valid until then. The
+ * parts and the meter stay the same, sections may come, go and move:
+ * map[old index] = new index, or SEQ_NONE for one that is gone
+ * (SEQ_MAX_SECTIONS entries, copied). The caller keeps the sections that play
+ * or wait. Playback goes on from the same place, a section made shorter wraps
+ * around. `song` must pass seq_song_validate(). */
+void     seq_engine_change_song(const seq_song_t *song, const uint8_t *map);
 
 void     seq_engine_request_start(void);
 void     seq_engine_request_stop(void);

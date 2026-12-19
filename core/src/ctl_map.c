@@ -10,9 +10,13 @@
  *   F11         fill                  F12         PLAY screen
  *   1..8        mute part 1..8 in bank
  *   9 / 0, PgUp / PgDn  previous / next part bank    Home / End  first / last
+ *               (PgUp, PgDn, Home and End: pages and rows on other screens)
  *   Left/Right  previous / next section              Delete      cancel request
  *   Up/Down     tempo (these five and Enter move and act on lists on other screens)
- *   + -         tempo +/-1 BPM (Shift 10, Ctrl 0.01) Ctrl+S      save
+ *   + -         tempo +/-1 BPM (Shift 10, Ctrl 0.01), the chosen value on other screens
+ *   [ ]         previous / next value                Insert      new section or pattern
+ *   Ctrl+S      save     Ctrl+Z / Ctrl+Y  undo / redo     Ctrl+C / X / V  copy, cut, paste
+ *   M           menu
  *   T  switch mode   K  metronome on/off   L  metronome outputs
  *   Ctrl+1..6   screens               Esc         back
  *
@@ -29,15 +33,24 @@
  *   REW 43 / FF 44, PLAY 41, STOP 42            CYCLE 46 switch mode
  *   MARKER SET 60 metronome on/off on release; SET + knob 8 (23) tempo
  *
- * REC, R buttons, faders 1..8 and knobs 1..8 wait for later stages.
+ * Knobs 1..8 (CC 14..21, on nanoKONTROL2 16..23) change the row of values on
+ * the screens where things are edited.
+ *
+ * REC, R buttons and faders 1..8 wait for later stages.
  */
 #include "ctl_map.h"
 
 /* HID usage codes */
+#define K_C        0x06u
 #define K_K        0x0Eu
 #define K_L        0x0Fu
+#define K_M        0x10u
 #define K_S        0x16u
 #define K_T        0x17u
+#define K_V        0x19u
+#define K_X        0x1Bu
+#define K_Y        0x1Cu
+#define K_Z        0x1Du
 #define K_1        0x1Eu
 #define K_6        0x23u
 #define K_8        0x25u
@@ -48,12 +61,15 @@
 #define K_SPACE    0x2Cu
 #define K_MINUS    0x2Du
 #define K_EQUAL    0x2Eu
+#define K_LBRACKET 0x2Fu
+#define K_RBRACKET 0x30u
 #define K_F1       0x3Au
 #define K_F8       0x41u
 #define K_F9       0x42u
 #define K_F10      0x43u
 #define K_F11      0x44u
 #define K_F12      0x45u
+#define K_INSERT   0x49u
 #define K_HOME     0x4Au
 #define K_PGUP     0x4Bu
 #define K_DELETE   0x4Cu
@@ -71,6 +87,7 @@ static bool set(ctl_cmd_t *cmd, ctl_action_t a, int v)
 {
     cmd->action = a;
     cmd->value = (int16_t)v;
+    cmd->index = 0u;
     return true;
 }
 
@@ -78,6 +95,7 @@ static bool none(ctl_cmd_t *cmd)
 {
     cmd->action = CTL_NONE;
     cmd->value = 0;
+    cmd->index = 0u;
     return false;
 }
 
@@ -89,13 +107,18 @@ bool ctl_from_hid_key(uint8_t usage, uint8_t modifiers, ctl_cmd_t *cmd)
     switch (usage) {
     case K_UP:                                  return set(cmd, CTL_UP, step);
     case K_DOWN:                                return set(cmd, CTL_DOWN, -step);
-    case K_EQUAL: case K_KP_PLUS:    return set(cmd, CTL_TEMPO_DELTA, step);
-    case K_MINUS: case K_KP_MINUS: return set(cmd, CTL_TEMPO_DELTA, -step);
+    case K_EQUAL: case K_KP_PLUS:    return set(cmd, CTL_VALUE_DELTA, step);
+    case K_MINUS: case K_KP_MINUS: return set(cmd, CTL_VALUE_DELTA, -step);
     default: break;
     }
     if (ctrl) {
         if (usage == K_SPACE)              return set(cmd, CTL_PANIC, 0);
         if (usage == K_S)                  return set(cmd, CTL_SAVE, 0);
+        if (usage == K_Z)                  return set(cmd, CTL_UNDO, 0);
+        if (usage == K_Y)                  return set(cmd, CTL_REDO, 0);
+        if (usage == K_C)                  return set(cmd, CTL_COPY, 0);
+        if (usage == K_X)                  return set(cmd, CTL_CUT, 0);
+        if (usage == K_V)                  return set(cmd, CTL_PASTE, 0);
         if (usage >= K_1 && usage <= K_6)  return set(cmd, CTL_TAB, usage - K_1);
         return none(cmd);                  /* the other Ctrl combinations come later */
     }
@@ -108,10 +131,16 @@ bool ctl_from_hid_key(uint8_t usage, uint8_t modifiers, ctl_cmd_t *cmd)
     case K_F10:            return set(cmd, CTL_SECTION_BANK, 1);
     case K_F11:            return set(cmd, CTL_FILL, 0);
     case K_F12:            return set(cmd, CTL_TAB, 0);
-    case K_9: case K_PGUP: return set(cmd, CTL_PART_BANK, -1);
-    case K_0: case K_PGDN: return set(cmd, CTL_PART_BANK, 1);
-    case K_HOME:           return set(cmd, CTL_PART_BANK_SET, 0);
-    case K_END:            return set(cmd, CTL_PART_BANK_SET, 3);
+    case K_9:              return set(cmd, CTL_PART_BANK, -1);
+    case K_0:              return set(cmd, CTL_PART_BANK, 1);
+    case K_PGUP:           return set(cmd, CTL_PAGE, -1);
+    case K_PGDN:           return set(cmd, CTL_PAGE, 1);
+    case K_HOME:           return set(cmd, CTL_FIRST, 0);
+    case K_END:            return set(cmd, CTL_LAST, 0);
+    case K_LBRACKET:       return set(cmd, CTL_PARAM, -1);
+    case K_RBRACKET:       return set(cmd, CTL_PARAM, 1);
+    case K_INSERT:         return set(cmd, CTL_INSERT, 0);
+    case K_M:              return set(cmd, CTL_MENU, 0);
     case K_LEFT:           return set(cmd, CTL_LEFT, 0);
     case K_RIGHT:          return set(cmd, CTL_RIGHT, 0);
     case K_ENTER: case K_KP_ENTER: return set(cmd, CTL_ENTER, 0);
@@ -132,13 +161,14 @@ static ctl_midi_map_t midi_map = CTL_MIDI_NANOKONTROL2;
  * used for something else while down */
 static bool     held, held_used;
 static uint32_t held_since;
-static int16_t  knob_pos = -1;                /* tempo knob, -1 = not known */
+static int16_t  knob_pos[CTL_KNOBS + 1u] = { -1, -1, -1, -1, -1, -1, -1, -1, -1 };  /* -1 = not known; [8] = tempo */
+#define TEMPO_KNOB CTL_KNOBS
 
 void ctl_set_midi_map(ctl_midi_map_t map)
 {
     midi_map = map;
     held = held_used = false;
-    knob_pos = -1;
+    for (unsigned i = 0; i <= CTL_KNOBS; i++) knob_pos[i] = -1;
 }
 
 ctl_midi_map_t ctl_midi_map(void) { return midi_map; }
@@ -151,11 +181,14 @@ ctl_midi_map_t ctl_midi_map_for_usb(uint16_t vid, uint16_t pid)
     return CTL_MIDI_NANOKONTROL2;
 }
 
-static bool tempo_knob(uint8_t pos, bool act, ctl_cmd_t *cmd)
+static bool turn(unsigned knob, uint8_t pos, bool tempo, ctl_cmd_t *cmd)
 {
-    int d = knob_pos < 0 ? 0 : (int)pos - knob_pos;
-    knob_pos = pos;
-    return act && d != 0 && set(cmd, CTL_TEMPO_DELTA, d * 100);
+    int d = knob_pos[knob] < 0 ? 0 : (int)pos - knob_pos[knob];
+    knob_pos[knob] = pos;
+    if (d == 0) return false;
+    (void)(tempo ? set(cmd, CTL_TEMPO_DELTA, d * 100) : set(cmd, CTL_KNOB, d));
+    cmd->index = (uint8_t)knob;
+    return true;
 }
 
 /* returns true when the button was released without having been used */
@@ -178,7 +211,8 @@ static bool from_nanokontrol(uint8_t d1, uint8_t d2, uint32_t now_ms, ctl_cmd_t 
 {
     bool down = d2 >= 64u;
 
-    if (d1 == 22u) return tempo_knob(d2, true, cmd);
+    if (d1 == 22u) return turn(TEMPO_KNOB, d2, true, cmd);
+    if (d1 >= 14u && d1 <= 21u) return turn(d1 - 14u, d2, false, cmd);
     if (d1 == 13u) return set(cmd, CTL_TEMPO_FADER, d2);
     if (d1 == 49u) return held_button(down, now_ms) && set(cmd, CTL_SWITCH_MODE, 0);   /* held: ctl_midi_hold() */
     if (!down) return false;
@@ -202,8 +236,9 @@ static bool from_nanokontrol2(uint8_t d1, uint8_t d2, uint32_t now_ms, ctl_cmd_t
 
     if (d1 == 23u) {
         if (held) held_used = true;
-        return tempo_knob(d2, held, cmd);
+        return turn(7u, d2, held, cmd);
     }
+    if (d1 >= 16u && d1 <= 22u) return turn(d1 - 16u, d2, false, cmd);
     if (d1 == 60u) return held_button(down, now_ms) && set(cmd, CTL_CLICK_TOGGLE, 0);
     if (!down) return false;
     if (d1 >= 32u && d1 <= 39u) return set(cmd, CTL_SECTION, d1 - 32u);
@@ -251,6 +286,8 @@ const char *ctl_action_name(ctl_action_t a)
     case CTL_STOP:          return "STOP";
     case CTL_PANIC:         return "PANIC";
     case CTL_TEMPO_DELTA:   return "TEMPO +/-";
+    case CTL_VALUE_DELTA:   return "VALUE +/-";
+    case CTL_KNOB:          return "KNOB";
     case CTL_TEMPO_FADER:   return "TEMPO";
     case CTL_SECTION:       return "SECTION";
     case CTL_SECTION_PREV:  return "SECTION <";

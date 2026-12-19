@@ -22,6 +22,8 @@ typedef enum {
     CTL_STOP,             /* already stopped: all notes off                   */
     CTL_PANIC,            /* all notes off                                    */
     CTL_TEMPO_DELTA,      /* value: BPM x100, signed                          */
+    CTL_VALUE_DELTA,      /* + and - keys: tempo on PLAY, else the chosen value */
+    CTL_KNOB,             /* knob 1..8 was turned: value = steps, index 0..7  */
     CTL_TEMPO_FADER,      /* value: 0..127 = whole range; only while stopped  */
     CTL_SECTION,          /* value: button 0..7 in the current section bank   */
     CTL_SECTION_PREV,
@@ -32,6 +34,9 @@ typedef enum {
     CTL_MUTE_TOGGLE,      /* value: button 0..7 in the current part bank      */
     CTL_PART_BANK,        /* value: -1 previous, +1 next bank                 */
     CTL_PART_BANK_SET,    /* value: bank 0..3                                 */
+    CTL_PAGE,             /* PgUp -1, PgDn +1: part bank on PLAY, else a page */
+    CTL_FIRST,            /* Home: first bank / row                           */
+    CTL_LAST,
     CTL_SWITCH_MODE,      /* bar line <-> end of section (FR-024)             */
     CTL_CLICK_TOGGLE,     /* metronome on/off (FR-034)                        */
     CTL_CLICK_OUTPUT,     /* cycle metronome outputs                          */
@@ -42,6 +47,14 @@ typedef enum {
     CTL_RIGHT,
     CTL_ENTER,
     CTL_DELETE,           /* cancel the request on PLAY, delete elsewhere     */
+    CTL_INSERT,           /* new section, pattern...                          */
+    CTL_COPY,
+    CTL_CUT,
+    CTL_PASTE,
+    CTL_UNDO,
+    CTL_REDO,
+    CTL_PARAM,            /* value: -1 previous, +1 next field to change      */
+    CTL_MENU,
     CTL_SAVE,             /* save the project                                 */
     CTL_BACK              /* close the layer / back to PLAY                   */
 } ctl_action_t;
@@ -49,10 +62,13 @@ typedef enum {
 typedef struct ctl_cmd {
     ctl_action_t action;
     int16_t      value;
+    uint8_t      index;
 } ctl_cmd_t;
 
 #define CTL_BANK_SIZE      8u
 #define CTL_HOLD_MS        600u    /* press-and-hold */
+
+#define CTL_KNOBS          8u
 
 /* HID keyboard modifier bits (byte 0 of a boot report), left | right */
 #define CTL_HID_MOD_CTRL   0x11u
@@ -77,8 +93,8 @@ ctl_midi_map_t ctl_midi_map_for_usb(uint16_t vid, uint16_t pid);
 
 /* One complete channel message (status, data1, data2) received at now_ms.
  * Returns true and fills *cmd when it has a function.
- * Knobs send their position; the tempo knob acts by the difference from the
- * last position, so its first movement only tells where it stands. */
+ * Knobs send their position; they act by the difference from the
+ * last position, so the first movement of each only tells where it stands. */
 bool ctl_from_midi(uint8_t status, uint8_t d1, uint8_t d2, uint32_t now_ms, ctl_cmd_t *cmd);
 
 /* Call every main loop pass: gives the command of a button that has just
