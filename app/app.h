@@ -10,7 +10,9 @@
 #include "seq_model.h"
 
 /* Set up MIDI, engine and demo song. The port starts the tick timer
- * afterwards with seq_engine_period_us(). */
+ * afterwards with seq_engine_period_us().
+ * Opens the project used last when there is a card with it (it waits for
+ * start); otherwise the built-in song plays at once. */
 void     app_init(void);
 void     app_init_song(const seq_song_t *song);   /* the same with another song (tests, simulator) */
 

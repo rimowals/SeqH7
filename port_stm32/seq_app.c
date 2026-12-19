@@ -89,6 +89,8 @@ static void board_gpio_init(void)
     HAL_GPIO_Init(GPIOE, &g);
 }
 
+static bool lcd_ok;
+
 /* ---- board.h ---------------------------------------------------------------- */
 
 void board_led(uint8_t idx, bool on)
@@ -106,7 +108,14 @@ bool board_button(void)
 }
 
 uint32_t  board_millis(void)   { return HAL_GetTick(); }
-static bool lcd_ok;
+
+/* PSRAM (32 MB) behind the two frame buffers of lcd_h7s78.c, which end below
+ * 4 MB. The linker script puts nothing there. */
+void *board_memory(uint32_t n)
+{
+    return lcd_ok && n <= 0x01C00000u ? (void *)0x90400000u : 0;
+}
+
 
 uint16_t *board_fb(void)       { return lcd_ok ? lcd_back_buffer() : 0; }
 void      board_fb_flush(void) { if (lcd_ok) lcd_present(); }

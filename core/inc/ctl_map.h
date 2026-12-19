@@ -36,6 +36,13 @@ typedef enum {
     CTL_CLICK_TOGGLE,     /* metronome on/off (FR-034)                        */
     CTL_CLICK_OUTPUT,     /* cycle metronome outputs                          */
     CTL_TAB,              /* value: screen 0..5 (PLAY, SECTIONS, ... SYSTEM)  */
+    CTL_UP,               /* arrow keys: tempo / previous section on PLAY,     */
+    CTL_DOWN,             /* cursor elsewhere; value of up and down: BPM x100 */
+    CTL_LEFT,
+    CTL_RIGHT,
+    CTL_ENTER,
+    CTL_DELETE,           /* cancel the request on PLAY, delete elsewhere     */
+    CTL_SAVE,             /* save the project                                 */
     CTL_BACK              /* close the layer / back to PLAY                   */
 } ctl_action_t;
 

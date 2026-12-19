@@ -11,6 +11,8 @@ set(SHARED_SRC
     ${ROOT}/core/src/midi_out.c
     ${ROOT}/core/src/demo_pattern.c
     ${ROOT}/core/src/ins.c
+    ${ROOT}/core/src/project.c
+    ${ROOT}/app/projects.c
     ${ROOT}/app/app.c
     ${ROOT}/app/ui.c
     ${ROOT}/app/gfx.c
@@ -18,7 +20,7 @@ set(SHARED_SRC
     ${ROOT}/app/ui_font_data.c
 )
 
-add_executable(seqsim WIN32 main.c mock_song.c ${SHARED_SRC})
+add_executable(seqsim WIN32 main.c mock_song.c storage_win.c ${SHARED_SRC})
 target_include_directories(seqsim PRIVATE ${ROOT}/core/inc ${ROOT}/app)
 target_link_libraries(seqsim PRIVATE winmm gdi32 user32)
 set_property(TARGET seqsim PROPERTY C_STANDARD 11)
@@ -34,7 +36,8 @@ endif()
 # Core tests (same as test/host_test.c on Linux): ctest -C Release
 enable_testing()
 add_executable(host_test ${ROOT}/test/host_test.c
-    ${ROOT}/core/src/seq_engine.c ${ROOT}/core/src/seq_model.c ${ROOT}/core/src/midi_out.c ${ROOT}/core/src/demo_pattern.c ${ROOT}/core/src/ctl_map.c)
+    ${ROOT}/core/src/seq_engine.c ${ROOT}/core/src/seq_model.c ${ROOT}/core/src/midi_out.c ${ROOT}/core/src/demo_pattern.c ${ROOT}/core/src/ctl_map.c
+    ${ROOT}/core/src/project.c)
 target_include_directories(host_test PRIVATE ${ROOT}/core/inc)
 if(MSVC)
     target_compile_definitions(host_test PRIVATE _CRT_SECURE_NO_WARNINGS)

@@ -27,6 +27,8 @@
  *                      [--in NAME]     MIDI IN whose name contains NAME, instead of nanoKONTROL
  *                      [--nk1|--nk2]   show the controller as connected and use that map
  *                      [--mock N]      test song like the UX mockups, N sections
+ *                      [--card DIR]    folder that plays the memory card (default: sdcard next to the program)
+ *                      [--no-card]     empty card slot
  */
 #define WIN32_LEAN_AND_MEAN
 #include <windows.h>
@@ -45,6 +47,7 @@
 #include "ctl_map.h"
 #include "ins.h"
 #include "mock_song.h"
+#include "storage_win.h"
 
 /* ---- layout ----------------------------------------------------------------- */
 
@@ -76,6 +79,12 @@ void board_led(uint8_t idx, bool on)
 }
 
 bool      board_button(void)   { return button_down; }
+void     *board_memory(uint32_t n)
+{
+    static void *mem;
+    if (!mem) mem = calloc(1, n);
+    return mem;
+}
 uint32_t  board_millis(void)   { return (uint32_t)GetTickCount64(); }
 uint16_t *board_fb(void)       { return fb; }
 void      board_fb_flush(void) { fb_dirty = true; }
@@ -729,6 +738,7 @@ static uint8_t hid_usage(WPARAM vk)
     if (vk >= VK_F1 && vk <= VK_F12)    return (uint8_t)(0x3A + (vk - VK_F1));
     switch (vk) {
     case '0':            return 0x27;
+    case VK_RETURN:      return 0x28;
     case VK_ESCAPE:      return 0x29;
     case VK_SPACE:       return 0x2C;
     case VK_OEM_MINUS:   return 0x2D;
@@ -756,7 +766,7 @@ static void key_down(WPARAM vk, bool repeat)
     if (GetKeyState(VK_SHIFT) & 0x8000)   mods |= 0x02;
     if (vk == VK_BACK) { mon_clear_at = mon_head; return; }
     /* the board sees no key repeat; here it is handy for the tempo */
-    if (ctl_from_hid_key(hid_usage(vk), mods, &c) && (!repeat || c.action == CTL_TEMPO_DELTA)) app_command(&c);
+    if (ctl_from_hid_key(hid_usage(vk), mods, &c) && (!repeat || c.action == CTL_TEMPO_DELTA || c.action == CTL_UP || c.action == CTL_DOWN)) app_command(&c);
 }
 
 static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
@@ -874,6 +884,13 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     timeBeginPeriod(1);
     load_instruments();
     open_port(port);
+
+    char card[MAX_PATH];
+    GetModuleFileNameA(NULL, card, MAX_PATH - 8);
+    strcpy(strrchr(card, 92) + 1, "sdcard");
+    p = strstr(cmd, "--card ");
+    bool own = p && sscanf(p + 7, "%259s", card) == 1;
+    if (!strstr(cmd, "--no-card")) storage_win_root(card, !own);
 
     p = strstr(cmd, "--mock");
     if (p) app_init_song(mock_song(atoi(p + 6)));

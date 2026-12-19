@@ -1,0 +1,52 @@
+/*
+ * projects.h - projects on the memory card: list, save, open, delete.
+ *
+ * Saving never touches the old file until the new one is complete:
+ *   X.tmp is written and read back, X.sq7 -> X.bak, X.tmp -> X.sq7.
+ * Taking the card out or losing power at any point leaves the old or the new
+ * version; projects_list() puts the names in order afterwards.
+ */
+#ifndef PROJECTS_H
+#define PROJECTS_H
+
+#include "project.h"
+#include "storage.h"
+
+#define PROJECTS_MAX 128
+
+typedef struct {
+    char     name[PROJECT_NAME_BYTES];      /* without .sq7 */
+    uint32_t size;
+} projects_entry_t;
+
+/* Gives the module its memory (board_memory()). */
+void projects_init(void);
+
+/* Finishes interrupted saves and reads the list, sorted by name.
+ * Returns the number of projects, -1 on a card error. */
+int  projects_list(void);
+int  projects_count(void);
+const projects_entry_t *projects_entry(int i);
+int  projects_find(const char *name);       /* index in the list, -1 = none */
+
+/* NULL = saved, otherwise what went wrong (text for a message). */
+const char *projects_save(const char *name, const seq_song_t *song, const project_settings_t *set);
+
+/* Reads a project into memory that is not in use and returns its song, or
+ * NULL and *error. The song played before stays valid until projects_use(). */
+const seq_song_t *projects_load(const char *name, project_settings_t *set, const char **error);
+
+/* The loaded song is played from now on: the memory of the old one is free. */
+void projects_use(void);
+
+bool projects_delete(const char *name);
+
+/* A name for a new file: `name` made legal, with a number when it is taken
+ * ("Bossa 01" -> "Bossa 02", "Demo" -> "Demo 01"). always = also when free. */
+void projects_free_name(const char *name, bool always, char out[PROJECT_NAME_BYTES]);
+
+/* The project to open after power-up; false when there is none. */
+bool projects_last(char name[PROJECT_NAME_BYTES]);
+void projects_set_last(const char *name);
+
+#endif /* PROJECTS_H */

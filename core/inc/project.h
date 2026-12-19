@@ -1,0 +1,67 @@
+/*
+ * project.h - a project (song + settings) as a file image in memory.
+ *
+ * File .sq7, little endian:
+ *   "SEQH7PRJ"  u16 version  u16 0  u32 payload length  u32 CRC-32 of the payload
+ *   payload = chunks: 4 characters, u32 length, data
+ *     SONG  meter, tempo, switch mode, metronome, name
+ *     PART  u16 count, records: port, channel, mute, name
+ *     CLIP  u16 count, records: u32 length, u16 events, 11 bytes per event
+ *     SECT  u16 count, records: bars, fill, name, u8 parts, u16 clip per part (0xFFFF = none)
+ *   Every record starts with its u32 length; strings are u8 length + UTF-8.
+ * A newer program may add chunks and fields at the end of records: they are
+ * skipped here. It raises the version only when old programs must not read it.
+ *
+ * Portable C, no files: the caller reads and writes the bytes (app/projects.c).
+ */
+#ifndef PROJECT_H
+#define PROJECT_H
+
+#include <stddef.h>
+#include "seq_model.h"
+#include "seq_engine.h"
+
+#define PROJECT_VERSION     1u
+#define PROJECT_MAX_EVENTS  65535u
+#define PROJECT_MAX_CLIPS   (SEQ_MAX_SECTIONS * SEQ_MAX_PARTS)
+#define PROJECT_NAME_BYTES  48u            /* with the terminating zero */
+/* A buffer of this size holds any project. */
+#define PROJECT_MAX_FILE    (11u * PROJECT_MAX_EVENTS + 10u * PROJECT_MAX_CLIPS + 16384u)
+
+/* What is saved besides the song itself. */
+typedef struct {
+    uint16_t     tempo_x100;
+    seq_switch_t switch_mode;
+    seq_click_t  click;
+} project_settings_t;
+
+/* Memory of one loaded project (~0.9 MB). song points into it. */
+typedef struct {
+    seq_song_t    song;
+    seq_section_t sections[SEQ_MAX_SECTIONS];
+    seq_clip_t    clips[PROJECT_MAX_CLIPS];
+    seq_event_t   events[PROJECT_MAX_EVENTS];
+    char          part_name[SEQ_MAX_PARTS][PROJECT_NAME_BYTES];
+    char          section_name[SEQ_MAX_SECTIONS][PROJECT_NAME_BYTES];
+    char          name[PROJECT_NAME_BYTES];
+} project_pool_t;
+
+typedef enum {
+    PROJECT_OK = 0,
+    PROJECT_NOT_A_PROJECT,      /* other file                              */
+    PROJECT_TOO_NEW,            /* made by a newer version of the program  */
+    PROJECT_DAMAGED,            /* cut short or changed                    */
+    PROJECT_TOO_BIG             /* more than the limits above              */
+} project_err_t;
+
+/* Returns the number of bytes, 0 when the song does not fit in cap or breaks
+ * the limits. The song may lie in flash or in a pool. */
+size_t project_write(const seq_song_t *song, const project_settings_t *set, uint8_t *buf, size_t cap);
+
+/* Builds the song in *pool. *set changes only on success; on error the pool
+ * holds rubbish, so never read into the one that is playing. */
+project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *pool, project_settings_t *set);
+
+const char *project_err_text(project_err_t e);     /* for a message on the screen */
+
+#endif /* PROJECT_H */
