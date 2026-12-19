@@ -9,9 +9,9 @@ SeqH7/
   core/          rdzeń sekwencera, czyste C99, bez HAL (testowany na PC)
     inc/         seq_config.h, seq_model.h, seq_engine.h, midi_out.h, seq_port.h, demo_pattern.h
     src/         seq_model.c, seq_engine.c, midi_out.c, demo_pattern.c (demo utworu),
-                 ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
+                 project.c (format pliku projektu .sq7), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
-                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; touch.c = palce na ekranie; gfx.c = prostokąty i tekst;
+                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); gfx.c = prostokąty i tekst;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain), board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
@@ -19,7 +19,10 @@ SeqH7/
                  audio_h7s78.c = klik metronomu na kodeku WM8904 (I2S6, gniazdo słuchawkowe),
                  i2c1.c = wspólna magistrala I2C1 (TCPP03, WM8904, GT911), wm8904/ = sterownik ST,
                  touch_gt911.c = panel dotykowy (odczyt co 10 ms z pętli głównej, do 5 palców)
+                 sd_h7s78.c = karta microSD (SDMMC1, 4 bity, DMA), storage_sd.c = pliki na niej (FatFs)
   lib/tinyusb/   TinyUSB 0.21.0 (tylko src/ z portem DWC2), nie edytować
+  lib/fatfs/     FatFs R0.15 z pakietu STM32CubeH7RS 1.3.0, nasz jest tylko ffconf.h
+  lib/stm32_sd/  sterownik HAL SD z tego samego pakietu (dlaczego tutaj: VERSION.txt)
   test/          host_test.c – testy rdzenia na PC, ui_test.c – testy ekranu i sterowania bez okna
   sim/           symulator płytki na Windows: ten sam core/ + app/, okno zamiast HAL
   instruments/   definicje urządzeń w formacie Cakewalk/SONAR (.ins)
@@ -66,8 +69,8 @@ flash), **ExtMemLoader** (loader zewnętrznej flash dla CubeProgrammera/CubeIDE)
 
 Od CubeIDE 2.0 konfigurator jest osobnym programem: zmiany peryferiów rób w **STM32CubeMX**
 (otwórz `fw/SeqH7.ioc` → *Generate Code*), kod piszesz w CubeIDE. CubeMX zachowuje sekcje USER CODE.
-Kod SeqH7 jest podpięty do projektu Appli jako foldery linkowane `SeqH7/core`, `SeqH7/app`, `SeqH7/port_stm32`
-(plus ścieżki include), a w `fw/Appli/Src/main.c` w sekcjach USER CODE są wywołania
+Kod SeqH7 jest podpięty do projektu Appli jako foldery linkowane `SeqH7/core`, `SeqH7/app`, `SeqH7/port_stm32`,
+`SeqH7/tinyusb`, `SeqH7/fatfs`, `SeqH7/stm32_sd` (plus ścieżki include i symbol `HAL_SD_MODULE_ENABLED`), a w `fw/Appli/Src/main.c` w sekcjach USER CODE są wywołania
 `seq_app_init()` i `seq_app_poll()`.
 
 ### 2. Import do STM32CubeIDE
@@ -110,6 +113,7 @@ kanał partii i port OUT-B, metrum 3/4 i 6/8, mapy klawiatury i obu nanoKONTROL.
 
 `ui_test` (budowany razem z symulatorem) uruchamia `app/` na sztucznej płytce z dwoma buforami ramki: sprawdza
 komunikaty oraz to, że ekran odświeżany tylko w zmienionych miejscach jest identyczny z narysowanym od nowa.
+Sprawdza też zapis projektu przerwany na każdym kroku i uszkodzone pliki (sztuczna karta w pamięci).
 `ui_test --bmp FOLDER` zapisuje sprawdzone ekrany jako BMP.
 
 ## Symulator płytki na Windows (`sim/`)
@@ -135,9 +139,11 @@ Menu *MIDI OUT* wybiera port (OUT-A i OUT-B idą na ten sam port Windowsa). nano
 wykrywany po nazwie i działa jak na płytce. Opóźnienie kliku z karty dźwiękowej PC to ok. 46 ms.
 
 Opcje: `--port N` (-1 = bez MIDI), `--in NAZWA` (inne wejście MIDI niż nanoKONTROL), `--nk1` / `--nk2` (pokaż kontroler
-jako podłączony), `--mock N` (utwór testowy jak na makietach, N sekcji).
+jako podłączony), `--mock N` (utwór testowy jak na makietach, N sekcji),
+`--card FOLDER` (folder udający kartę SD, domyślnie `sdcard` obok programu), `--no-card` (puste gniazdo).
+Zmiana nazwy tego folderu w czasie pracy działa jak wyjęcie karty.
 
-LED-y: LD1 gra, LD2 każda miara, LD3 miga 2 s po zgubieniu bajtów MIDI, LD4 każdy takt (szybko miga, gdy sekcja
+LED-y: LD1 gra, LD2 każda miara, LD3 miga 2 s po zgubieniu bajtów MIDI albo błędzie karty, LD4 każdy takt (szybko miga, gdy sekcja
 czeka; świeci stale w czasie fill-inu).
 „spóźnienie tiku max” to jitter Windowsa (setki µs są normalne; na płytce < 1 µs).
 
@@ -158,8 +164,8 @@ więc hub nie musi mieć zasilacza, o ile urządzenia biorą razem < ~1 A.
 Do huba z wtykiem USB-A potrzebna przejściówka USB-C (wtyk) → USB-A (gniazdo), typu OTG.
 CN17 (FS) jest tylko urządzeniem – nie do klawiatury.
 
-Litery w prawym górnym rogu ekranu: K = klawiatura, N = nanoKONTROL (wypełnione = podłączone), I i S = MIDI IN i karta
-(jeszcze nie ma). Odłączenie urządzenia niczego nie zatrzymuje.
+Litery w prawym górnym rogu ekranu: K = klawiatura, N = nanoKONTROL (wypełnione = podłączone), I = MIDI IN
+(jeszcze nie ma), S = karta SD (czerwone = karty nie da się odczytać). Odłączenie urządzenia niczego nie zatrzymuje.
 
 ### Ekran PLAY
 
@@ -168,7 +174,23 @@ takcie, END = na końcu sekcji), metronom (CLICK), urządzenia. Pod nią: co gra
 miar takty) i FILL; dalej 8 sekcji banku i wszystkie 32 partie: nazwa, aktywność MIDI, pasek pętli (tyle pól, ile taktów
 ma pattern). Kolory: zielony = gra, bursztynowy = czeka, fioletowy = fill, błękitny = wybór i bank kontrolera.
 Każda akcja daje komunikat na 2 s. Fill nie ma numeru w rzędzie sekcji; litera F oznacza sekcję, która ma fill.
-Ekrany SECTIONS–SYSTEM, UNDO i MENU przyjdą w następnych etapach („Coming soon”).
+Ekrany SECTIONS–PARTS, UNDO i MENU przyjdą w następnych etapach („Coming soon”).
+
+### Ekran FILES (zakładka SYSTEM) i karta SD
+
+Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7`, po jednym pliku `.sq7`. Plik zawiera sekcje,
+patterny, partie z mute, metrum, tempo, tryb zmiany i ustawienia metronomu.
+
+- **SAVE** (na każdym ekranie też Ctrl+S) zapisuje otwarty projekt; poprzednia wersja zostaje jako `.bak`.
+- **SAVE AS** zapisuje kopię z następnym numerem, np. „Bossa 02”. Nazwy wpisywać się jeszcze nie da.
+- **OPEN** zatrzymuje granie, a gdy utwór gra albo są niezapisane zmiany, najpierw pyta. Samo mute nie liczy się jako zmiana.
+- **DELETE** po potwierdzeniu kasuje plik razem z `.bak`.
+- NEW, IMPORT, EXPORT, RENAME, COPY i pozostałe widoki: „Coming soon”.
+
+Po włączeniu otwiera się ostatnio używany projekt i czeka na start. Bez karty gra wbudowane demo.
+Wyjęcie karty nie przerywa grania. Nowa wersja powstaje obok starej (`.tmp`), jest odczytywana do sprawdzenia i dopiero
+wtedy zastępuje starą, więc wyjęcie karty podczas zapisu zostawia starą albo nową wersję; resztę porządkuje
+następne włożenie karty. W czasie zapisu zegar MIDI idzie dalej, ale klawiatura i kontroler czekają.
 
 ### Dotyk
 
@@ -187,7 +209,10 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | SECTIONS 1–8… | następny bank sekcji | poprzedni bank |
 | partia 1–32 | mute | przy zatrzymanym: ekran PARTS (później) |
 | 1–8, 9–16, 17–24, 25–32 | bank partii dla klawiszy i kontrolera | – |
-| pozycja, utwór, urządzenia, zakładki, UNDO, MENU | „Coming soon” | – |
+| utwór, zakładka SYSTEM | ekran FILES | – |
+| plik na liście | wybór, drugie dotknięcie = OPEN | – |
+| BACK | zamknij pytanie albo wróć do PLAY | – |
+| pozycja, urządzenia, pozostałe zakładki, UNDO, MENU | „Coming soon” | – |
 
 ### Klawiatura
 
@@ -199,14 +224,16 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | F9 / F10 | poprzedni / następny bank sekcji (puste są pomijane) |
 | F11 | fill bieżącej sekcji |
 | F12, Ctrl+1–6 | ekran PLAY, ekrany 1–6 |
-| ← / → | poprzednia / następna sekcja |
-| Delete | anuluj żądanie sekcji |
+| ← / → | poprzednia / następna sekcja; FILES: 6 plików wstecz / dalej |
+| Delete | anuluj żądanie sekcji; FILES: skasuj plik (i potwierdź) |
+| Enter | FILES: otwórz |
+| Ctrl+S | zapisz projekt |
 | 1–8 | mute partii 1–8 w banku |
 | 9 / 0, PgUp / PgDn | poprzedni / następny bank partii (Home / End = pierwszy / ostatni) |
-| ↑ ↓, + − | tempo ±1 BPM (Shift ±10, Ctrl ±0,01) |
+| ↑ ↓, + − | tempo ±1 BPM (Shift ±10, Ctrl ±0,01); ↑ ↓ na FILES: wybór pliku |
 | T | zmiana sekcji: takt / koniec sekcji |
 | K / L | metronom wł./wył. / wyjścia |
-| Esc | wstecz – **nie zatrzymuje już grania** |
+| Esc | wstecz (anuluj pytanie, wróć do PLAY) – **nie zatrzymuje już grania** |
 
 ### nanoKONTROL
 
@@ -238,6 +265,6 @@ wybór wyjść: L (MIDI + słuchawki → MIDI → słuchawki).
 
 1. Etap 2 rdzenia: Chord Track i transpozycja sekcji (FR-032), INIT (FR-005–FR-011), SysEx w klipach.
 2. FreeRTOS: zadania UI / pliki / USB, sekwencer zostaje w przerwaniu timera.
-3. Model danych utworu + odczyt/zapis SMF z microSD.
+3. Import i eksport SMF na karcie.
 4. Ekran: etapy 2–4 z `Othernfo/ux-claude/SeqH7-UX.md`.
 5. USB: device MIDI na CN17 (FS); mapa kontrolera MIDI do edycji (learn).
