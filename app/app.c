@@ -15,6 +15,7 @@
 #include "demo_pattern.h"
 #include "ctl_map.h"
 #include "ui.h"
+#include "touch.h"
 #include <stdio.h>
 #include <stdarg.h>
 
@@ -45,7 +46,7 @@ static uint8_t      act_level[SEQ_MIDI_PORTS][16];   /* 0..UI_LEVEL_MAX, fades o
 static uint32_t     act_at;
 
 static uint8_t      usb_flags;
-static bool         audio_failed;
+static bool         audio_failed, touch_panel;
 static uint32_t     dropped_seen, dropped_at;
 static bool         dropped_recent;
 
@@ -116,7 +117,7 @@ static void request_section(uint8_t s)
     else         say("Start section: %s", sec_name(s));
 }
 
-static void section_button(int button)
+static void section_button(int button)          /* 0..7 in the bank */
 {
     uint8_t slot = (uint8_t)(section_bank * CTL_BANK_SIZE + (unsigned)button);
     uint8_t s = seq_slot_section(song, slot);
@@ -180,9 +181,8 @@ static void cancel_request(void)
     seq_engine_cancel_request();
 }
 
-static void mute_button(int button)
+static void mute_part(uint8_t p)
 {
-    uint8_t p = (uint8_t)(part_bank * CTL_BANK_SIZE + (unsigned)button);
     if (p >= song->part_count) {
         say("Part %u is empty", p + 1u);
         return;
@@ -247,7 +247,7 @@ void app_command(const struct ctl_cmd *cmd)
     case CTL_SECTION_BANK:  step_section_bank(cmd->value); break;
     case CTL_FILL:          request_fill(); break;
     case CTL_CANCEL:        cancel_request(); break;
-    case CTL_MUTE_TOGGLE:   mute_button(cmd->value); break;
+    case CTL_MUTE_TOGGLE:   mute_part((uint8_t)(part_bank * CTL_BANK_SIZE + (unsigned)cmd->value)); break;
     case CTL_PART_BANK:     set_part_bank(part_bank + cmd->value); break;
     case CTL_PART_BANK_SET: set_part_bank(cmd->value); break;
     case CTL_SWITCH_MODE:   toggle_switch_mode(); break;
@@ -259,6 +259,71 @@ void app_command(const struct ctl_cmd *cmd)
     }
 }
 
+/* ---- touch ------------------------------------------------------------------ */
+
+static bool on_down(ui_target_t target, int arg)
+{
+    /* These act at once. While stopped, sections and parts wait for the finger
+     * to go up, because holding them means something else. */
+    if (target == UI_TRANSPORT) {
+        transport(!seq_engine_running());
+        return true;
+    }
+    if (!seq_engine_running()) return false;
+    if (target == UI_SECTION) { section_button(arg); return true; }
+    if (target == UI_PART)    { mute_part((uint8_t)arg); return true; }
+    return false;
+}
+
+static void on_tap(ui_target_t target, int arg)
+{
+    switch (target) {
+    case UI_POSITION:     say("Go to position: Coming soon"); break;
+    case UI_TEMPO:        say("Tempo: drag up or right = faster, down or left = slower"); break;
+    case UI_PROJECT:      say("FILES: Coming soon"); break;
+    case UI_SWITCH:       toggle_switch_mode(); break;
+    case UI_CLICK:        toggle_click(); break;
+    case UI_DEVICES:      say("DEVICES: Coming soon"); break;
+    case UI_NEXT:         cancel_request(); break;
+    case UI_FILL:         request_fill(); break;
+    case UI_SECTION:      section_button(arg); break;
+    case UI_SECTION_BANK: step_section_bank(1); break;
+    case UI_PART:         mute_part((uint8_t)arg); break;
+    case UI_PART_BANK:    set_part_bank(arg); break;
+    case UI_TAB:
+        if (arg < 6)       show_tab(arg);
+        else if (arg == 6) say("UNDO: Coming soon");
+        else if (arg == 7) say("MENU: Coming soon");
+        break;                                  /* BACK: nothing to close on PLAY */
+    default:              break;
+    }
+}
+
+static bool on_hold(ui_target_t target)
+{
+    switch (target) {
+    case UI_CLICK:        cycle_click_output(); return true;
+    case UI_SECTION_BANK: step_section_bank(-1); return true;
+    case UI_SECTION:      show_tab(1); return true;
+    case UI_PART:         show_tab(4); return true;
+    default:              return false;         /* still a tap when the finger goes up */
+    }
+}
+
+static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
+{
+    switch (e) {
+    case TOUCH_DOWN: return on_down(target, arg);
+    case TOUCH_TAP:  on_tap(target, arg); return true;
+    case TOUCH_HOLD: return on_hold(target);
+    case TOUCH_DRAG:
+        if (target != UI_TEMPO) return false;
+        nudge_tempo(steps * 100);
+        return true;
+    }
+    return false;
+}
+
 void app_usb_status(uint8_t flags)
 {
     uint8_t gone = usb_flags & (uint8_t)~flags;
@@ -267,11 +332,12 @@ void app_usb_status(uint8_t flags)
     if ((gone & APP_USB_MIDI) != 0u) {
         ctl_set_midi_map(ctl_midi_map());      /* forget held buttons and knob positions */
         notice = "NK DISCONNECTED";
-        notice2 = "control: keyboard";
+        notice2 = !touch_panel ? "control: keyboard" : (flags & APP_USB_KBD) != 0u ? "control: touch, keyboard" : "control: touch";
         notice_at = board_millis();
     } else if ((gone & APP_USB_KBD) != 0u) {
         notice = "KEYBOARD DISCONNECTED";
-        notice2 = "control: nanoKONTROL, USER button";
+        notice2 = !touch_panel ? "control: nanoKONTROL, USER button"
+                : (flags & APP_USB_MIDI) != 0u ? "control: touch, nanoKONTROL" : "control: touch";
         notice_at = board_millis();
     } else if ((come & (APP_USB_MIDI | APP_USB_KBD)) != 0u) {
         notice = 0;
@@ -343,6 +409,7 @@ static void draw(uint32_t now)
     }
     model.section_bank = section_bank;
     model.part_bank = part_bank;
+    model.touch = touch_panel;
     model.keyboard = (usb_flags & APP_USB_KBD) != 0u;
     model.controller = (usb_flags & APP_USB_MIDI) != 0u;
     model.controller2 = ctl_midi_map() == CTL_MIDI_NANOKONTROL2;
@@ -369,6 +436,7 @@ void app_init_song(const seq_song_t *s)
     for (uint8_t i = 0; i < BOARD_LED_COUNT; i++) {
         board_led(i, false);
     }
+    touch_reset();
     ui_invalidate();
     seq_engine_request_start();             /* play at power-up */
 }
@@ -410,6 +478,12 @@ void app_poll(void)
         if (raw) transport(!seq_engine_running());
     }
     if (ctl_midi_hold(now, &cmd)) app_command(&cmd);
+
+    board_touch_t fingers[BOARD_TOUCH_MAX];
+    int n = board_touch(fingers);
+    if (n < 0) touch_reset();                   /* a panel that stops answering is not a tap */
+    touch_panel = n >= 0;
+    touch_update(fingers, n > 0 ? n : 0, now, on_touch);
 
     leds(now);
     update_activity(now);

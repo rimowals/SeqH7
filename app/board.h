@@ -26,4 +26,11 @@ uint32_t  board_millis(void);
 uint16_t *board_fb(void);
 void      board_fb_flush(void);       /* frame complete, show it */
 
+/* Touch panel: every finger on the screen now, in screen pixels. id stays the
+ * same from the moment a finger comes down until it goes up. Returns how many
+ * (0..BOARD_TOUCH_MAX), or -1 when there is no touch panel. */
+#define BOARD_TOUCH_MAX  5u
+typedef struct { uint8_t id; int16_t x, y; } board_touch_t;
+int       board_touch(board_touch_t t[BOARD_TOUCH_MAX]);
+
 #endif /* BOARD_H */

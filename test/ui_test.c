@@ -26,9 +26,16 @@ static bool     redirect, fb_busy, button;
 static uint32_t ms, frames;
 static bool     led[BOARD_LED_COUNT];
 static int      tx_busy[SEQ_MIDI_PORTS];
+static board_touch_t finger[BOARD_TOUCH_MAX];
+static int      n_fingers = -1;             /* -1 = no touch panel */
 
 void      board_led(uint8_t i, bool on) { led[i] = on; }
 bool      board_button(void) { return button; }
+int       board_touch(board_touch_t t[BOARD_TOUCH_MAX])
+{
+    for (int i = 0; i < n_fingers; i++) t[i] = finger[i];
+    return n_fingers;
+}
 uint32_t  board_millis(void) { return ms; }
 uint16_t *board_fb(void) { return redirect ? fbs[2] : fb_busy ? 0 : back; }
 void      board_fb_flush(void)
@@ -294,11 +301,149 @@ static void test_commands(void)
     resync();
 }
 
+/* ---- touch ---- */
+
+static void down(int i, int x, int y)       /* finger i comes down or moves */
+{
+    finger[i].id = (uint8_t)(i + 3);
+    finger[i].x = (int16_t)x;
+    finger[i].y = (int16_t)y;
+    if (i >= n_fingers) n_fingers = i + 1;
+    poll(10); ticks(2);
+}
+static void up(void) { n_fingers = 0; poll(10); ticks(2); }
+static void tap(int x, int y) { down(0, x, y); up(); }
+static void hold(int x, int y, uint32_t t) { down(0, x, y); poll(t); ticks(2); }
+
+/* every point of the zones in makiety/strefy.csv gives the right target */
+static void test_zones(void)
+{
+    static const struct { int x, y, w, h; ui_target_t t; } z[] = {
+        { 4, 0, 88, 52, UI_TRANSPORT }, { 92, 0, 176, 52, UI_POSITION }, { 268, 0, 88, 52, UI_TEMPO },
+        { 356, 0, 176, 52, UI_PROJECT }, { 532, 0, 88, 52, UI_SWITCH }, { 620, 0, 88, 52, UI_CLICK },
+        { 708, 0, 88, 52, UI_DEVICES }, { 4, 56, 352, 84, UI_NONE }, { 356, 56, 352, 84, UI_NEXT },
+        { 708, 56, 88, 84, UI_FILL }, { 708, 142, 88, 64, UI_SECTION_BANK }, { 4, 406, 792, 24, UI_NONE },
+    };
+    int bad = 0, arg;
+    for (unsigned i = 0; i < sizeof z / sizeof z[0]; i++)
+        for (int y = z[i].y; y < z[i].y + z[i].h; y++) for (int x = z[i].x; x < z[i].x + z[i].w; x++)
+            if (ui_hit(x, y, &arg) != z[i].t || arg != 0) bad++;
+    for (int x = 4; x < 796; x++) {
+        int c = (x - 4) / 88;
+        for (int y = 142; y < 206; y++) if (c < 8 && (ui_hit(x, y, &arg) != UI_SECTION || arg != c)) bad++;
+        for (int y = 210; y < 402; y++) {
+            int r = (y - 210) / 48;
+            if (ui_hit(x, y, &arg) != (c < 8 ? UI_PART : UI_PART_BANK) || arg != (c < 8 ? r * 8 + c : r)) bad++;
+        }
+        for (int y = 432; y < 480; y++) if (ui_hit(x, y, &arg) != UI_TAB || arg != c) bad++;
+    }
+    CHECK(bad == 0, "%d points of the screen give a wrong zone", bad);
+    CHECK(ui_hit(0, 220, &arg) == UI_PART && arg == 0, "left edge of the screen = column 1");
+    CHECK(ui_hit(799, 479, &arg) == UI_TAB && arg == 8, "last point of the screen = BACK");
+}
+
+static void test_touch(void)
+{
+    seq_status_t st;
+    n_fingers = 0;
+    app_usb_status(0);
+    app_init_song(mock_song(10));
+    run(BAR / 2u);
+    check_screen("10-touch-only");
+    resync();
+
+    /* while playing these act when the finger comes down */
+    down(0, 136, 174); SAYS("Verse: enters at bar 3");
+    poll(700); ticks(2); SAYS("Verse: enters at bar 3");           /* holding adds nothing */
+    up();
+    seq_engine_status(&st);
+    CHECK(st.pending == 1, "section 2 waits (%u)", st.pending);
+    down(0, 500, 100); SAYS("Verse: enters at bar 3");             /* cancel only when it goes up */
+    up(); SAYS("Cancelled: Verse");
+    run(10);
+    tap(500, 100); SAYS("Nothing to cancel");
+    tap(750, 100); SAYS("Intro has no fill");
+    down(0, 48, 230); SAYS("Mute: 1 Bass");
+    CHECK(seq_engine_muted(0), "part 1 muted at once");
+    down(1, 136, 230); SAYS("Mute: 2 Lead");                       /* the first finger is still down */
+    down(2, 136, 280); SAYS("Mute: 10 Drums");                     /* any part, not only of the bank */
+    CHECK(seq_engine_muted(0) && seq_engine_muted(1) && seq_engine_muted(9), "three fingers: three mutes");
+    up();
+    CHECK(seq_engine_muted(0) && seq_engine_muted(1) && seq_engine_muted(9), "lifting changes nothing");
+    check_screen("11-touch-mutes");
+    resync();
+    tap(48, 230); SAYS("Unmute: 1 Bass");
+    tap(660, 260); SAYS("Part 16 is empty");
+
+    /* one finger lifted, the other keeps its zone (the list is re-ordered) */
+    down(0, 570, 20); down(1, 750, 280);
+    finger[0] = finger[1]; n_fingers = 1; poll(10); ticks(2); SAYS("Switch: at section end");
+    up(); SAYS("Keys and controller: parts 9–16");
+    tap(570, 20); SAYS("Switch: at next bar");
+
+    /* banks */
+    tap(750, 170); SAYS("Sections 9–16");
+    hold(750, 170, 650); SAYS("Sections 1–8");
+    up(); SAYS("Sections 1–8");
+
+    /* sliding off the button calls it off */
+    tap(660, 20); SAYS("Metronome: on, MIDI + headphones");
+    down(0, 660, 20); down(0, 660, 150); up(); SAYS("Metronome: on, MIDI + headphones");
+    hold(660, 20, 650); SAYS("Metronome: MIDI only");
+    up(); SAYS("Metronome: MIDI only");
+    tap(660, 20); SAYS("Metronome: off");
+
+    /* tempo: 8 px = 1 BPM, up or right is faster; also outside the field */
+    cmd(CTL_TEMPO_DELTA, 12000 - app_tempo());
+    uint16_t t = app_tempo();
+    down(0, 310, 30); down(0, 310, 24);
+    CHECK(app_tempo() == t, "6 px: nothing");
+    down(0, 310, 14); CHECK(app_tempo() == t + 200, "16 px up: +2 (%u)", app_tempo());
+    down(0, 310, 18); down(0, 310, 13); CHECK(app_tempo() == t + 200, "a trembling finger changes nothing");
+    down(0, 394, 14); CHECK(app_tempo() == t + 1200, "84 px right: +10 (%u)", app_tempo());
+    down(0, 310, 190); CHECK(app_tempo() == t - 2000, "160 px down: -20 (%u)", app_tempo());
+    char msg[96]; strcpy(msg, app_message());
+    up(); SAYS(msg);
+
+    /* tabs and fixed buttons */
+    tap(136, 450); SAYS("SECTIONS: Coming soon");
+    tap(570, 450); SAYS("UNDO: Coming soon");
+    tap(660, 450); SAYS("MENU: Coming soon");
+    run(2500);
+    tap(48, 450); tap(750, 450); tap(100, 100);
+    CHECK(app_message()[0] == 0, "PLAY, BACK and NOW do nothing here");
+
+    /* stopped: holding a section or part is not a tap */
+    down(0, 48, 20); SAYS("Stop"); up(); run(5);
+    CHECK(!seq_engine_running(), "stopped by touch");
+    hold(224, 174, 100); SAYS("Stop"); up(); SAYS("Start section: Chorus");
+    hold(48, 174, 650); SAYS("SECTIONS: Coming soon"); up(); run(5);
+    seq_engine_status(&st);
+    CHECK(st.section == 2, "holding does not change the start section (%u)", st.section);
+    bool was = seq_engine_muted(2);
+    hold(224, 230, 650); SAYS("PARTS: Coming soon"); up();
+    CHECK(seq_engine_muted(2) == was, "holding does not mute");
+    tap(224, 230);
+    CHECK(seq_engine_muted(2) != was, "a tap does");
+
+    /* start, fill */
+    tap(48, 20); SAYS("Play: Chorus");
+    run(50);
+    CHECK(seq_engine_running(), "started by touch");
+
+    /* the panel stops answering with a finger on it: not a tap */
+    bool end = seq_engine_switch_mode() == SEQ_SWITCH_END;
+    down(0, 570, 20); n_fingers = -1; poll(10); n_fingers = 0; poll(10);
+    CHECK((seq_engine_switch_mode() == SEQ_SWITCH_END) == end, "a lost panel is not a tap");
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
     test_screens();
     test_commands();
+    test_zones();
+    test_touch();
     app_init();                             /* the built-in demo */
     run(500);
     check_screen("demo");

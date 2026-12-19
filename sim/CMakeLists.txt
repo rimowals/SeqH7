@@ -14,6 +14,7 @@ set(SHARED_SRC
     ${ROOT}/app/app.c
     ${ROOT}/app/ui.c
     ${ROOT}/app/gfx.c
+    ${ROOT}/app/touch.c
     ${ROOT}/app/ui_font_data.c
 )
 

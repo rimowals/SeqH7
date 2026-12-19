@@ -180,7 +180,7 @@ static void z_next(int arg)
     } else {
         gfx_frame(356, 56, 348, 82, 2, C_PANEL2);
         gfx_text(368, 68, 32, C_EMPTY, GFX_LEFT, 0, "—");
-        gfx_text(368, 110, 16, C_DIM, GFX_LEFT, 0, "choose a section: F1–F8");
+        gfx_text(368, 110, 16, C_DIM, GFX_LEFT, 0, m->touch ? (m->keyboard ? "tap a section or F1–F8" : "tap a section") : "choose a section: F1–F8");
     }
 }
 
@@ -312,10 +312,12 @@ static void z_ribbon(int arg)
     const char *t = !m->controller ? "F1–F8: SECTIONS | 1–8: MUTE | F11: FILL | Up/Down: TEMPO"
                   : m->controller2 ? "S: SECTIONS | M: MUTE | SET + knob 8: TEMPO"
                                    : "upper: SECTIONS | lower: MUTE | knob 9: TEMPO";
+    bool tap = m->touch && !m->controller && !m->keyboard;
+    if (tap) t = "tap: SECTIONS, MUTE, FILL | drag: TEMPO | tap NEXT: cancel";
     int w = m->controller ? 28 : 36;
     gfx_rect(4, 406, 792, 24, C_PANEL1);
     gfx_rect(4, 406, w, 24, C_CYAN);
-    gfx_text(4 + w / 2, 410, 16, C_BLACK, GFX_CENTER, 0, m->controller ? "NK" : "KEY");
+    gfx_text(4 + w / 2, 410, 16, C_BLACK, GFX_CENTER, 0, m->controller ? "NK" : tap ? "TAP" : "KEY");
     gfx_text(w + 12, 410, 16, C_DIM, GFX_LEFT, 0, t);
 }
 
@@ -373,6 +375,28 @@ static zone_t zone(int i, int *arg)
         z = (zone_t){ (int16_t)col(*arg % 8), (int16_t)(210 + 48 * (*arg / 8) + y0[k]), 88, h[k], z_part };
     }
     return z;
+}
+
+ui_target_t ui_hit(int x, int y, int *arg)
+{
+    static const struct { void (*draw)(int); ui_target_t target; } map[] = {
+        { z_transport, UI_TRANSPORT }, { z_position, UI_POSITION }, { z_tempo, UI_TEMPO }, { z_project, UI_PROJECT },
+        { z_switch, UI_SWITCH }, { z_click, UI_CLICK }, { z_devices, UI_DEVICES }, { z_next, UI_NEXT }, { z_fill, UI_FILL },
+        { z_section, UI_SECTION }, { z_section_bank, UI_SECTION_BANK }, { z_part, UI_PART },
+        { z_part_bank, UI_PART_BANK }, { z_tab, UI_TAB },
+    };
+    if (x < 4) x = 4;                               /* the margins belong to columns 1 and 9 */
+    if (x > 795) x = 795;
+    for (int i = 0; i < Z_ACT + N_PARTS; i++) {
+        zone_t z = zone(i, arg);
+        if (x < z.x || x >= z.x + z.w || y < z.y || y >= z.y + z.h) continue;
+        for (unsigned k = 0; k < sizeof map / sizeof map[0]; k++) {
+            if (map[k].draw == z.draw) return map[k].target;
+        }
+        break;
+    }
+    *arg = 0;
+    return UI_NONE;
 }
 
 /* ---- frames -------------------------------------------------------------------------------- */

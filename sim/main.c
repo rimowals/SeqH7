@@ -17,6 +17,7 @@
  * drum note and controller names.
  *
  * Keys: the same map as a USB keyboard on the board (core/src/ctl_map.c).
+ *       The mouse on the LCD is a finger on the touch panel.
  *       Backspace = clear the MIDI monitor. The USER button: mouse.
  * The "device" click plays on the PC sound card (on the board: codec + headset jack).
  * OUT-A and OUT-B both go to the selected Windows port.
@@ -78,6 +79,24 @@ bool      board_button(void)   { return button_down; }
 uint32_t  board_millis(void)   { return (uint32_t)GetTickCount64(); }
 uint16_t *board_fb(void)       { return fb; }
 void      board_fb_flush(void) { fb_dirty = true; }
+
+static bool finger_down;                    /* left mouse button on the LCD = one finger */
+static int  finger_x, finger_y;
+int board_touch(board_touch_t t[BOARD_TOUCH_MAX])
+{
+    if (!finger_down) return 0;
+    t[0].id = 0;
+    t[0].x = (int16_t)finger_x;
+    t[0].y = (int16_t)finger_y;
+    return 1;
+}
+
+static void finger_at(LPARAM lp)            /* outside the LCD: its nearest edge */
+{
+    int x = (short)LOWORD(lp) - LCD_X, y = (short)HIWORD(lp) - LCD_Y;
+    finger_x = x < 0 ? 0 : x >= (int)BOARD_FB_W ? (int)BOARD_FB_W - 1 : x;
+    finger_y = y < 0 ? 0 : y >= (int)BOARD_FB_H ? (int)BOARD_FB_H - 1 : y;
+}
 
 /* ---- instrument definitions (.ins) ------------------------------------------- */
 
@@ -771,12 +790,28 @@ static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         if (x >= PANEL_X && x < PANEL_X + 140 && y >= LCD_Y + 40 && y < LCD_Y + 76) {
             button_down = true;
             SetCapture(w);
+        } else if (x >= LCD_X && x < LCD_X + (int)BOARD_FB_W && y >= LCD_Y && y < LCD_Y + (int)BOARD_FB_H) {
+            finger_at(lp);
+            finger_down = true;
+            SetCapture(w);
+            app_poll();                     /* a click shorter than the timer period counts too */
         }
         return 0;
     }
+    case WM_MOUSEMOVE:
+        if (finger_down) finger_at(lp);
+        return 0;
     case WM_LBUTTONUP:
+        if (finger_down) finger_at(lp);
+        if (finger_down) app_poll();
+        ReleaseCapture();                   /* WM_CAPTURECHANGED follows */
+        return 0;
+    case WM_CAPTURECHANGED:
         button_down = false;
-        ReleaseCapture();
+        if (finger_down) {
+            finger_down = false;
+            app_poll();
+        }
         return 0;
     case WM_COMMAND: {
         int id = LOWORD(wp);

@@ -1,0 +1,84 @@
+/*
+ * touch.c - see touch.h.
+ */
+#include "touch.h"
+
+typedef enum { IDLE = 0, PRESSED, DRAGGED, DONE } phase_t;
+
+typedef struct {
+    phase_t     phase;
+    uint8_t     id;
+    ui_target_t target;
+    int         arg;
+    int16_t     x, y;           /* last position */
+    int         anchor;         /* x - y where the last drag step was made */
+    uint32_t    since;
+} finger_t;
+
+static finger_t fingers[BOARD_TOUCH_MAX];
+
+static bool on_target(const finger_t *f)
+{
+    int arg;
+    return ui_hit(f->x, f->y, &arg) == f->target && arg == f->arg;
+}
+
+static const board_touch_t *find(const board_touch_t *t, int n, uint8_t id)
+{
+    for (int i = 0; i < n; i++) if (t[i].id == id) return &t[i];
+    return 0;
+}
+
+void touch_reset(void)
+{
+    for (unsigned i = 0; i < BOARD_TOUCH_MAX; i++) {
+        if (fingers[i].phase != IDLE) fingers[i].phase = DONE;
+    }
+}
+
+void touch_update(const board_touch_t *t, int n, uint32_t now, touch_handler_t handler)
+{
+    /* fingers already known */
+    for (unsigned i = 0; i < BOARD_TOUCH_MAX; i++) {
+        finger_t *f = &fingers[i];
+        if (f->phase == IDLE) continue;
+        const board_touch_t *p = find(t, n, f->id);
+        if (p == 0) {
+            bool tap = f->phase == PRESSED && on_target(f);
+            f->phase = IDLE;
+            if (tap) (void)handler(TOUCH_TAP, f->target, f->arg, 0);
+            continue;
+        }
+        f->x = p->x;
+        f->y = p->y;
+        if (f->phase == DONE) continue;
+
+        /* the anchor follows in whole steps, so a trembling finger does not
+         * jump between two values */
+        int steps = (f->x - f->y - f->anchor) / TOUCH_DRAG_STEP;
+        if (steps != 0) {
+            f->anchor += steps * TOUCH_DRAG_STEP;
+            if (handler(TOUCH_DRAG, f->target, f->arg, steps)) f->phase = DRAGGED;
+        }
+        if (f->phase == PRESSED && (uint32_t)(now - f->since) >= TOUCH_HOLD_MS && on_target(f)) {
+            if (handler(TOUCH_HOLD, f->target, f->arg, 0)) f->phase = DONE;
+        }
+    }
+    /* new ones */
+    for (int k = 0; k < n; k++) {
+        finger_t *slot = 0;
+        bool known = false;
+        for (unsigned i = 0; i < BOARD_TOUCH_MAX; i++) {
+            if (fingers[i].phase == IDLE) { if (slot == 0) slot = &fingers[i]; }
+            else if (fingers[i].id == t[k].id) known = true;
+        }
+        if (known || slot == 0) continue;
+        slot->id = t[k].id;
+        slot->x = t[k].x;
+        slot->y = t[k].y;
+        slot->anchor = slot->x - slot->y;
+        slot->since = now;
+        slot->target = ui_hit(slot->x, slot->y, &slot->arg);
+        slot->phase = slot->target == UI_NONE || handler(TOUCH_DOWN, slot->target, slot->arg, 0) ? DONE : PRESSED;
+    }
+}

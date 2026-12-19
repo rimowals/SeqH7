@@ -23,6 +23,7 @@ typedef struct {
     uint8_t       section_bank;     /* 0..7 */
     uint8_t       part_bank;        /* 0..3, the bank the controller and keys act on */
     uint8_t       level[SEQ_MAX_PARTS];  /* 0..UI_LEVEL_MAX */
+    bool          touch;            /* there is a touch panel */
     bool          keyboard, controller, controller2, audio_failed;
     const char   *message;          /* NULL or "" = show the controller bar */
     const char   *notice, *notice2; /* device notice in the NEXT field, or NULL */
@@ -33,5 +34,20 @@ void ui_draw(const ui_model_t *m);
 
 /* Forget what is on the screen: the next ui_draw() draws everything. */
 void ui_invalidate(void);
+
+/* Zones that react to a finger. */
+typedef enum {
+    UI_NONE = 0,
+    UI_TRANSPORT, UI_POSITION, UI_TEMPO, UI_PROJECT, UI_SWITCH, UI_CLICK, UI_DEVICES,
+    UI_NEXT, UI_FILL,
+    UI_SECTION,                     /* arg: 0..7 in the bank shown */
+    UI_SECTION_BANK,
+    UI_PART,                        /* arg: part 0..31 */
+    UI_PART_BANK,                   /* arg: bank 0..3 */
+    UI_TAB                          /* arg: 0..5 screens, 6 UNDO, 7 MENU, 8 BACK */
+} ui_target_t;
+
+/* The zone at a point of the screen; *arg is 0 when the zone has none. */
+ui_target_t ui_hit(int x, int y, int *arg);
 
 #endif /* UI_H */
