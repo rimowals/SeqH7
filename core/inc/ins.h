@@ -57,6 +57,7 @@ typedef struct {
     int16_t   base;               /* list index, INS_NONE, or a built-in */
     uint8_t   kind;               /* ins_list_kind_t */
     uint8_t   file;
+    int16_t   next;               /* the earlier list with the same hash of the name */
     uint32_t  first, count;       /* range in pairs[] */
 } ins_list_t;
 
@@ -146,6 +147,7 @@ bool     ins_bank_at(const ins_db_t *db, int32_t instr, uint32_t index,
 /* All sounds of an instrument, for a list to choose from: those written in the
  * lists of its banks, and the inherited ones (BasedOn) only for bank 0 or *,
  * because a variation bank inherits what the device plays instead of it.
+ * The names of the built-in lists "0..127" and "1..128" are empty.
  * Returns how many; at most max are stored. */
 typedef struct {
     int32_t     bank;                       /* MSB*128+LSB or INS_ANY */

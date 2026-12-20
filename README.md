@@ -238,8 +238,15 @@ Niebieski pasek pod grupą pokazuje, gdzie jest obecne brzmienie partii.
 - Klawisze: strzałki = brzmienia, Home i End = poprzednia i następna grupa, `[` `]` = pole, `+` `−` = wartość.
 - INIT wszystkich partii idzie też po otwarciu projektu. Brzmienie zapisuje się w projekcie razem z nazwą.
 - Zestawy perkusyjne GM, GS i SD1000 grają tylko na kanale 10 (program o tym przypomina); w XG na każdym.
-- Listy są wbudowane w program z plików `instruments/*.ins` (Cakewalk). Po zmianie pliku uruchom `tools/ins2c.ps1`
-  i skompiluj program. Wczytywanie własnych plików `.ins` z karty: jeszcze nie ma.
+- **Własne listy:** skopiuj pliki `.ins` (Cakewalk / SONAR) na kartę do folderu `/seqh7`, obok projektów. Są czytane
+  przy starcie i po włożeniu karty („Card ready: 3 lists of sounds”) i pojawiają się w LIST za wbudowanymi. Zostają
+  w pamięci po wyjęciu karty.
+  - Jeden plik może mieć wiele instrumentów; do 64 plików po najwyżej 4 MB, w ANSI albo UTF-8.
+  - Instrument o tej samej nazwie co wbudowany (np. „GS”) zastępuje go. „X Drums” to zestawy perkusyjne listy „X”.
+  - Grupy to banki z pliku; przy małych bankach rodziny GM albo zakresy programów 1-8, 9-16… Program z oznaczeniem
+    `Drum[…]=1` trafia do „Drum kits”.
+  - Jeśli pliku zabraknie, partia nadal wysyła zapisane brzmienie, tylko lista jest niedostępna.
+- Listy wbudowane powstają z plików `instruments/*.ins`. Po zmianie pliku uruchom `tools/ins2c.ps1` i skompiluj program.
 
 ### Ekran FILES (zakładka SYSTEM) i karta SD
 
@@ -354,7 +361,7 @@ wybór wyjść: L (MIDI + słuchawki → MIDI → słuchawki).
 
 ## Następne kroki
 
-1. Etap 2 rdzenia: Chord Track i transpozycja sekcji (FR-032), listy brzmień `.ins` z karty SD, SysEx w klipach.
+1. Etap 2 rdzenia: Chord Track i transpozycja sekcji (FR-032), SysEx w klipach.
 2. FreeRTOS: zadania UI / pliki / USB, sekwencer zostaje w przerwaniu timera.
 3. Import i eksport SMF na karcie.
 4. Ekran: etapy 2–4 z `Othernfo/ux-claude/SeqH7-UX.md`.

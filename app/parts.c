@@ -18,7 +18,7 @@ static int     param = UI_PP_CHANNEL;
 static struct { int param; uint8_t part; uint32_t at; } last;       /* for joining undo steps */
 static struct { int param, sum; value_source_t from; } turn;
 
-static int     group, page;         /* of the sounds shown on INIT */
+static int     group, group_page, page;        /* of the sounds shown on INIT */
 static int     sound = -1;          /* the part's one in the opened list */
 static struct { uint8_t part, sound, msb, lsb, program; int list; char name[SEQ_LIST_BYTES]; } seen = { .part = SEQ_NONE };
 static bool    on_init;
@@ -35,6 +35,15 @@ void parts_reset(void)
     sel = 0u;
     last.param = turn.param = -1;
     seen.part = SEQ_NONE;
+}
+
+void parts_new_lists(void) { seen.part = SEQ_NONE; }
+
+static void show_group(int g)
+{
+    group = g;
+    group_page = g / UI_GROUP_ROWS(sounds_groups());
+    page = 0;
 }
 
 /* INIT shows the place of the part's sound when the part or its sound changes. */
@@ -57,12 +66,11 @@ static void follow_sound(void)
     memcpy(seen.name, p->list, sizeof seen.name);
     sound = sounds_find(p);
     if (sound >= 0) {
-        group = sounds_at(sound)->group;
+        show_group(sounds_at(sound)->group);
         int first = sounds_group_first(group), n = sounds_group_first(group + 1) - first;
         page = (sound - first) / UI_SOUND_ROWS(n);
     } else {
-        group = p->channel == 9u ? sounds_groups() - 1 : 0;         /* the kits are the last group */
-        page = 0;
+        show_group(p->channel == 9u && sounds_is_kit(sounds_count() - 1) ? sounds_groups() - 1 : 0);
     }
 }
 
@@ -73,6 +81,7 @@ void parts_model(ui_model_t *m)
     m->part_param = param;
     follow_sound();
     m->sound_group = group;
+    m->sound_group_page = group_page;
     m->sound_page = page;
     m->sound = sound;
 }
@@ -280,10 +289,8 @@ static void take_sound(seq_part_t *v, int i)
     v->msb = s->msb;
     v->lsb = s->lsb;
     v->program = s->program;
-    memset(v->list, 0, sizeof v->list);
-    memset(v->sound_name, 0, sizeof v->sound_name);
-    snprintf(v->list, sizeof v->list, "%.*s", (int)sizeof v->list - 1, sounds_list_name(sounds_opened()));
-    snprintf(v->sound_name, sizeof v->sound_name, "%.*s", (int)sizeof v->sound_name - 1, s->name);
+    sounds_copy_name(v->list, sizeof v->list, sounds_list_name(sounds_opened()));
+    sounds_copy_name(v->sound_name, sizeof v->sound_name, s->name);
 }
 
 static void open_list(int l)
@@ -304,11 +311,11 @@ static void set_sound(int i)
 
 void parts_next(int dir) { follow_bank(); go_to(limit(sel + dir, 0, app_song()->part_count - 1)); }
 
-void parts_group(int g)
+void parts_group(int cell)
 {
-    if (g < 0 || g >= sounds_groups()) return;
-    group = g;
-    page = 0;
+    int n = sounds_groups(), rows = UI_GROUP_ROWS(n), g = group_page * rows + cell;
+    if (cell >= rows)   group_page = (group_page + 1) % ((n + rows - 1) / rows);
+    else if (g < n)     show_group(g);
 }
 
 void parts_sound_page(int dir)
@@ -330,7 +337,7 @@ void parts_first_sound(int dir)
 {
     if (!exists()) return;
     follow_sound();
-    group = limit(group + dir, 0, sounds_groups() - 1);
+    show_group(limit(group + dir, 0, sounds_groups() - 1));
     set_sound(sounds_group_first(group));
 }
 

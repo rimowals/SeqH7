@@ -2,8 +2,8 @@
 
 Każdy plik `*.ins` z tego folderu jest wczytywany przy starcie symulatora
 (menu *Definicja → Wczytaj ponownie* bez restartu). Cztery poniższe są też
-wbudowane w program (ekran INIT) przez `tools/ins2c.ps1`. Wczytywanie
-innych z karty microSD będzie później.
+wbudowane w program (ekran INIT) przez `tools/ins2c.ps1`. Inne pliki
+skopiuj na kartę microSD do folderu `/seqh7`.
 
 - `gm.ins` – General MIDI + perkusja GM (szablon do własnych plików).
 - `gs.ins` – Roland GS, brzmienia SC-88 z wariantami (bank w CC 0), według

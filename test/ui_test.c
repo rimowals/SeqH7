@@ -16,6 +16,7 @@
 #include "seq_engine.h"
 #include "mock_song.h"
 #include "sounds.h"
+#include "parts.h"
 #include "demo_pattern.h"
 
 #define BAR (4u * SEQ_PPQN)
@@ -906,6 +907,106 @@ static void test_part_screen(void)
     projects_delete("Bossa 01");
 }
 
+/* ---- lists of sounds from the card ---- */
+
+static void ins_file(const char *name, const char *text) { storage_write(name, (const uint8_t *)text, (uint32_t)strlen(text)); }
+
+static void card_in(void)
+{
+    card_state = STORAGE_NO_CARD; run(400); poll(300);
+    card_state = STORAGE_READY; run(400); poll(300); poll(10);
+}
+
+static void test_card_lists(void)
+{
+    static char big[300000];
+    int arg;
+    size_t n;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(BAR / 2u);
+    tap(400, 450); tap(750, 230);
+    card_in(); SAYS("Card ready");                                  /* no files: the built-in lists stay */
+    CHECK(sounds_lists() == 4, "%d lists", sounds_lists());
+
+    /* a synthesizer with many banks, names with a common start, code page 1252, kits by Drum[] */
+    n = (size_t)sprintf(big, ".Patch Names\r\n");
+    for (int b = 0; b < 22; b++) {
+        n += (size_t)sprintf(big + n, "[JV-1080 Set %c]\r\n", 'A' + b);
+        for (int k = 0; k < 128; k++) n += (size_t)sprintf(big + n, "%d=%s %c%03d\r\n", k, k == 1 ? "Caf\xe9" : "Tone", 'A' + b, k + 1);
+    }
+    n += (size_t)sprintf(big + n, ".Instrument Definitions\r\n[Roland JV-1080 (Studio)]\r\nBankSelMethod=0\r\n");
+    for (int b = 0; b < 22; b++) n += (size_t)sprintf(big + n, "Patch[%d]=JV-1080 Set %c\r\n", 81 * 128 + b, 'A' + b);
+    sprintf(big + n, "Drum[%d,*]=1\r\n", 81 * 128 + 21);
+    ins_file("JV.INS", big);
+    /* numbers only; "X Drums" without an X; an own GM replaces the built-in one and keeps its kit */
+    ins_file("other.ins", ".Patch Names\n[My]\n0=Upright\n1=\n[Kits]\n0=Kit One\n.Note Names\n[N]\n1=x\n.Instrument Definitions\n"
+             "[Plain Synth]\nPatch[*]=1..128\n[Foo Drums]\nPatch[*]=Kits\n[GM]\nPatch[*]=My\n[Only Notes]\nKey[*,*]=N\n");
+    ins_file("._JV.ins", "rubbish");
+    card_in(); SAYS("Card ready: 4 lists of sounds");
+    CHECK(sounds_lists() == 7, "%d lists", sounds_lists());
+    CHECK(sounds_find_list("GM") >= 3 && sounds_find_list("Only Notes") < 0, "the GM of the card replaces the built-in one");
+
+    hold(48, 80, 650); up(); check_screen("60-card-lists"); resync();
+    tap(750, 450);
+    tap(48, 130); run(60); setup_sent[0] = 0;
+    sounds_open(sounds_find_list("Roland JV-1080 (Studio)"));
+    parts_new_lists(); poll(10); poll(10); resync();
+    CHECK(sounds_count() == 22 * 128 && sounds_groups() == 22, "%d sounds, %d groups", sounds_count(), sounds_groups());
+    CHECK(strcmp(sounds_group_name(0), "A") == 0 && strcmp(sounds_group_name(21), "Drum kits") == 0, "%s %s", sounds_group_name(0), sounds_group_name(21));
+    CHECK(strcmp(sounds_at(1)->name, "Cafe A002") == 0, "code page: %s", sounds_at(1)->name);
+    check_screen("61-many-groups"); resync();
+    CHECK(ui_hit(220, 370, &arg) == UI_SOUND_GROUP && arg == 17, "More");
+    tap(220, 370); check_screen("62-more-groups"); resync();
+    tap(48, 130);                                                   /* group 18: R */
+    tap(570, 130); SENT("A1 0=81 A1 32=17 A1 P1 ");
+    CHECK(strcmp(playing_song()->parts[0].list, "Roland JV-1080 (Studio)") == 0, "%s", playing_song()->parts[0].list);
+
+    /* another part and back: its list and the page with its group */
+    key(0x4E, 0); key(0x4B, 0); check_screen("63-back"); resync();
+
+    sounds_open(sounds_find_list("Plain Synth"));
+    CHECK(sounds_count() == 128 && sounds_groups() == 16 && strcmp(sounds_at(9)->name, "Program 10") == 0 &&
+          strcmp(sounds_group_name(1), "9-16") == 0, "numbers: %d %s %s", sounds_count(), sounds_at(9)->name, sounds_group_name(1));
+    sounds_open(sounds_find_list("GM"));
+    CHECK(sounds_count() == 3 && strcmp(sounds_at(0)->name, "Upright") == 0 && sounds_is_kit(2), "own GM: %d", sounds_count());
+
+    /* the card goes away: the lists stay; trouble with a file is said, the others work */
+    card_state = STORAGE_NO_CARD; run(400); poll(300);
+    CHECK(sounds_lists() == 7, "without the card");
+    storage_write("a16.ins", (const uint8_t *)"\xff\xfe.\0", 4);
+    card_state = STORAGE_READY; run(400); poll(300); poll(10);
+    SAYS("Lists: a16.ins: is in UTF-16, save it as ANSI or UTF-8");
+    CHECK(sounds_lists() == 7, "the good files");
+    ins_file("a16.ins", "hello");
+    card_in(); SAYS("Lists: a16.ins: no instruments in it");
+    storage_remove("a16.ins"); storage_remove("JV.INS"); storage_remove("other.ins"); storage_remove("._JV.ins");
+    ins_file("x.ins", ".Patch Names\n[P]\n0=P\n.Instrument Definitions\n[New One]\nPatch[*]=P\n");
+    card_in(); SAYS("Card ready: 1 list of sounds");
+    /* the list of part 1 is gone, its sound stays and is sent */
+    setup_sent[0] = 0;
+    tap(750, 320); SENT("A1 0=81 A1 32=17 A1 P1 ");
+    check_screen("64-list-missing"); resync();
+
+    /* anything in a file: no crash */
+    uint32_t seed = 1;
+    for (int r = 0; r < 60; r++) {
+        for (n = 0; n < 3000; n++) {
+            seed = seed * 1103515245u + 12345u;
+            big[n] = "[]=.,*0129\n\n\r\xc3\xa9PK; "[(seed >> 16) % 21u];
+        }
+        n = 0;
+        memcpy(big + 100, "\n.Patch Names\n[P]\n0=", 21); memcpy(big + 1500, "\n.Instrument Definitions\n[Q]\nPatch[*]=P\nPatch[", 48);
+        storage_write("x.ins", (const uint8_t *)big, 3000);
+        char why[120];
+        (void)sounds_load_card(why, sizeof why);
+        for (int l = 0; l < sounds_lists(); l++) sounds_open(l);
+    }
+    storage_remove("x.ins");
+    parts_new_lists();
+    card_state = STORAGE_NO_CARD;
+}
+
 /* ---- INIT ---- */
 
 static void test_init_screen(void)
@@ -1049,6 +1150,7 @@ int main(int argc, char **argv)
     test_sections();
     test_part_screen();
     test_init_screen();
+    test_card_lists();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

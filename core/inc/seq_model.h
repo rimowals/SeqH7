@@ -20,7 +20,7 @@
 
 #define SEQ_NONE 0xFFu      /* no section / no fill */
 #define SEQ_MAX_TRANSPOSE 48
-#define SEQ_LIST_BYTES  16u     /* with the terminating zero */
+#define SEQ_LIST_BYTES  32u     /* with the terminating zero */
 #define SEQ_SOUND_BYTES 24u
 #define SEQ_SOUND_PROGRAM 1u
 #define SEQ_SOUND_MSB     2u    /* CC 0 before the program change */

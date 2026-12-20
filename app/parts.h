@@ -22,7 +22,8 @@ void parts_end(int dir);
 /* The INIT view: what the instrument plays with. */
 void parts_view(bool init);                     /* this view opens: its fields can be changed */
 void parts_next(int dir);                       /* the part before or after */
-void parts_group(int group);                    /* show these sounds */
+void parts_group(int cell);                     /* 0..17: show these sounds, or more groups */
+void parts_new_lists(void);                     /* sounds.h has read them again */
 void parts_sound_page(int dir);
 void parts_tap_sound(int cell);                 /* 0..11: choose and send it, or the next page */
 void parts_first_sound(int dir);                /* of the group before or after */
