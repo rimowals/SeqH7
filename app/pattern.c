@@ -188,8 +188,9 @@ void pattern_next_part(int dir)
 {
     uint8_t s, p;
     chosen(&s, &p);
-    int n = app_song()->part_count;
-    sections_choose_pattern(s, (uint8_t)(p >= n ? 0 : (p + n + dir) % n));
+    int n = app_song()->part_count, places = n < (int)SEQ_MAX_PARTS ? n + 1 : n;
+    if (p > n) p = (uint8_t)n;
+    sections_choose_pattern(s, (uint8_t)((p + places + dir) % places));
 }
 
 void pattern_key(int row, bool down)
@@ -209,6 +210,20 @@ void pattern_key(int row, bool down)
 size_t pattern_memory_size(void)   { return rec_memory_size(); }
 void   pattern_init(void *memory)  { rec_init(memory); }
 bool   pattern_armed(void)         { return rec.state != REC_OFF; }
+
+/* A part after the last one, which is chosen then. */
+static bool make_part(void)
+{
+    uint8_t s, p;
+    chosen(&s, &p);
+    p = edit_new_part();
+    if (p == SEQ_NONE) { app_say("New part: %s", edit_error()); return false; }
+    app_edited();
+    sections_choose_pattern(s, p);
+    const seq_part_t *part = &app_song()->parts[p];
+    app_say("New: %s on OUT-%c, channel %u", seq_part_name(app_song(), p), 'A' + part->port, part->channel + 1u);
+    return true;
+}
 
 static bool plays_here(const seq_status_t *st) { return st->running && st->section == rec.section; }
 
@@ -303,6 +318,8 @@ void pattern_record(void)
     seq_status_t st;
     if (rec.state == REC_ON)    { pattern_finish(); return; }
     if (rec.state == REC_ARMED) { off(); app_say("REC off"); return; }
+    chosen(&s, &p);
+    if (p >= app_song()->part_count && !make_part()) return;
     chosen(&s, &p);
     if (!arm(s, p)) return;
     seq_engine_status(&st);
@@ -459,9 +476,9 @@ static const char *where(uint32_t tick)         /* "3.2.000" */
 static bool may_edit(void)
 {
     uint8_t s, p;
+    if (rec.state == REC_ON)         { app_say("End recording first"); return false; }
     chosen(&s, &p);
     if (p >= app_song()->part_count) { app_say("Part %u is empty", p + 1u); return false; }
-    if (rec.state == REC_ON)         { app_say("End recording first"); return false; }
     return true;
 }
 
@@ -502,14 +519,39 @@ static bool change_note(const seq_clip_t *from, int drop, const seq_event_t *add
     return keep(n, length, what, join);
 }
 
+void pattern_new_part(void)
+{
+    if (rec.state == REC_ON) app_say("End recording first");
+    else                     (void)make_part();
+}
+
+void pattern_new(void)
+{
+    uint8_t s, p;
+    if (rec.state == REC_ON) { app_say("End recording first"); return; }
+    if (clip() != 0)         { app_say("There is a pattern here already"); return; }
+    chosen(&s, &p);
+    bool part = p >= app_song()->part_count;
+    if (part && !make_part()) return;
+    last.field = -1;
+    if (edit_clip_space(0u) == 0) { app_say("PATTERN: %s", edit_error()); return; }
+    if (!keep(0u, length_of(0), "new pattern", part)) return;          /* with the part: one undo step */
+    chosen(&s, &p);
+    app_say("New pattern: %s, %d bar%s, no notes yet", place(s, p), new_bars, new_bars == 1 ? "" : "s");
+}
+
 /* Enter or the second touch. */
 static void insert_note(void)
 {
+    uint8_t s, p;
+    chosen(&s, &p);
+    bool part = p >= app_song()->part_count;
+    if (part && (rec.state == REC_ON || !make_part())) return;
     uint32_t length = length_of(clip());
     seq_event_t e = { cell(), new_gate < length ? new_gate : length, 0x90u, (uint8_t)cur_note, (uint8_t)new_velocity };
     if (!may_edit()) return;
     last.field = -1;
-    if (!change_note(clip(), -1, &e, "note in", false)) return;
+    if (!change_note(clip(), -1, &e, "note in", part)) return;
     app_say("%s at %s", ui_note_name(cur_note), where(e.tick));
     hear(cur_note, new_velocity);
 }
@@ -571,6 +613,7 @@ void pattern_cursor_end(int dir)
 void pattern_tap(int x, int y)
 {
     follow_choice();
+    if (clip() == 0 && x >= UI_NEW_X && x < UI_NEW_X + UI_NEW_W && y >= UI_NEW_Y && y < UI_NEW_Y + UI_NEW_H) { pattern_new(); return; }
     if (!pattern_edits()) { app_say("Notes: choose ROLL to change them"); return; }
     const seq_clip_t *c = clip();
     int note = top - (y - UI_ROLL_Y) / UI_ROLL_H;

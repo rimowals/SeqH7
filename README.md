@@ -224,6 +224,12 @@ na PARTS i INIT jest to partia wybrana tam. Kanał, na którym nadaje klawiatura
 W czasie grania REC zaczyna od razu. Jeśli gra inna sekcja, czeka, aż wejdzie ta z ekranu („REC: waits for Verse”).
 Zmiana partii w trakcie zapisuje nagranie i nagrywa dalej w nowej. Na pustym polu REC tworzy nowy pattern.
 
+**Nowy pattern i nowa partia:** gdy partia nie ma patternu w tej sekcji, na środku jest przycisk „+ NEW PATTERN”.
+Za ostatnią partią (prawe górne pole, PgDn) jest miejsce na nową: „+ NEW PART” tworzy partię razem z pustym patternem.
+To samo robią REC, pierwsza nuta i MENU → New pattern, New part.
+
+Wybrana partia jest jedna na wszystkich ekranach: na PLAY ma niebieski pasek z nazwą i ramkę. To ją słychać z klawiatury.
+
 Pola widoku RECORD:
 
 | Pole | Znaczenie |

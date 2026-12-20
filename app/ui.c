@@ -290,18 +290,23 @@ static void z_part(int p)
 {
     char b[12];
     int x = col(p % 8), y = 210 + 48 * (p / 8);
+    bool sel = p == m->sel_part;                /* the one that is edited, recorded and played on the keyboard */
     snprintf(b, sizeof b, "%d", p + 1);
     if (p >= m->song->part_count) {
-        gfx_frame(x, y, 84, 44, 1, C_PANEL1);
-        gfx_text(x + 6, y + 4, 16, C_EMPTY, GFX_LEFT, 0, b);
+        gfx_frame(x, y, 84, 44, sel ? 2 : 1, sel ? C_CYAN : C_PANEL1);
+        gfx_text(x + 6, y + 4, 16, sel ? C_CYAN : C_EMPTY, GFX_LEFT, 0, b);
         return;
     }
     bool mute = (m->mute_mask >> p) & 1u;
     if (mute) gfx_frame(x, y, 84, 44, 2, C_EMPTY);
     else      gfx_rect(x, y, 84, 44, C_PANEL2);
-    gfx_text(x + 4, y + 3, 16, C_DIM, GFX_LEFT, 0, b);
+    if (sel) {
+        gfx_frame(x, y, 84, 44, 2, C_CYAN);
+        gfx_rect(x, y, 84, 19, C_CYAN);
+    }
+    gfx_text(x + 4, y + 3, 16, sel ? C_BLACK : C_DIM, GFX_LEFT, 0, b);
     int nx = x + 4 + (p >= 9 ? 18 : 10);
-    gfx_text(nx, y + 3, 16, mute ? C_DIM : C_WHITE, GFX_LEFT, (x + 82 - nx) / 8, seq_part_name(m->song, (uint8_t)p));
+    gfx_text(nx, y + 3, 16, sel ? C_BLACK : mute ? C_DIM : C_WHITE, GFX_LEFT, (x + 82 - nx) / 8, seq_part_name(m->song, (uint8_t)p));
     if (mute) {
         gfx_text(x + 42, y + 19, 16, C_DIM, GFX_CENTER, 0, "MUTE");
     } else {
@@ -532,7 +537,7 @@ static void z_corner(int arg)
     (void)arg;
     char b[80];
     if (m->screen == UI_SCREEN_PATTERN) {
-        snprintf(b, sizeof b, "%u %s", m->sel_part + 1u, m->sel_part < m->song->part_count ? seq_part_name(m->song, m->sel_part) : "—");
+        snprintf(b, sizeof b, "%u %s", m->sel_part + 1u, m->sel_part < m->song->part_count ? seq_part_name(m->song, m->sel_part) : "+ NEW");
         gfx_rect(708, 56, 84, 48, C_PANEL1);
         gfx_text(750, 60, 16, C_DIM, GFX_CENTER, 10, b);
         gfx_text(750, 82, 16, C_WHITE, GFX_CENTER, 10, seq_section_name(m->song, m->sel_section));
@@ -935,7 +940,9 @@ static void z_roll(int c)
     if (m->pat_clip == 0) {
         x = UI_ROLL_X + UI_ROLL_WIDTH / 2;
         bool part = m->sel_part < m->song->part_count;
-        gfx_text(x, UI_ROLL_Y + 88, 16, C_DIM, GFX_CENTER, 0, part ? m->pat_cursor ? "No pattern yet: REC or a note makes one" : "No pattern yet: REC makes one" : "There is no part here");
+        gfx_rect(UI_NEW_X, UI_NEW_Y, UI_NEW_W, UI_NEW_H, C_PANEL2);
+        gfx_frame(UI_NEW_X, UI_NEW_Y, UI_NEW_W, UI_NEW_H, 2, C_WHITE);
+        gfx_text(x, UI_NEW_Y + 14, 24, C_WHITE, GFX_CENTER, 0, part ? "+ NEW PATTERN" : "+ NEW PART");
     }
 }
 
