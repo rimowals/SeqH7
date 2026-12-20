@@ -1171,7 +1171,7 @@ static void test_pattern_screen(void)
         int a = 0;
         if (x >= 708)                                { want = UI_PATTERN_VIEW; a = (y - 112) / 48; }
         else if (x >= 64 && x < 704 && y < 130)      { want = UI_RULER; a = (x - 64) / 40; }
-        else if (x >= 64 && x < 704 && ((y >= 132 && y < 324) || y >= 328)) { want = UI_ROLL; a = (x - 64) / 40; }
+        else if (x >= 64 && x < 704 && ((y >= 132 && y < 324) || y >= 328)) { want = y >= 328 ? UI_LANE : UI_ROLL; a = (x - 64) / 40; }
         else if (x < 64 && y >= 132 && y < 324)      { want = UI_KEY; a = (y - 132) / 16; }
         if (x >= 704 && x < 708) continue;
         if (t != want || arg != a) bad++;
@@ -1259,6 +1259,114 @@ static void test_pattern_screen(void)
     projects_delete(strtok(file, "."));
 }
 
+/* ---- changing notes in ROLL ---- */
+
+#define CLIP pattern_of(0, 7)
+static const seq_event_t *nth(int i) { return CLIP && i < CLIP->count ? &CLIP->events[i] : NULL; }
+
+static void test_pattern_notes(void)
+{
+    seq_status_t st;
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(20);
+    key(0x2C, 0); run(5);                                          /* stopped */
+    tap(224, 450); tap(750, 130); run(20);
+    cmd(CTL_PART_SELECT, 7); run(5);
+    key(0x1F, 0x01); key(0x4C, 0); run(5); CHECK(CLIP == 0, "free");
+    cmd(CTL_PART_SELECT, 0); tap(224, 450); run(5); cmd(CTL_PART_SELECT, 7); run(2500); check_screen("80-cursor"); resync();
+
+    /* keys: the first note makes the pattern */
+    key(0x4A, 0); key(0x28, 0); SAYS("C4 at 1.1.000");
+    CHECK(CLIP && CLIP->count == 1 && CLIP->length == 4u * BAR && nth(0)->gate == 120 && nth(0)->d2 == 100, "a note and a pattern");
+    CHECK(seq_engine_key_held(60) || (run(2), seq_engine_key_held(60)), "it is heard");
+    run(300); CHECK(!seq_engine_key_held(60), "and ends");
+    key(0x4F, 0x02); key(0x52, 0x02); key(0x52, 0); key(0x49, 0); SAYS("C#5 at 2.1.000");
+    key(0x49, 0); SAYS("There is a note here");
+    key(0x4F, 0); key(0x4C, 0); SAYS("There is no note here");
+    key(0x50, 0); key(0x4C, 0); SAYS("Deleted: C#5 at 2.1.000"); CHECK(CLIP->count == 1, "one left");
+    key(0x1D, 0x01); run(5); CHECK(CLIP->count == 2, "undo"); key(0x1C, 0x01); run(5); CHECK(CLIP->count == 1, "redo");
+
+    /* the fields: the note under the cursor; one turn = one undo step */
+    key(0x4A, 0); key(0x51, 0x02); key(0x51, 0); run(1100);
+    ctl_cmd_t k = { CTL_KNOB, 1, 0 };
+    k.value = 4; app_command(&k); k.value = 1; app_command(&k); run(5);
+    CHECK(nth(0)->d1 == 65, "NOTE %u", nth(0)->d1);
+    key(0x1D, 0x01); run(5); CHECK(nth(0)->d1 == 60, "one step back: %u", nth(0)->d1);
+    key(0x4A, 0); for (int i = 0; i < 5; i++) key(0x51, 0);        /* the cursor stayed on F4 */
+    run(1100);
+    k.index = 1; k.value = 3; app_command(&k); run(5); CHECK(nth(0)->tick == 360, "POSITION %u", (unsigned)nth(0)->tick);
+    k.index = 2; k.value = 12; app_command(&k); run(5); CHECK(nth(0)->gate == 240, "LENGTH 3 up: %u", (unsigned)nth(0)->gate);
+    k.index = 3; k.value = -40; app_command(&k); run(5); CHECK(nth(0)->d2 == 60, "VELOCITY %u", nth(0)->d2);
+    k.value = -100; app_command(&k); run(5); CHECK(nth(0)->d2 == 1, "never 0: %u", nth(0)->d2);
+    run(2500); check_screen("81-note"); resync();
+    hold(400, 80, 650); up(); run(5); check_screen("82-quantize-later"); resync(); run(2500);
+    hold(224, 80, 650); up(); check_screen("83-lengths"); resync(); key(0x29, 0);
+    hold(488, 80, 650); up(); check_screen("84-grids"); resync(); tap(100, 80); run(5);
+
+    /* touch: 1 bar, so a column is 1/16; grid 1/16 */
+    app_init_song(mock_song(10)); run(20); key(0x2C, 0); run(5);
+    tap(224, 450); run(5); cmd(CTL_PART_SELECT, 7); run(5);
+    key(0x1F, 0x01); key(0x4C, 0); run(5); cmd(CTL_PART_SELECT, 0); tap(224, 450); run(5); cmd(CTL_PART_SELECT, 7); run(5);
+    hold(488, 80, 650); up(); tap(450, 140); run(5);               /* the 4th of the list */
+    hold(664, 80, 650); up(); tap(450, 80); run(5);                /* VIEW: 1 bar */
+    tap(84, 140); CHECK(CLIP == 0, "the first touch is the cursor");
+    tap(84, 140); run(5); CHECK(CLIP && CLIP->count == 1 && nth(0)->d1 == 71 && nth(0)->tick == 0, "the second makes a note: %s", app_message());
+    tap(244, 140); tap(244, 140); run(5); CHECK(CLIP->count == 2 && nth(1)->tick == 480, "another: %s", app_message());
+    tap(404, 140); tap(404, 140); run(5); CHECK(CLIP->count == 3, "%s", app_message());
+    run(2500); check_screen("85-three"); resync();
+    uint32_t t2 = nth(1)->tick;
+    tap(84, 140); run(1100);
+    k.index = 1; k.value = 4; app_command(&k); k.value = 2; app_command(&k); run(5);
+    CHECK(CLIP->count == 3 && nth(0)->tick == t2 && nth(1)->tick == 720, "it went past the second one (%u)", CLIP->count);
+    key(0x1D, 0x01); run(5); CHECK(nth(0)->tick == 0, "back");
+
+    /* the velocity strip: a ramp, one undo step */
+    down(0, 66, 400);
+    for (int x = 66; x <= 410; x += 20) { down(0, x, 400 - (x - 66) / 6); }
+    up(); run(5);
+    CHECK(nth(0)->d2 < 10 && nth(0)->d2 < nth(1)->d2 && nth(1)->d2 < nth(2)->d2, "a ramp: %u %u %u", nth(0)->d2, nth(1)->d2, nth(2)->d2);
+    check_screen("86-ramp"); resync();
+    key(0x1D, 0x01); run(5); CHECK(nth(0)->d2 == 100 && nth(2)->d2 == 100, "undone at once: %u %u %u, %s", nth(0)->d2, nth(1)->d2, nth(2)->d2, app_message());
+    tap(246, 330); run(5); CHECK(nth(1)->d2 == 127 && nth(0)->d2 == 100, "a tap: %u", nth(1)->d2);
+    tap(244, 140); tap(244, 140); run(5); CHECK(CLIP->count == 2, "touch deletes: %s", app_message());
+
+    /* swipes still turn the view and make nothing */
+    down(0, 400, 180); down(0, 400, 240); up(); run(5); CHECK(CLIP->count == 2, "swipe");
+
+    /* while it plays, and not while recording */
+    key(0x2C, 0); run(200);
+    key(0x4A, 0); key(0x51, 0); key(0x28, 0); run(BAR); run(5);
+    seq_engine_status(&st); CHECK(st.running && CLIP->count == 3, "in while playing: %u", CLIP->count);
+    cmd(CTL_RECORD, 0); run(50); key(0x28, 0); SAYS("End recording first");
+    cmd(CTL_RECORD, 0); run(20);
+    key(0x2C, 0); run(5);
+
+    /* any keys in any order: the pattern stays in order */
+    unsigned r = 7;
+    static const uint8_t keys[] = { 0x4F, 0x50, 0x51, 0x52, 0x28, 0x28, 0x49, 0x4C, 0x2E, 0x2D, 0x30, 0x2F, 0x4A, 0x4D };
+    for (int i = 0; i < 4000; i++) {
+        r = r * 1103515245u + 12345u;
+        unsigned v = r >> 16;
+        if (v % 50 == 0) key(0x2C, 0);
+        else if (v % 11 == 0) key(v & 64 ? 0x1D : 0x1C, 0x01);
+        else if (v % 13 == 0) { down(0, 70 + (int)(v % 600), 335); down(0, 70 + (int)(v / 7 % 600), 390); up(); }
+        else key(keys[v % sizeof keys], v & 256 ? 0x02 : 0);
+        run(1 + (int)(v % 7));
+        const seq_clip_t *c = CLIP;
+        for (uint16_t e = 0; c && e < c->count; e++) {
+            const seq_event_t *n = &c->events[e];
+            if (n->tick >= c->length || (e && n->tick < c->events[e - 1].tick) || n->gate == 0 || n->gate > c->length || n->d1 > 127 || n->d2 == 0 || n->d2 > 127) {
+                CHECK(0, "step %d: event %u is wrong", i, e);
+                return;
+            }
+        }
+    }
+    check_screen("87-random"); resync();
+}
+
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -1272,6 +1380,7 @@ int main(int argc, char **argv)
     test_init_screen();
     test_card_lists();
     test_pattern_screen();
+    test_pattern_notes();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

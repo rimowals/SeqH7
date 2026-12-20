@@ -36,6 +36,14 @@ const char *ui_pan_text(char *b, size_t n, int value);      /* 0..127 as L64, 0,
 /* PATTERN: a page of the notes is 16 fields wide and 12 notes high. */
 #define UI_ROLL_COLUMNS 16
 #define UI_ROLL_ROWS    12
+#define UI_ROLL_X 64                /* the notes: columns of UI_ROLL_W, rows of UI_ROLL_H */
+#define UI_ROLL_W 40
+#define UI_ROLL_Y 132
+#define UI_ROLL_H 16
+#define UI_ROLL_WIDTH (UI_ROLL_W * UI_ROLL_COLUMNS)
+#define UI_LANE_Y 328               /* the velocity strip under them */
+#define UI_LANE_H 74
+const char *ui_note_name(int note); /* "C4", until the next call */
 typedef enum { UI_PV_ROLL = 0, UI_PV_STEPS, UI_PV_LIST, UI_PV_JOB, UI_PV_RECORD, UI_PV_REC, UI_PV_COUNT } ui_pattern_view_t;
 extern const char *const ui_pattern_view_name[UI_PV_COUNT];
 
@@ -78,6 +86,10 @@ typedef struct {
     int           pat_cell;         /* 0..15: plays now, -1 = not on this page */
     uint32_t      pat_held;         /* bit per row: the key is held */
     int           pat_column;       /* the chosen field */
+    bool          pat_cursor;       /* there is one */
+    uint32_t      pat_cur_tick, pat_cur_len;
+    int           pat_cur_note;
+    int           pat_sel;          /* the event under it, -1 = none */
     const char   *pat_label[8];
     char          pat_value[8][64];
     bool          pat_later[8];     /* not made yet */
@@ -137,6 +149,7 @@ typedef enum {
     UI_PATTERN_VIEW,                /* arg: ui_pattern_view_t */
     UI_KEY,                         /* arg: row 0..11 */
     UI_ROLL,                        /* arg: column 0..15 */
+    UI_LANE,                        /* arg: column 0..15 */
     UI_RULER,                       /* arg: column 0..15 */
     UI_SOUND_GROUP,                 /* arg: 0..17 */
     UI_SOUND,                       /* arg: 0..11 on the page, see UI_SOUND_ROWS */

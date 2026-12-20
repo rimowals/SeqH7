@@ -21,6 +21,7 @@ typedef enum {
     TOUCH_HOLD,         /* it has stayed on the zone for TOUCH_HOLD_MS                */
     TOUCH_SWIPE_X,      /* it went TOUCH_SWIPE pixels: steps +1 left, -1 right         */
     TOUCH_SWIPE_Y,      /* the same up (+1) or down (-1)                              */
+    TOUCH_MOVE,         /* it moved at all; a used one gives only moves from now on  */
     TOUCH_DRAG          /* it moved: steps > 0 up or right, < 0 down or left          */
 } touch_event_t;
 
@@ -30,6 +31,9 @@ typedef bool (*touch_handler_t)(touch_event_t e, ui_target_t target, int arg, in
 
 /* All fingers on the screen now (n <= BOARD_TOUCH_MAX). Call every main loop pass. */
 void touch_update(const board_touch_t *t, int n, uint32_t now_ms, touch_handler_t handler);
+
+/* Where the finger is, for the handler. */
+void touch_point(int *x, int *y);
 
 /* Forget the fingers: nothing is tapped when they go up. */
 void touch_reset(void);

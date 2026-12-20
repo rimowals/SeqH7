@@ -832,18 +832,12 @@ static void z_menu_item(int i)
 
 const char *const ui_pattern_view_name[UI_PV_COUNT] = { "ROLL", "STEPS", "LIST", "JOB", "RECORD", "REC" };
 
-#define ROLL_X 64
-#define ROLL_W 40                   /* one column */
-#define ROLL_Y 132
-#define ROLL_H 16                   /* one row */
-#define LANE_Y 328
-#define LANE_H 74
 
 /* The notes of the page, found again only when something has changed. */
-static struct { int16_t x0, x1; uint8_t note, velocity; } seen[1024];
+static struct { int16_t x0, x1; uint8_t note, velocity; uint16_t event; } seen[1024];
 static int seen_count;
 
-static int roll_x(uint32_t ticks) { return ROLL_X + (int)((uint64_t)ticks * (ROLL_W * UI_ROLL_COLUMNS) / m->pat_span); }
+static int roll_x(uint32_t ticks) { return UI_ROLL_X + (int)((uint64_t)ticks * (UI_ROLL_WIDTH) / m->pat_span); }
 
 static void find_seen(void)
 {
@@ -864,6 +858,7 @@ static void find_seen(void)
         seen[seen_count].x1 = (int16_t)roll_x(end);
         seen[seen_count].note = e->d1;
         seen[seen_count].velocity = e->d2;
+        seen[seen_count].event = (uint16_t)i;
         seen_count++;
     }
 }
@@ -881,7 +876,7 @@ static void roll_lines(int y, int h)
     }
     if (m->pat_from + m->pat_span > m->pat_length) {
         int x = roll_x(m->pat_length - m->pat_from);
-        gfx_rect(x, y, ROLL_X + ROLL_W * UI_ROLL_COLUMNS - x, h, C_BG);
+        gfx_rect(x, y, UI_ROLL_X + UI_ROLL_WIDTH - x, h, C_BG);
         gfx_rect(x, y, 2, h, C_EMPTY);
     }
 }
@@ -889,67 +884,78 @@ static void roll_lines(int y, int h)
 static void z_ruler(int c)
 {
     char b[24];
-    gfx_rect(ROLL_X + ROLL_W * c, 112, ROLL_W, 18, C_PANEL1);
-    if (c == m->pat_cell) gfx_rect(ROLL_X + ROLL_W * c, 112, ROLL_W, 18, m->rec == 2 ? C_RED : C_GREEN);
+    gfx_rect(UI_ROLL_X + UI_ROLL_W * c, 112, UI_ROLL_W, 18, C_PANEL1);
+    if (c == m->pat_cell) gfx_rect(UI_ROLL_X + UI_ROLL_W * c, 112, UI_ROLL_W, 18, m->rec == 2 ? C_RED : C_GREEN);
     uint32_t step = m->pat_span > m->st.bar_len ? m->st.bar_len : m->st.beat_len;
     for (uint32_t t = 0; t < m->pat_span && m->pat_from + t < m->pat_length; t += step) {
         uint32_t at = m->pat_from + t;
         int x = roll_x(t);
         snprintf(b, sizeof b, "%lu.%lu", (unsigned long)(at / m->st.bar_len + 1u), (unsigned long)(at % m->st.bar_len / m->st.beat_len + 1u));
-        bool lit = (x - ROLL_X) / ROLL_W == m->pat_cell && c == m->pat_cell;
+        bool lit = (x - UI_ROLL_X) / UI_ROLL_W == m->pat_cell && c == m->pat_cell;
         gfx_text(x + 6, 113, 16, lit ? C_BLACK : C_DIM, GFX_LEFT, 0, b);
     }
 }
 
-static void z_key(int r)
+const char *ui_note_name(int note)
 {
     static const char *const name[12] = { "C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B" };
-    char b[12];
-    int note = m->pat_top - r, y = ROLL_Y + ROLL_H * r;
-    bool black = black_key(note), held = (m->pat_held >> r & 1u) != 0u;
-    gfx_rect(4, y, 58, ROLL_H - 1, held ? C_CYAN : black ? C_BLACK : C_DATA);
+    static char b[12];
     snprintf(b, sizeof b, "%s%d", name[note % 12], note / 12 - 1);
-    gfx_text(8, y, 16, !held && black ? C_DIM : C_BLACK, GFX_LEFT, 0, b);
+    return b;
+}
+
+static void z_key(int r)
+{
+    int note = m->pat_top - r, y = UI_ROLL_Y + UI_ROLL_H * r;
+    bool black = black_key(note), held = (m->pat_held >> r & 1u) != 0u;
+    gfx_rect(4, y, 58, UI_ROLL_H - 1, held ? C_CYAN : black ? C_BLACK : C_DATA);
+    gfx_text(8, y, 16, !held && black ? C_DIM : C_BLACK, GFX_LEFT, 0, ui_note_name(note));
 }
 
 static void z_roll(int c)
 {
-    int x = ROLL_X + ROLL_W * c, bottom = m->pat_top - (UI_ROLL_ROWS - 1);
+    int x = UI_ROLL_X + UI_ROLL_W * c, bottom = m->pat_top - (UI_ROLL_ROWS - 1);
     for (int r = 0; r < UI_ROLL_ROWS; r++) {
-        gfx_rect(x, ROLL_Y + ROLL_H * r, ROLL_W, ROLL_H - 1, black_key(m->pat_top - r) ? C_BG : C_PANEL1);
+        gfx_rect(x, UI_ROLL_Y + UI_ROLL_H * r, UI_ROLL_W, UI_ROLL_H - 1, black_key(m->pat_top - r) ? C_BG : C_PANEL1);
     }
-    roll_lines(ROLL_Y, ROLL_H * UI_ROLL_ROWS);
+    roll_lines(UI_ROLL_Y, UI_ROLL_H * UI_ROLL_ROWS);
     for (int i = 0; i < seen_count; i++) {
-        int from = seen[i].x0 < 0 ? ROLL_X : seen[i].x0, to = seen[i].x1 - 1;
-        if (seen[i].note > m->pat_top || seen[i].note < bottom || from >= x + ROLL_W || to < x - 3) continue;
+        int from = seen[i].x0 < 0 ? UI_ROLL_X : seen[i].x0, to = seen[i].x1 - 1;
+        if (seen[i].note > m->pat_top || seen[i].note < bottom || from >= x + UI_ROLL_W || to < x - 3) continue;
         if (to < from + 3) to = from + 3;
-        gfx_rect(from, ROLL_Y + ROLL_H * (m->pat_top - seen[i].note) + 1, to - from, ROLL_H - 3, C_DATA);
-        gfx_rect(from, ROLL_Y + ROLL_H * (m->pat_top - seen[i].note) + 1, 2, ROLL_H - 3, C_WHITE);
+        gfx_rect(from, UI_ROLL_Y + UI_ROLL_H * (m->pat_top - seen[i].note) + 1, to - from, UI_ROLL_H - 3, (int)seen[i].event == m->pat_sel ? C_CYAN : C_DATA);
+        gfx_rect(from, UI_ROLL_Y + UI_ROLL_H * (m->pat_top - seen[i].note) + 1, 2, UI_ROLL_H - 3, C_WHITE);
+    }
+    if (m->pat_cursor && m->pat_cur_note <= m->pat_top && m->pat_cur_note >= bottom
+        && m->pat_cur_tick >= m->pat_from && m->pat_cur_tick < m->pat_from + m->pat_span) {
+        int from = roll_x(m->pat_cur_tick - m->pat_from), to = roll_x(m->pat_cur_tick + m->pat_cur_len - m->pat_from);
+        if (to > UI_ROLL_X + UI_ROLL_WIDTH) to = UI_ROLL_X + UI_ROLL_WIDTH;
+        gfx_frame(from, UI_ROLL_Y + UI_ROLL_H * (m->pat_top - m->pat_cur_note), to - from, UI_ROLL_H - 1, 2, m->pat_sel >= 0 ? C_WHITE : C_CYAN);
     }
     if (m->pat_clip == 0) {
-        x = ROLL_X + ROLL_W * UI_ROLL_COLUMNS / 2;
+        x = UI_ROLL_X + UI_ROLL_WIDTH / 2;
         bool part = m->sel_part < m->song->part_count;
-        gfx_text(x, ROLL_Y + 88, 16, C_DIM, GFX_CENTER, 0, part ? "No pattern yet: REC makes one" : "There is no part here");
+        gfx_text(x, UI_ROLL_Y + 88, 16, C_DIM, GFX_CENTER, 0, part ? m->pat_cursor ? "No pattern yet: REC or a note makes one" : "No pattern yet: REC makes one" : "There is no part here");
     }
 }
 
 static void z_lane(int c)
 {
-    int x = ROLL_X + ROLL_W * c;
-    gfx_rect(x, LANE_Y, ROLL_W, LANE_H, C_PANEL1);
-    roll_lines(LANE_Y, LANE_H);
+    int x = UI_ROLL_X + UI_ROLL_W * c;
+    gfx_rect(x, UI_LANE_Y, UI_ROLL_W, UI_LANE_H, C_PANEL1);
+    roll_lines(UI_LANE_Y, UI_LANE_H);
     for (int i = 0; i < seen_count; i++) {
-        if (seen[i].x0 < x - 6 || seen[i].x0 >= x + ROLL_W) continue;
-        int h = 2 + seen[i].velocity * (LANE_H - 4) / 127;
-        gfx_rect(seen[i].x0, LANE_Y + LANE_H - h, 5, h, C_DATA);
+        if (seen[i].x0 < x - 6 || seen[i].x0 >= x + UI_ROLL_W) continue;
+        int h = 2 + seen[i].velocity * (UI_LANE_H - 4) / 127;
+        gfx_rect(seen[i].x0, UI_LANE_Y + UI_LANE_H - h, 5, h, (int)seen[i].event == m->pat_sel ? C_CYAN : C_DATA);
     }
 }
 
 static void z_lane_name(int arg)
 {
     (void)arg;
-    gfx_text(4, LANE_Y, 16, C_DIM, GFX_LEFT, 0, "VELOC.");
-    gfx_text(4, LANE_Y + LANE_H - 18, 16, C_DIM, GFX_LEFT, 0, "0–127");
+    gfx_text(4, UI_LANE_Y, 16, C_DIM, GFX_LEFT, 0, "VELOC.");
+    gfx_text(4, UI_LANE_Y + UI_LANE_H - 18, 16, C_DIM, GFX_LEFT, 0, "0–127");
 }
 
 static void z_pattern_view(int i)
@@ -1006,6 +1012,8 @@ static void z_ribbon(int arg)
     bool init = m->screen == UI_SCREEN_INIT, parts = init || m->screen == UI_SCREEN_PARTS;
     if (!m->confirm.title && (m->menu || ((table || layer || parts || pattern) && !m->controller))) {
         const char *k = m->menu ? (m->keyboard ? "arrows: choose | Enter: do it | Esc, M: close" : m->menu_title ? "tap: set it | BACK: close" : "tap a command | BACK: close")
+                      : pattern && m->pat_cursor ? (m->keyboard ? "arrows: cursor | Enter: note on, off | Delete | [ ]: field | + -: change | R: record"
+                                                                : "tap: cursor | again: note on, off | swipe: bars, octaves | VELOC.: draw")
                       : pattern ? (m->keyboard ? "R: record | Left, Right: bars | Up, Down: notes | PgUp, PgDn: part | [ ]: field | + -: change"
                                                : "REC, then PLAY: record | tap the keys: play | swipe the notes: bars, octaves")
                       : init ? (m->keyboard ? "arrows: sound | Home, End: group | PgUp, PgDn: part | [ ]: field | + -: change"
@@ -1141,16 +1149,16 @@ static zone_t sections_zone(int i, int *arg)
         if (i < UI_PV_COUNT) {
             x = 708; y = 112 + 48 * i; w = 92; h = i == UI_PV_REC ? 50 : 48; draw = z_pattern_view;
         } else if ((i -= UI_PV_COUNT) < UI_ROLL_ROWS) {
-            x = 4; y = ROLL_Y + ROLL_H * i; w = 60; h = ROLL_H; draw = z_key;
+            x = 4; y = UI_ROLL_Y + UI_ROLL_H * i; w = 60; h = UI_ROLL_H; draw = z_key;
         } else if ((i -= UI_ROLL_ROWS) < 3 * UI_ROLL_COLUMNS) {
             int strip = i / UI_ROLL_COLUMNS;
             i %= UI_ROLL_COLUMNS;
-            x = ROLL_X + ROLL_W * i; w = ROLL_W;
-            y = strip == 0 ? 112 : strip == 1 ? ROLL_Y : LANE_Y;
-            h = strip == 0 ? 18 : strip == 1 ? ROLL_H * UI_ROLL_ROWS : LANE_H;
+            x = UI_ROLL_X + UI_ROLL_W * i; w = UI_ROLL_W;
+            y = strip == 0 ? 112 : strip == 1 ? UI_ROLL_Y : UI_LANE_Y;
+            h = strip == 0 ? 18 : strip == 1 ? UI_ROLL_H * UI_ROLL_ROWS : UI_LANE_H;
             draw = strip == 0 ? z_ruler : strip == 1 ? z_roll : z_lane;
         } else {
-            i = 0; x = 4; y = LANE_Y; w = 60; h = LANE_H; draw = z_lane_name;
+            i = 0; x = 4; y = UI_LANE_Y; w = 60; h = UI_LANE_H; draw = z_lane_name;
         }
     } else if (layout == L_PARTS) {
         i -= 9;
@@ -1257,7 +1265,7 @@ ui_target_t ui_hit(int x, int y, int *arg)
         { z_layer_bank, UI_PART_BANK }, { z_section_op, UI_SECTION_OP }, { z_menu_item, UI_MENU_ITEM },
         { z_part_cell, UI_PART_CELL }, { z_part_op, UI_PART_OP }, { z_part_view, UI_PART_VIEW },
         { z_sound_group, UI_SOUND_GROUP }, { z_sound, UI_SOUND }, { z_init_op, UI_INIT_OP },
-        { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_ROLL }, { z_ruler, UI_RULER },
+        { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_LANE }, { z_ruler, UI_RULER },
     };
     if (x < 4) x = 4;                               /* the margins belong to columns 1 and 9 */
     if (x > 795) x = 795;

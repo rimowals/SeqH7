@@ -3,7 +3,7 @@
  */
 #include "touch.h"
 
-typedef enum { IDLE = 0, PRESSED, DRAGGED, DONE } phase_t;
+typedef enum { IDLE = 0, PRESSED, DRAGGED, MOVED, DONE } phase_t;
 
 typedef struct {
     phase_t     phase;
@@ -17,6 +17,9 @@ typedef struct {
 } finger_t;
 
 static finger_t fingers[BOARD_TOUCH_MAX];
+static const finger_t *current = &fingers[0];
+
+void touch_point(int *x, int *y) { *x = current->x; *y = current->y; }
 
 static bool on_target(const finger_t *f)
 {
@@ -44,6 +47,7 @@ void touch_update(const board_touch_t *t, int n, uint32_t now, touch_handler_t h
     for (unsigned i = 0; i < BOARD_TOUCH_MAX; i++) {
         finger_t *f = &fingers[i];
         if (f->phase == IDLE) continue;
+        current = f;
         const board_touch_t *p = find(t, n, f->id);
         if (p == 0) {
             bool tap = f->phase == PRESSED && on_target(f);
@@ -52,9 +56,14 @@ void touch_update(const board_touch_t *t, int n, uint32_t now, touch_handler_t h
             (void)handler(TOUCH_UP, f->target, f->arg, 0);
             continue;
         }
+        bool moved = f->x != p->x || f->y != p->y;
         f->x = p->x;
         f->y = p->y;
         if (f->phase == DONE) continue;
+        if (f->phase == MOVED || moved) {
+            if (moved && handler(TOUCH_MOVE, f->target, f->arg, 0)) f->phase = MOVED;
+            if (f->phase == MOVED) continue;
+        }
 
         /* the anchor follows in whole steps, so a trembling finger does not
          * jump between two values */
@@ -82,6 +91,7 @@ void touch_update(const board_touch_t *t, int n, uint32_t now, touch_handler_t h
             else if (fingers[i].id == t[k].id) known = true;
         }
         if (known || slot == 0) continue;
+        current = slot;
         slot->id = t[k].id;
         slot->x = t[k].x;
         slot->y = t[k].y;
