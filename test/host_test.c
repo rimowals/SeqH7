@@ -727,6 +727,7 @@ static void edit_anything(void)
         v.port = (uint8_t)rnd(2); v.channel = (uint8_t)rnd(16); v.volume = (uint8_t)rnd(129);
         v.pan = (uint8_t)rnd(129); v.transpose = (int8_t)((int)rnd(97) - 48);
         v.reverb = (uint8_t)rnd(129); v.chorus = (uint8_t)rnd(129); v.sound = (uint8_t)rnd(8); v.msb = (uint8_t)rnd(128);
+        v.quantize = (uint16_t)(rnd(2) ? 0u : SEQ_PPQN / (1u + rnd(8))); v.swing = (uint8_t)(rnd(2) ? 0u : 50u + rnd(26));
         v.program = (uint8_t)rnd(128); snprintf(v.list, sizeof v.list, "L%u", rnd(100)); snprintf(v.sound_name, sizeof v.sound_name, "S%u", rnd(9999));
         edit_set_part(p, &v, "part");
         break;
@@ -1173,8 +1174,80 @@ static void test_jobs(void)
 }
 
 
+/* ---- PLAY FX: QUANTIZE and SWING while playing ---- */
+
+static int ticks_of(uint8_t ch, int note, uint32_t *at, int most)
+{
+    int k = 0;
+    for (int i = 0; i < nmsgs && k < most; i++) {
+        msg_t *m = &msgs[i];
+        if ((m->s & 0xF0) == 0x90 && m->d2 && (m->s & 0x0F) == ch && m->d1 == note) at[k++] = m->tick;
+    }
+    return k;
+}
+
+static void test_play_fx(void)
+{
+    static seq_section_t sec[SEQ_MAX_SECTIONS];
+    static const seq_event_t ev[] = {
+        { 10, 50, 0x90, 60, 100 }, { 10, 0, 0xB0, 1, 64 }, { 60, 50, 0x90, 61, 100 }, { 130, 50, 0x90, 62, 100 },
+        { 250, 50, 0x90, 63, 100 }, { 2 * BAR - 20, 50, 0x90, 64, 100 },
+    };
+    static const seq_clip_t clip = { ev, 6, 2 * BAR };
+    seq_song_t g = *demo_song();
+    memcpy(sec, g.sections, g.section_count * sizeof sec[0]);
+    g.sections = sec;
+    sec[0].pattern[0] = &clip;
+    uint32_t at[8];
+    int clocks, starts, stops;
+
+    g.parts[0].quantize = SEQ_PPQN / 2u;                    /* 1/8 */
+    CHECK(seq_song_validate(&g, NULL) == SEQ_OK, "valid");
+    reset(&g);
+    seq_engine_request_start();
+    run(4u * BAR + 10u);
+    stop();
+    parse(0, &clocks, &starts, &stops);
+    CHECK(ticks_of(0, 60, at, 8) == 3 && at[0] == 0 && at[1] == 2 * BAR, "60 on the beat: %u", at[0]);
+    CHECK(ticks_of(0, 61, at, 8) == 3 && at[0] == 0, "61 too: %u", at[0]);
+    CHECK(ticks_of(0, 62, at, 8) == 2 && at[0] == 240, "62: %u", at[0]);
+    CHECK(ticks_of(0, 63, at, 8) == 2 && at[0] == 240, "63: %u", at[0]);
+    CHECK(ticks_of(0, 64, at, 8) == 3 && at[0] == 0 && at[1] == 2 * BAR && at[2] == 4 * BAR, "64 at the next pass: %u %u", at[0], at[1]);
+    int cc = 0;
+    for (int i = 0; i < nmsgs; i++) if (msgs[i].s == 0xB0 && msgs[i].d1 == 1 && msgs[i].tick == 10) cc++;
+    CHECK(cc == 1, "a controller stays where it is");
+    CHECK(count_on(9, 0, 4u * BAR, -1) == 14 * 4, "other parts as they are");
+
+    g.parts[0].quantize = 0;                                /* swing alone: 1/16 */
+    g.parts[0].swing = 75;
+    reset(&g);
+    seq_engine_request_start();
+    run(2u * BAR);
+    stop();
+    parse(0, &clocks, &starts, &stops);
+    CHECK(ticks_of(0, 60, at, 8) == 1 && at[0] == 15, "60: %u", at[0]);
+    CHECK(ticks_of(0, 61, at, 8) == 1 && at[0] == 90, "61: %u", at[0]);
+    CHECK(ticks_of(0, 62, at, 8) == 1 && at[0] == 185, "62 late: %u", at[0]);
+
+    g.parts[0].quantize = SEQ_PPQN / 4u;                    /* both */
+    g.parts[0].swing = 60;
+    reset(&g);
+    seq_engine_request_start();
+    run(2u * BAR);
+    stop();
+    parse(0, &clocks, &starts, &stops);
+    CHECK(ticks_of(0, 62, at, 8) == 1 && at[0] == 144, "62 on the swung 1/16: %u", at[0]);
+    CHECK(ticks_of(0, 63, at, 8) == 1 && at[0] == 240, "63: %u", at[0]);
+    CHECK(midi_out_dropped(0) == 0, "dropped");
+
+    g.parts[0].swing = 40;
+    CHECK(seq_song_validate(&g, NULL) != SEQ_OK, "swing under 50 is not valid");
+}
+
+
 int main(void)
 {
+    test_play_fx();
     test_jobs();
     test_midi_parser();
     test_record();

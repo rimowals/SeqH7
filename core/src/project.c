@@ -136,6 +136,8 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
         w8(&o, g->parts[p].program);
         wstr(&o, g->parts[p].list);
         wstr(&o, g->parts[p].sound_name);
+        w16(&o, g->parts[p].quantize);
+        w8(&o, g->parts[p].swing);
         end(&o, r);
     }
     end(&o, c0);
@@ -261,6 +263,8 @@ static project_err_t read_parts(in_t c, project_pool_t *m)
         part->transpose = 0;
         part->reverb = part->chorus = part->sound = part->msb = part->lsb = part->program = 0u;
         part->list[0] = part->sound_name[0] = 0;
+        part->quantize = 0u;
+        part->swing = 0u;
         if (r.n > 0u) {
             part->volume = (uint8_t)r8(&r);
             part->pan = (uint8_t)r8(&r);
@@ -278,6 +282,10 @@ static project_err_t read_parts(in_t c, project_pool_t *m)
             snprintf(part->list, sizeof part->list, "%.*s", (int)sizeof part->list - 1, name);
             rstr(&r, name);
             snprintf(part->sound_name, sizeof part->sound_name, "%.*s", (int)sizeof part->sound_name - 1, name);
+        }
+        if (r.n > 0u) {
+            part->quantize = (uint16_t)r16(&r);
+            part->swing = (uint8_t)r8(&r);
         }
         if (r.bad) return PROJECT_DAMAGED;
     }

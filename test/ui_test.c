@@ -1639,6 +1639,33 @@ static void test_job_screen(void)
 }
 
 
+/* ---- QUANTIZE and SWING while playing ---- */
+
+static void test_play_fx_screen(void)
+{
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(20);
+    key(0x2C, 0); run(5);
+    tap(224, 450); run(5); sections_choose_pattern(0, 0); run(5);
+    tap(750, 130); run(5);
+    const seq_clip_t *was = pattern_of(0, 0);
+    field_list(4, 4); SAYS("QUANTIZE: Bass plays on 1/16; the notes stay as they are, JOB writes it");
+    CHECK(playing_song()->parts[0].quantize == SEQ_PPQN / 4u && pattern_of(0, 0) == was, "the notes stay");
+    run(2500); check_screen("q0-roll"); resync();
+    key(0x1D, 0x01); run(5); CHECK(playing_song()->parts[0].quantize == 0u, "undo");
+    sections_choose_pattern(0, 9); run(5); tap(750, 180); run(5);    /* STEPS of the drums */
+    for (int i = 0; i < 8; i++) field_to(7, 1);
+    CHECK(playing_song()->parts[9].swing == 58u, "swing %u", playing_song()->parts[9].swing);
+    SAYS("SWING: 58% on 1/16, Drums; the notes stay as they are");
+    run(2500); check_screen("q1-steps"); resync();
+    key(0x1D, 0x01); run(5); CHECK(playing_song()->parts[9].swing == 0u, "turns of a knob = one undo step");
+    field_to(7, -3); CHECK(playing_song()->parts[9].swing == 0u, "not under off");
+    tap(750, 450);
+}
+
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -1656,6 +1683,7 @@ int main(int argc, char **argv)
     test_new_part();
     test_steps();
     test_job_screen();
+    test_play_fx_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

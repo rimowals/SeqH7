@@ -59,6 +59,9 @@ typedef struct {
     uint8_t msb, lsb, program;
     char    list[SEQ_LIST_BYTES];           /* the list it was chosen from, e.g. "GS" */
     char    sound_name[SEQ_SOUND_BYTES];    /* for the display, also without that list */
+    /* PLAY FX, only while playing, the notes stay as they are */
+    uint16_t quantize;  /* ticks of the grid the notes go to, 0 = as recorded */
+    uint8_t  swing;     /* % of two grid steps (1/16 without QUANTIZE) where the second one plays; 0 or 50 = none, up to 75 */
 } seq_part_t;
 
 typedef struct {

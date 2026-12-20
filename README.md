@@ -284,6 +284,15 @@ na kanale 10 otwierają się w STEPS, pozostałe w ROLL; widok można zmienić. 
 - Suwaki 1–8 nanoKONTROL ustawiają dynamikę ośmiu kroków wiersza z kursorem, a w ROLL ośmiu pól siatki od kursora.
   Działają tylko tam, gdzie jest nuta. Suwak działa od razu, więc pierwszy ruch może zmienić wartość skokowo.
 
+**Kwantyzacja i swing przy odtwarzaniu** (pola QUANTIZE w ROLL i STEPS, SWING w STEPS): ustawienie partii,
+zapisywane w projekcie. Nuty w patternie zostają takie, jak nagrane; przesuwa je dopiero silnik w czasie grania.
+Na stałe zapisuje je job QUANTIZE.
+
+- QUANTIZE: off, 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32. Nuta gra w najbliższym punkcie siatki; nuta tuż przed końcem
+  patternu gra na początku następnego przebiegu. Kontrolery zostają na swoich miejscach.
+- SWING: off, 51–75%. Co druga nuta siatki QUANTIZE (bez QUANTIZE: 1/16) gra później; 66% to triola.
+- Kręcenie jednym pokrętłem przez sekundę to jeden krok UNDO.
+
 **Działania na taktach** (widok JOB): wybierz kafel, ustaw pola, naciśnij EXECUTE (Enter). Jedno EXECUTE to jeden krok
 UNDO. Działa też w czasie grania, ale nie w czasie nagrywania.
 
@@ -308,7 +317,7 @@ UNDO. Działa też w czasie grania, ale nie w czasie nagrywania.
 - Klawisze: strzałki wybierają kafel, `[ ]` i `+ −` pola, Enter wykonuje.
 - Po EXECUTE przycisk mruga przez 0,4 s: DONE (zmieniono) albo NOT DONE (nic nie zmieniono, powód w komunikacie).
 
-- Nie ma jeszcze: zaznaczania wielu nut, pól QUANTIZE i SWING, nagrywania krokowego, punch od taktu do taktu, widoku LIST.
+- Nie ma jeszcze: zaznaczania wielu nut, nagrywania krokowego, punch od taktu do taktu, widoku LIST.
 
 ### Ekran PARTS
 

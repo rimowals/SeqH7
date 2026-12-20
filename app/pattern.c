@@ -24,15 +24,16 @@ typedef enum {
     F_MODE = 0, F_COUNT, F_QUANT, F_LENGTH, F_BAR, F_VIEW, F_VELOCITY, F_CLICK, F_PART, F_SECTION, F_LATER,
     F_NOTE, F_POSITION, F_GATE, F_STRENGTH, F_GRID, F_PAINT,
     F_VOICE, F_VOICE_NOTE, F_ACCENT, F_FADER,
-    F_JOB, F_JOB_FROM, F_JOB_TO, F_JOB_PARTS, F_JOB_NOTES, F_JOB_VALUE, F_JOB_STRENGTH, F_JOB_TARGET, F_UNUSED
+    F_JOB, F_JOB_FROM, F_JOB_TO, F_JOB_PARTS, F_JOB_NOTES, F_JOB_VALUE, F_JOB_STRENGTH, F_JOB_TARGET, F_UNUSED,
+    F_PLAY_QUANT, F_SWING
 } field_t;
 static const struct { field_t f; const char *label; } rows[4][8] = {
     {   { F_NOTE, "NOTE" }, { F_POSITION, "POSITION" }, { F_GATE, "LENGTH" }, { F_STRENGTH, "VELOCITY" },
-        { F_LATER, "QUANTIZE" }, { F_GRID, "GRID" }, { F_BAR, "BAR" }, { F_VIEW, "VIEW" } },
+        { F_PLAY_QUANT, "QUANTIZE" }, { F_GRID, "GRID" }, { F_BAR, "BAR" }, { F_VIEW, "VIEW" } },
     {   { F_MODE, "MODE" }, { F_COUNT, "COUNT-IN" }, { F_QUANT, "IN QUANT." }, { F_LENGTH, "LENGTH" },
         { F_BAR, "BAR" }, { F_VIEW, "VIEW" }, { F_VELOCITY, "VELOCITY" }, { F_CLICK, "CLICK" } },
     {   { F_VOICE, "DRUM" }, { F_VOICE_NOTE, "NOTE" }, { F_STRENGTH, "VELOCITY" }, { F_ACCENT, "ACCENT" },
-        { F_LATER, "QUANTIZE" }, { F_GRID, "GRID" }, { F_BAR, "BAR" }, { F_LATER, "SWING" } },
+        { F_PLAY_QUANT, "QUANTIZE" }, { F_GRID, "GRID" }, { F_BAR, "BAR" }, { F_SWING, "SWING" } },
     {   { F_JOB, "JOB" }, { F_JOB_FROM, "FROM" }, { F_JOB_TO, "TO" }, { F_JOB_PARTS, "PARTS" },
         { F_JOB_NOTES, "DRUMS" }, { F_JOB_VALUE, "VALUE" }, { F_JOB_STRENGTH, "STRENGTH" }, { F_JOB_TARGET, "TARGET" } },
 };
@@ -1364,6 +1365,42 @@ static void job_model(ui_model_t *m)
 static int row(void) { return view == UI_PV_RECORD ? 1 : view == UI_PV_STEPS ? 2 : view == UI_PV_JOB ? 3 : 0; }
 static field_t field(int c) { field_t f = rows[row()][c].f; return job_uses(f) ? f : F_UNUSED; }
 static bool dead(field_t f) { return f == F_LATER || f == F_UNUSED; }
+
+/* ---- PLAY FX of the part: QUANTIZE and SWING while playing, the notes stay as they are ---- */
+
+static int play_quant(const seq_part_t *pt)
+{
+    for (int i = 1; i < GRIDS; i++) if (grids[i].ticks == pt->quantize) return i;
+    return 0;
+}
+
+static void set_fx(field_t f, int v)
+{
+    static struct { field_t f; uint8_t part; uint32_t at; } fx_last;
+    uint8_t s, p;
+    chosen(&s, &p);
+    if (p >= app_song()->part_count) { app_say("%s: select a part", f == F_SWING ? "SWING" : "QUANTIZE"); return; }
+    seq_part_t pt = app_song()->parts[p];
+    if (f == F_SWING) pt.swing = (uint8_t)(v ? 50 + v : 0);
+    else              pt.quantize = grids[v].ticks;
+    const char *name = seq_part_name(app_song(), p);
+    if (memcmp(&pt, &app_song()->parts[p], sizeof pt) != 0) {
+        uint32_t now = board_millis();
+        edit_join(fx_last.f == f && fx_last.part == p && (uint32_t)(now - fx_last.at) < JOIN_MS);
+        bool ok = edit_set_part(p, &pt, f == F_SWING ? "swing of" : "quantize of");
+        edit_join(false);
+        if (!ok) { app_say("%s: %s", f == F_SWING ? "SWING" : "QUANTIZE", edit_error()); return; }
+        fx_last.f = f;
+        fx_last.part = p;
+        fx_last.at = now;
+        app_edited();
+    }
+    if (f == F_SWING) {
+        if (pt.swing) app_say("SWING: %d%% on %s, %s; the notes stay as they are", pt.swing, pt.quantize ? grids[play_quant(&pt)].name : "1/16", name);
+        else          app_say("SWING: off, %s", name);
+    } else if (pt.quantize) app_say("QUANTIZE: %s plays on %s; the notes stay as they are, JOB writes it", name, grids[v].name);
+    else                    app_say("QUANTIZE: off, %s plays as recorded", name);
+}
 static bool of_job(field_t f) { return f >= F_JOB && f <= F_JOB_TARGET; }
 
 static const char *label(int c)
@@ -1454,6 +1491,8 @@ static int value(field_t f)
     case F_GATE:     return gate_at_most(gate_now());
     case F_STRENGTH: { int i = under(); return (i < 0 ? new_velocity : clip()->events[i].d2) - 1; }
     case F_GRID:     return grid_sel - 1;
+    case F_PLAY_QUANT: return p < app_song()->part_count ? play_quant(&app_song()->parts[p]) : 0;
+    case F_SWING:    return p < app_song()->part_count && app_song()->parts[p].swing > 50u ? app_song()->parts[p].swing - 50 : 0;
     case F_VOICE:    find_voices(); return voice_of(cur_note);
     case F_VOICE_NOTE: return cur_note;
     case F_ACCENT:   return accent - 1;
@@ -1488,6 +1527,8 @@ static int values(field_t f)
     case F_VOICE:    find_voices(); return voices;
     case F_VOICE_NOTE: return 128;
     case F_GRID:     return GRIDS - 1;
+    case F_PLAY_QUANT: return GRIDS;
+    case F_SWING:    return 26;
     case F_SECTION:  return app_song()->section_count;
     default:         return 0;
     }
@@ -1532,6 +1573,7 @@ static void set_value(field_t f, int v)
     case F_NOTE: case F_POSITION: case F_GATE: case F_STRENGTH:
         set_note(f, v);
         break;
+    case F_PLAY_QUANT: case F_SWING: set_fx(f, v); break;
     case F_GRID:
         grid_sel = v + 1;
         if (steps_on()) show_cursor();
@@ -1595,7 +1637,7 @@ int pattern_choices(int c)
     field_t f = field(c);
     if (dead(f))   return 0;
     if (of_job(f)) return job_choices(f);
-    return f == F_NOTE || f == F_VOICE_NOTE || f == F_ACCENT || f == F_POSITION || f == F_STRENGTH || f == F_VELOCITY || f == F_LENGTH || f == F_BAR ? 0 : values(f);
+    return f == F_SWING || f == F_NOTE || f == F_VOICE_NOTE || f == F_ACCENT || f == F_POSITION || f == F_STRENGTH || f == F_VELOCITY || f == F_LENGTH || f == F_BAR ? 0 : values(f);
 }
 
 void pattern_choice(int c, int i, ui_menu_item_t *item)
@@ -1613,6 +1655,7 @@ void pattern_choice(int c, int i, ui_menu_item_t *item)
     case F_GATE:  item->name = gates[i].name; item->now = gates[i].ticks == gate_now(); break;
     case F_VOICE: item->name = voice_name(voice[i]); break;
     case F_GRID:  item->name = grids[i + 1].name; break;
+    case F_PLAY_QUANT: item->name = i ? grids[i].name : "off"; break;
     case F_PART:  item->name = seq_part_name(app_song(), (uint8_t)i); break;
     case F_SECTION: {
         uint8_t order[SEQ_MAX_SECTIONS];
@@ -1665,6 +1708,8 @@ static void text(char *b, size_t n, field_t f)
     }
     case F_STRENGTH: snprintf(b, n, "%d", value(f) + 1); break;
     case F_GRID:     snprintf(b, n, "%s", grids[grid_sel].name); break;
+    case F_PLAY_QUANT: snprintf(b, n, "%s", value(f) ? grids[value(f)].name : "off"); break;
+    case F_SWING:    if (value(f)) snprintf(b, n, "%d%%", 50 + value(f)); else snprintf(b, n, "off"); break;
     case F_BAR: {
         int from = (int)((uint32_t)page * span() / bar()) + 1, n_bars = bars_of(c), to = (int)((((uint32_t)page + 1u) * span() + bar() - 1u) / bar());
         if (to > n_bars) to = n_bars;
