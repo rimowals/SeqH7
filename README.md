@@ -9,7 +9,7 @@ SeqH7/
   core/          rdzeń sekwencera, czyste C99, bez HAL (testowany na PC)
     inc/         seq_config.h, seq_model.h, seq_engine.h, midi_out.h, seq_port.h, demo_pattern.h,
                  song_edit.h (zmiany w utworze z cofaniem, także podczas grania),
-                 seq_record.h (nagrywanie nut do patternu), midi_in.h (bajty MIDI IN → komunikaty)
+                 seq_record.h (nagrywanie nut do patternu), midi_in.h (bajty MIDI IN → komunikaty), clip_job.h (działania na taktach)
     src/         seq_model.c, seq_engine.c, midi_out.c, demo_pattern.c (demo utworu),
                  project.c (format pliku projektu .sq7), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
@@ -102,7 +102,7 @@ Kod SeqH7 jest podpięty do projektu Appli jako foldery linkowane `SeqH7/core`, 
 cd test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/seq_engine.c ../core/src/seq_model.c \
     ../core/src/midi_out.c ../core/src/demo_pattern.c ../core/src/ctl_map.c \\
-    ../core/src/project.c ../core/src/song_edit.c ../core/src/seq_record.c ../core/src/midi_in.c host_test.c -o host_test
+    ../core/src/project.c ../core/src/song_edit.c ../core/src/seq_record.c ../core/src/midi_in.c ../core/src/clip_job.c host_test.c -o host_test
 ./host_test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/ins.c ins_test.c -o ins_test
 ./ins_test
@@ -284,7 +284,30 @@ na kanale 10 otwierają się w STEPS, pozostałe w ROLL; widok można zmienić. 
 - Suwaki 1–8 nanoKONTROL ustawiają dynamikę ośmiu kroków wiersza z kursorem, a w ROLL ośmiu pól siatki od kursora.
   Działają tylko tam, gdzie jest nuta. Suwak działa od razu, więc pierwszy ruch może zmienić wartość skokowo.
 
-- Nie ma jeszcze: zaznaczania wielu nut, pól QUANTIZE i SWING, nagrywania krokowego, punch od taktu do taktu, widoków LIST i JOB.
+**Działania na taktach** (widok JOB): wybierz kafel, ustaw pola, naciśnij EXECUTE (Enter). Jedno EXECUTE to jeden krok
+UNDO. Działa też w czasie grania, ale nie w czasie nagrywania.
+
+| Kafel | Co robi | Pola |
+| --- | --- | --- |
+| QUANTIZE | przesuwa nuty do siatki na stałe | VALUE siatka, STRENGTH 0–100% drogi |
+| HUMANIZE | losowe odchyłki, za każdym razem inne | TIMING ± tiki, VELOCITY ± |
+| TRANSPOSE | półtony −48…+48; nuty, które wyszłyby poza zakres, zostają | VALUE |
+| VELOCITY | dynamika × SCALE + VALUE | VALUE, SCALE |
+| GATE TIME | długość nut: LENGTH albo obecna, × SCALE | LENGTH, SCALE |
+| COPY | kopiuje takty w miejsce TARGET i zastępuje to, co tam jest; pattern może urosnąć | TIMES, TARGET |
+| INSERT | wstawia tyle samo pustych taktów przed FROM, pattern rośnie | |
+| DELETE | wycina takty, pattern się skraca | |
+| SHIFT | przesuwa wszystko; co wychodzi za zakres, wraca z drugiej strony | STEPS, UNIT |
+| CLEAR | opróżnia takty, długość zostaje | WHAT: wszystko, nuty, kontrolery |
+| CRESCENDO | dynamika × START na początku zakresu, × END na końcu; akcenty zostają | START, END |
+| EXTRACT | przenosi albo kopiuje nuty do patternu innej partii, np. werbel na osobną ścieżkę | MODE, TARGET |
+
+- FROM i TO to takty patternu. PARTS: all działa na wszystkie patterny sekcji (TRANSPOSE omija wtedy kanał 10).
+- DRUMS (przy innych partiach NOTES) ogranicza działanie do jednej nuty; kontrolery zostają wtedy nietknięte.
+- Pattern dłuższy od sekcji gra tylko do jej końca: po COPY i INSERT sprawdź długość sekcji w SECTIONS.
+- Klawisze: strzałki wybierają kafel, `[ ]` i `+ −` pola, Enter wykonuje.
+
+- Nie ma jeszcze: zaznaczania wielu nut, pól QUANTIZE i SWING, nagrywania krokowego, punch od taktu do taktu, widoku LIST.
 
 ### Ekran PARTS
 
