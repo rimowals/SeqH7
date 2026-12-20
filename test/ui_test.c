@@ -1531,6 +1531,99 @@ static void test_steps(void)
 }
 
 
+/* ---- JOB ---- */
+
+static void field_to(int column, int steps) { ctl_cmd_t k = { CTL_KNOB, (int16_t)steps, (uint8_t)column }; app_command(&k); run(2); }
+static void field_list(int column, int item) { hold(48 + 88 * column, 80, 650); up(); run(5); tap(item & 1 ? 450 : 100, 80 + 58 * (item / 2)); run(5); }
+
+static void test_job_screen(void)
+{
+    int arg;
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(20);
+    key(0x2C, 0); run(5);
+    tap(224, 450); run(5); sections_choose_pattern(0, 0); run(5);
+    tap(750, 280); run(2500); check_screen("b0-job"); resync();
+    int bad = 0;
+    for (int x = 4; x < 708; x++) for (int y = 112; y < 404; y++) {
+        ui_target_t t = ui_hit(x, y, &arg), want = UI_NONE;
+        int a = 0;
+        if (y < 256)                   { want = UI_JOB; a = (y - 112) / 48 * 4 + (x - 4) / 176; }
+        else if (y >= 352 && x >= 356) want = UI_EXECUTE;
+        if (t != want || arg != a) { if (!bad) printf("%d,%d: %d %d\n", x, y, t, arg); bad++; }
+    }
+    CHECK(bad == 0, "%d points of JOB give a wrong zone", bad);
+
+    /* every job as it is at the beginning, and back */
+    const seq_clip_t *was = pattern_of(0, 0);
+    tap(530, 376); run(5); SAYS("QUANTIZE: nothing to change there");
+    static const char *says[12] = { 0, 0, "TRANSPOSE: 16 changes, Bass in Intro", 0, "GATE TIME: 16 changes, Bass in Intro", "COPY: 16 changes, Bass in Intro",
+        "INSERT: 4 bars, Bass in Intro", "DELETE: nothing would be left of Bass, use CLEAR", "SHIFT: 16 changes, Bass in Intro", "CLEAR: 16 changes, Bass in Intro", 0,
+        "EXTRACT: 16 changes, Bass in Intro" };
+    for (int i = 1; i < 12; i++) {
+        if (i == 11) { sections_choose_pattern(0, 1); key(0x4C, 0); sections_choose_pattern(0, 0); run(5); tap(48, 450); key(0x1F, 1); key(0x4F, 0); key(0x4C, 0); sections_choose_pattern(0, 0); tap(224, 450); run(5); CHECK(pattern_of(0, 1) == 0, "Lead is free"); }
+        tap(92 + 176 * (i % 4), 136 + 48 * (i / 4)); run(5);
+        char name[16]; snprintf(name, sizeof name, "c%02d-job", i);
+        run(2500); check_screen(name); resync();
+        tap(530, 376); run(5);
+        if (says[i]) SAYS(says[i]);
+        if (i == 5) CHECK(pattern_of(0, 0)->length == 8 * BAR && pattern_of(0, 0)->count == 32, "twice as long");
+        if (i == 7) continue;
+        CHECK(pattern_of(0, 0) != was, "job %d did something", i);
+        if (i == 11) CHECK(pattern_of(0, 1) && pattern_of(0, 1)->count == 16 && pattern_of(0, 0)->count == 0, "the notes are in Lead");
+        key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 0) == was, "undo of job %d: %s", i, app_message());
+    }
+
+    /* a range, all parts, one drum */
+    key(0x1F, 1); tap(224, 450); sections_choose_pattern(0, 9); run(5); tap(750, 280); run(5);
+    field_list(0, 2);                                              /* TRANSPOSE */
+    field_to(1, 4); field_to(2, -4);                               /* bars 2-3 */
+    field_list(4, 1);                                              /* the first drum of the pattern */
+    run(2500); check_screen("b1-drum"); resync();
+    key(0x28, 0); run(5); SAYS("TRANSPOSE: 4 changes, Drums in Intro");
+    key(0x1D, 0x01); run(5);
+    field_list(4, 0); field_list(3, 1); run(2500); check_screen("b2-all"); resync();
+    const seq_clip_t *drum = pattern_of(0, 9);
+    key(0x28, 0); run(5); CHECK(strncmp(app_message(), "TRANSPOSE: ", 11) == 0 && pattern_of(0, 9) == drum && pattern_of(0, 0) != was && pattern_of(0, 2)->events[4].d1 == 56, "%s", app_message());
+    key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 0) == was, "all parts = one undo step");
+    tap(440, 80); SAYS("DRUMS: hold to choose from a list, or drag up or down");
+    tap(664, 80); SAYS("TARGET: not used by TRANSPOSE");
+
+    /* while it plays; not while recording */
+    key(0x2C, 0); run(BAR / 2);
+    key(0x4F, 0); key(0x28, 0); run(BAR);
+    CHECK(seq_engine_running(), "goes on: %s", app_message());
+    cmd(CTL_RECORD, 0); run(50); key(0x28, 0); SAYS("End recording first"); cmd(CTL_RECORD, 0); run(5);
+    tap(750, 130); run(5); CHECK(ui_hit(100, 140, &arg) == UI_ROLL, "ROLL again");
+    tap(750, 280); run(5);
+
+    /* any jobs with any values */
+    unsigned r = 3;
+    for (int i = 0; i < 3000; i++) {
+        r = r * 1103515245u + 12345u;
+        unsigned v = r >> 16;
+        if (v % 7 == 0) key(v & 64 ? 0x1D : 0x1C, 0x01);
+        else if (v % 3 == 0) key(0x28, 0);
+        else if (v % 31 == 0) sections_choose_pattern(0, (uint8_t)(v / 31 % 12));
+        else field_to((int)(v % 8), (int)(v / 8 % 41) - 20);
+        run(1 + (int)(v % 5));
+        for (int p = 0; p < 12; p++) {
+            const seq_clip_t *c = pattern_of(0, p);
+            for (uint16_t e = 0; c && e < c->count; e++) {
+                const seq_event_t *x = &c->events[e];
+                if (c->length > 64 * BAR || x->tick >= c->length || (e && x->tick < c->events[e - 1].tick) || x->gate == 0 || x->d1 > 127 || x->d2 == 0 || x->d2 > 127) {
+                    CHECK(0, "step %d: part %d event %u is wrong", i, p, e);
+                    return;
+                }
+            }
+        }
+    }
+    run(2500); check_screen("b3-random"); resync();
+}
+
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -1547,6 +1640,7 @@ int main(int argc, char **argv)
     test_pattern_notes();
     test_new_part();
     test_steps();
+    test_job_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);
