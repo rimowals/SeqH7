@@ -279,18 +279,26 @@ void ins_parse_line(ins_parser_t *p, const char *line)
 }
 
 /* Find a list by name and kind; prefer the same file, then any file. */
-static int16_t resolve(ins_db_t *db, ins_str_t name, uint8_t kind, uint8_t file)
+#define HEADS 256u
+static uint32_t hash(const char *s)
+{
+    uint32_t h = 5381u;
+    while (*s) h = h * 33u ^ (uint8_t)*s++;
+    return (h ^ h >> 13) % HEADS;
+}
+
+static int16_t resolve(ins_db_t *db, const int16_t *heads, ins_str_t name, uint8_t kind, uint8_t file)
 {
     if (name == 0) return INS_NONE;
     const char *s = str(db, name);
     if (strcmp(s, "0..127") == 0) return BUILTIN_0_127;
     if (strcmp(s, "1..128") == 0) return BUILTIN_1_128;
     int16_t other = INS_NONE;
-    for (uint32_t i = db->n_lists; i-- > 0;) {        /* later definitions win */
-        ins_list_t *l = &db->lists[i];
+    for (int16_t i = heads[hash(s)]; i >= 0; i = db->lists[i].next) {     /* later definitions win */
+        const ins_list_t *l = &db->lists[i];
         if (l->kind != kind || strcmp(str(db, l->name), s) != 0) continue;
-        if (l->file == file) return (int16_t)i;
-        if (other == INS_NONE) other = (int16_t)i;
+        if (l->file == file) return i;
+        if (other == INS_NONE) other = i;
     }
     if (other == INS_NONE) db->unresolved++;
     return other;
@@ -298,21 +306,28 @@ static int16_t resolve(ins_db_t *db, ins_str_t name, uint8_t kind, uint8_t file)
 
 static void link_all(ins_db_t *db)
 {
+    int16_t heads[HEADS];
     db->unresolved = 0;
+    for (uint32_t i = 0; i < HEADS; i++) heads[i] = INS_NONE;
+    for (uint32_t i = 0; i < db->n_lists; i++) {
+        uint32_t h = hash(str(db, db->lists[i].name));
+        db->lists[i].next = heads[h];
+        heads[h] = (int16_t)i;
+    }
     for (uint32_t i = 0; i < db->n_lists; i++) {
         ins_list_t *l = &db->lists[i];
-        l->base = resolve(db, l->base_name, l->kind, l->file);
+        l->base = resolve(db, heads, l->base_name, l->kind, l->file);
         if (l->base == (int16_t)i) l->base = INS_NONE;     /* self reference */
     }
     for (uint32_t i = 0; i < db->n_instrs; i++) {
         ins_instr_t *in = &db->instrs[i];
-        in->ref[REF_CTRL] = resolve(db, in->ref_name[REF_CTRL], INS_LIST_CTRL, in->file);
-        in->ref[REF_RPN]  = resolve(db, in->ref_name[REF_RPN],  INS_LIST_RPN,  in->file);
-        in->ref[REF_NRPN] = resolve(db, in->ref_name[REF_NRPN], INS_LIST_NRPN, in->file);
+        in->ref[REF_CTRL] = resolve(db, heads, in->ref_name[REF_CTRL], INS_LIST_CTRL, in->file);
+        in->ref[REF_RPN]  = resolve(db, heads, in->ref_name[REF_RPN],  INS_LIST_RPN,  in->file);
+        in->ref[REF_NRPN] = resolve(db, heads, in->ref_name[REF_NRPN], INS_LIST_NRPN, in->file);
         for (uint32_t m = in->first; m < in->first + in->count; m++) {
             ins_map_t *mp = &db->maps[m];
-            if (mp->type == INS_MAP_PATCH) mp->list = resolve(db, mp->ref_name, INS_LIST_PATCH, in->file);
-            if (mp->type == INS_MAP_KEY)   mp->list = resolve(db, mp->ref_name, INS_LIST_NOTE, in->file);
+            if (mp->type == INS_MAP_PATCH) mp->list = resolve(db, heads, mp->ref_name, INS_LIST_PATCH, in->file);
+            if (mp->type == INS_MAP_KEY)   mp->list = resolve(db, heads, mp->ref_name, INS_LIST_NOTE, in->file);
         }
     }
 }
@@ -500,6 +515,14 @@ uint32_t ins_patches(const ins_db_t *db, int32_t instr, ins_patch_t *out, uint32
         if (mp->type != INS_MAP_PATCH) continue;
         uint32_t seen[4] = { 0, 0, 0, 0 };
         int16_t list = mp->list;
+        for (uint32_t i = 0; i < 128u && (list == BUILTIN_0_127 || list == BUILTIN_1_128); i++) {
+            if (n < max) {
+                out[n].bank = mp->bank;
+                out[n].prog = (uint8_t)i;
+                out[n].name = out[n].list = "";
+            }
+            n++;
+        }
         for (int depth = 0; depth < MAX_BASE_DEPTH && list >= 0 && (uint32_t)list < db->n_lists; depth++) {
             const ins_list_t *l = &db->lists[list];
             for (uint32_t i = l->first + l->count; i-- > l->first;) {   /* last one wins */
