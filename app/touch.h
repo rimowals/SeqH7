@@ -16,6 +16,7 @@
 
 typedef enum {
     TOUCH_DOWN,         /* a finger came down                                         */
+    TOUCH_UP,           /* it went up, wherever it was; after TAP, also after a used event */
     TOUCH_TAP,          /* it went up on the same zone, before TOUCH_HOLD_MS          */
     TOUCH_HOLD,         /* it has stayed on the zone for TOUCH_HOLD_MS                */
     TOUCH_SWIPE_X,      /* it went TOUCH_SWIPE pixels: steps +1 left, -1 right         */

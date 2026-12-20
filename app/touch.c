@@ -33,7 +33,8 @@ static const board_touch_t *find(const board_touch_t *t, int n, uint8_t id)
 void touch_reset(void)
 {
     for (unsigned i = 0; i < BOARD_TOUCH_MAX; i++) {
-        if (fingers[i].phase != IDLE) fingers[i].phase = DONE;
+        if (fingers[i].phase == IDLE) continue;
+        fingers[i].phase = DONE;
     }
 }
 
@@ -48,6 +49,7 @@ void touch_update(const board_touch_t *t, int n, uint32_t now, touch_handler_t h
             bool tap = f->phase == PRESSED && on_target(f);
             f->phase = IDLE;
             if (tap) (void)handler(TOUCH_TAP, f->target, f->arg, 0);
+            (void)handler(TOUCH_UP, f->target, f->arg, 0);
             continue;
         }
         f->x = p->x;

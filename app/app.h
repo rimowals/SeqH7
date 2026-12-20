@@ -33,6 +33,7 @@ const char *app_message(void);
 #define APP_USB_DEV   0x02u      /* at least one device enumerated   */
 #define APP_USB_MIDI  0x04u      /* MIDI controller connected        */
 #define APP_USB_KBD   0x08u      /* keyboard connected               */
+#define APP_USB_KEYS  0x10u      /* a MIDI keyboard (notes) connected */
 void     app_usb_status(uint8_t flags);
 
 /* Board audio (metronome on the headphone jack) ready? Shown in the top bar. */

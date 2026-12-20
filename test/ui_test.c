@@ -331,7 +331,7 @@ static void test_commands(void)
     key(0x4F, 0); SAYS("Intro: enters at bar 2");
     key(0x4C, 0);
     run(5);
-    key(0x20, 0x01); SAYS("PATTERN: Coming soon");
+    key(0x21, 0x01); SAYS("SONG: Coming soon");
     run(2500);
     key(0x29, 0);
     CHECK(app_message()[0] == 0 && seq_engine_running(), "Esc on PLAY: nothing, the song plays on");
@@ -487,7 +487,7 @@ static void test_touch(void)
     up(); SAYS(msg);
 
     /* tabs and fixed buttons */
-    tap(224, 450); SAYS("PATTERN: Coming soon");
+    tap(312, 450); SAYS("SONG: Coming soon");
     tap(570, 450); SAYS("Nothing to undo");
     run(2500);
     tap(48, 450); tap(750, 450); tap(100, 100);
@@ -683,7 +683,8 @@ static void test_sections(void)
     CHECK(SEC(11)->pattern[7] == 0, "cleared");
     key(0x28, 0); SAYS("New pattern: Arp in FILL 2, 4 bars, no notes yet");
     CHECK(SEC(11)->pattern[7] && SEC(11)->pattern[7]->length == 4u * BAR, "4 bars");
-    key(0x28, 0); SAYS("PATTERN: Coming soon");
+    key(0x28, 0); poll(10); CHECK(ui_hit(80, 200, &arg) == UI_ROLL, "Enter opens PATTERN");
+    key(0x1F, 0x01);
     key(0x1B, 0x01); SAYS("Cut: Arp in FILL 2");
     key(0x4C, 0); SAYS("There is no pattern here");
 
@@ -713,7 +714,8 @@ static void test_sections(void)
     tap(620, 380); SAYS("Deleted: Intro 2  (UNDO brings it back)");
     tap(570, 450); tap(570, 450);
     CHECK(playing_song()->sections[2].pattern[0] != 0, "the copy is back with its patterns");
-    tap(48, 140); tap(48, 140); SAYS("PATTERN: Coming soon");
+    tap(48, 140); tap(48, 140); poll(10); CHECK(ui_hit(80, 200, &arg) == UI_ROLL, "tap opens PATTERN");
+    key(0x1F, 0x01); poll(10); tap(750, 160); tap(750, 160);       /* and back to the layer */
     tap(750, 80); run(2500);
     check_screen("25-next-section"); resync();
     key(0x29, 0); poll(10); CHECK(ui_hit(750, 160, &arg) == UI_CELL, "Esc: back to the table");
@@ -729,7 +731,8 @@ static void test_sections(void)
     /* touch: choose, again = open, swipe, drag, hold */
     key(0x4A, 0);
     down(0, 400, 180); down(0, 400, 120); up();                    /* up: the next page */
-    tap(48, 160); tap(48, 160); SAYS("PATTERN: Coming soon");
+    tap(48, 160); tap(48, 160); poll(10); CHECK(ui_hit(80, 200, &arg) == UI_ROLL, "tap opens PATTERN");
+    key(0x1F, 0x01);
     run(2500);
     check_screen("26-page-2"); resync();
     down(0, 400, 180); down(0, 300, 180); up();                    /* left: the next bank */
@@ -1139,6 +1142,123 @@ static void test_init_screen(void)
     projects_delete(strtok(file, "."));
 }
 
+/* ---- PATTERN and recording ---- */
+
+static void note(uint8_t n, uint8_t v) { seq_engine_input(1, v ? 0x90 : 0x80, n, v); }
+static const seq_clip_t *pattern_of(int s, int p) { return playing_song()->sections[s].pattern[p]; }
+static int notes_at(const seq_clip_t *c, uint32_t tick, int n)
+{
+    int k = 0;
+    for (uint16_t i = 0; c && i < c->count; i++) if (c->events[i].tick == tick && c->events[i].d1 == n) k++;
+    return k;
+}
+
+static void test_pattern_screen(void)
+{
+    int arg;
+    seq_status_t st;
+    n_fingers = 0;
+    card_state = STORAGE_READY;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(BAR / 2u);
+    tap(224, 450); run(2500);                                      /* from PLAY: the section that plays */
+    check_screen("70-pattern"); resync();
+    tap(750, 130); check_screen("71-roll"); resync();
+    int bad = 0;
+    for (int x = 4; x < 796; x++) for (int y = 112; y < 400; y++) {
+        ui_target_t t = ui_hit(x, y, &arg), want = UI_NONE;
+        int a = 0;
+        if (x >= 708)                                { want = UI_PATTERN_VIEW; a = (y - 112) / 48; }
+        else if (x >= 64 && x < 704 && y < 130)      { want = UI_RULER; a = (x - 64) / 40; }
+        else if (x >= 64 && x < 704 && ((y >= 132 && y < 324) || y >= 328)) { want = UI_ROLL; a = (x - 64) / 40; }
+        else if (x < 64 && y >= 132 && y < 324)      { want = UI_KEY; a = (y - 132) / 16; }
+        if (x >= 704 && x < 708) continue;
+        if (t != want || arg != a) bad++;
+    }
+    CHECK(bad == 0, "%d points of PATTERN give a wrong zone", bad);
+    tap(750, 320);                                                 /* RECORD */
+
+    /* fields: lists, knobs, dragging */
+    hold(48, 80, 650); up(); check_screen("72-mode"); resync(); tap(100, 80); SAYS("MODE: Overdub, new notes join the old ones");
+    key(0x30, 0); key(0x2E, 0); SAYS("COUNT-IN: 2 bars"); key(0x2D, 0); SAYS("COUNT-IN: 1 bar");
+    ctl_cmd_t k = { CTL_KNOB, 4, 2 };
+    app_command(&k); SAYS("INPUT QUANTIZE: 1/16T"); k.value = -4; app_command(&k); SAYS("INPUT QUANTIZE: 1/16");
+    down(0, 570, 80); down(0, 570, 60); up(); SAYS("VELOCITY: all notes get 2");
+    down(0, 570, 60); down(0, 570, 90); up(); SAYS("VELOCITY: as played");
+    key(0x30, 0); check_screen("73-fields"); resync();
+    const seq_clip_t *was = pattern_of(0, 0);
+    uint32_t bars = was->length / BAR;
+    k.index = 3; k.value = 1 - (int16_t)bars; app_command(&k); run(5);
+    CHECK(pattern_of(0, 0)->length == BAR, "1 bar");
+    k.value = (int16_t)(bars - 1u); app_command(&k); run(5);
+    CHECK(pattern_of(0, 0)->count == was->count && pattern_of(0, 0)->length == was->length, "longer again: the notes are back");
+    key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 0) == was, "one undo step");
+
+    /* a new pattern in the free place: part 8 of section 1 */
+    key(0x2C, 0); run(5);
+    cmd(CTL_PART_SELECT, 7); SAYS("Part: 8 Arp");
+    key(0x4C, 0); run(5);                                          /* it had one: now it is free */
+    CHECK(pattern_of(0, 7) == 0, "free");
+    run(2500); check_screen("74-no-pattern"); resync();
+    key(0x15, 0); SAYS("REC: Arp in Intro, PLAY counts in 1 bar");
+    CHECK(!led[2], "not recording yet");
+    run(250); check_screen("75-armed"); resync();
+    key(0x2C, 0); SAYS("REC: Arp in Intro");
+    run(BAR / 2u); seq_engine_status(&st); CHECK(st.count_in != 0u && !st.running, "count-in");
+    check_screen("76-count-in"); resync();
+    while (seq_engine_status(&st), !st.running) run(1);
+    note(60, 100); run(100); note(60, 0); run(SEQ_PPQN - 110u);
+    CHECK(led[2], "LD3 on while recording");
+    note(64, 90); run(200); note(64, 0); run(SEQ_PPQN);
+    CHECK(notes_at(pattern_of(0, 7), 0, 60) == 1 && notes_at(pattern_of(0, 7), SEQ_PPQN, 64) == 1, "the notes are there while it plays");
+    note(67, 127);
+    run(10); check_screen("77-recording"); resync();
+    run(SEQ_PPQN); note(67, 0); run(5);
+    key(0x2C, 0); run(30); SAYS("Recorded: 3 notes, Arp in Intro");
+    CHECK(!led[2] && pattern_of(0, 7) && pattern_of(0, 7)->count == 3 && pattern_of(0, 7)->length == 4u * BAR, "kept");
+    check_screen("78-recorded"); resync();
+    key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 7) == 0, "undo takes the whole recording back: %s", app_message());
+    key(0x1C, 0x01); run(5); CHECK(pattern_of(0, 7)->count == 3, "redo");
+
+    /* punch in and out while playing, with the keys of the screen; the part changes in between */
+    key(0x2C, 0); run(BAR / 2u);
+    cmd(CTL_RECORD, 0); SAYS("REC: Arp in Intro"); run(50);
+    down(0, 30, 140); run(200); up(); run(20);
+    cmd(CTL_PART_SELECT, 0); run(30); CHECK(strncmp(app_message(), "Recorded: 1 note,", 17) == 0, "%s", app_message());
+    uint16_t n = pattern_of(0, 0)->count;
+    note(30, 99); run(90); note(30, 0); run(50);
+    tap(750, 370); SAYS("Recorded: 1 note, Bass in Intro");
+    run(5); CHECK(pattern_of(0, 0)->count == n + 1, "%u notes", pattern_of(0, 0)->count);
+
+    /* another section waits; nothing played; a deleted pattern ends it */
+    key(0x1F, 0x01); key(0x51, 0); key(0x28, 0); poll(10);
+    cmd(CTL_RECORD, 0); run(30); CHECK(strncmp(app_message(), "REC: waits for ", 15) == 0, "%s", app_message());
+    cmd(CTL_RECORD, 0); SAYS("REC off");
+    key(0x1F, 0x01); key(0x52, 0); key(0x28, 0); poll(10);
+    cmd(CTL_RECORD, 0); run(200); cmd(CTL_RECORD, 0); SAYS("REC off: nothing was played");
+    cmd(CTL_RECORD, 0); run(50); key(0x4C, 0); run(30);
+    CHECK(pattern_of(0, 0) == 0, "cleared"); check_screen("79-cleared"); resync();
+    tap(750, 450);
+
+    /* the metronome belongs to the project, "rec only" does not */
+    seq_click_t c;
+    key(0x20 + 1, 0x01);
+    seq_engine_get_click(&c); CHECK(!c.enabled, "off");
+
+    /* recorded notes are in the file */
+    key(0x16, 0x01);
+    char file[96];
+    snprintf(file, sizeof file, "%s.sq7", strlen(app_message()) > 7 ? app_message() + 7 : "");
+    static project_pool_t pool;
+    static uint8_t a[PROJECT_MAX_FILE];
+    project_settings_t set;
+    int32_t size = storage_read(file, a, sizeof a);
+    CHECK(size > 0 && project_read(a, (size_t)size, &pool, &set) == PROJECT_OK, "reads back: %s", app_message());
+    CHECK(pool.song.sections[0].pattern[7] && pool.song.sections[0].pattern[7]->count == 4, "the recording is in the file");
+    projects_delete(strtok(file, "."));
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -1151,6 +1271,7 @@ int main(int argc, char **argv)
     test_part_screen();
     test_init_screen();
     test_card_lists();
+    test_pattern_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

@@ -25,6 +25,7 @@
  * (checked every second) and works as on the board.
  * Command line: seqsim [--port N]      MIDI OUT port, -1 = none
  *                      [--in NAME]     MIDI IN whose name contains NAME, instead of nanoKONTROL
+ *                      [--keys NAME]   MIDI IN that plays notes (a keyboard, loopMIDI), also in the menu
  *                      [--nk1|--nk2]   show the controller as connected and use that map
  *                      [--mock N]      test song like the UX mockups, N sections
  *                      [--card DIR]    folder that plays the memory card (default: sdcard next to the program)
@@ -62,6 +63,7 @@
 #define ID_DEF_ALL    2000          /* menu: 2000 = none, 2001+K = instrument K */
 #define ID_DEF_CH10   6000
 #define ID_RELOAD     9000
+#define ID_KEYS_BASE  9100          /* menu: 9100 = none, 9101+N = MIDI IN N */
 #define TIMER_ID      1
 #define TIMER_MIDI_IN 2
 
@@ -365,6 +367,35 @@ static char    in_want[64] = "nanoKONTROL";
 static char    in_name[MAXPNAMELEN];
 static int     in_force;                    /* --nk1 / --nk2 */
 
+/* A MIDI keyboard on another MIDI IN: its messages go straight to the engine
+ * from the driver's thread, like the DIN input on the board. */
+static HMIDIIN keys_handle;
+static char    keys_name[MAXPNAMELEN];
+
+static void CALLBACK keys_message(HMIDIIN h, UINT msg, DWORD_PTR user, DWORD_PTR m, DWORD_PTR t)
+{
+    (void)h; (void)user; (void)t;
+    if (msg == MIM_DATA) seq_engine_input(1u, (uint8_t)m, (uint8_t)(m >> 8), (uint8_t)(m >> 16));
+}
+
+static void keys_open(int i)
+{
+    MIDIINCAPSA caps;
+    if (keys_handle) {
+        midiInStop(keys_handle);
+        midiInClose(keys_handle);
+        keys_handle = 0;
+        keys_name[0] = 0;
+    }
+    if (i < 0 || midiInGetDevCapsA((UINT)i, &caps, sizeof caps) != MMSYSERR_NOERROR) return;
+    if (midiInOpen(&keys_handle, (UINT)i, (DWORD_PTR)keys_message, 0, CALLBACK_FUNCTION) == MMSYSERR_NOERROR) {
+        strcpy(keys_name, caps.szPname);
+        midiInStart(keys_handle);
+    } else {
+        keys_handle = 0;
+    }
+}
+
 /* Called every second: open the controller when it appears, close it when it
  * is gone. Messages arrive in the window procedure (MM_MIM_DATA). */
 static void midi_in_scan(HWND w)
@@ -387,7 +418,8 @@ static void midi_in_scan(HWND w)
             in_handle = 0;
         }
     }
-    app_usb_status((uint8_t)(APP_USB_VBUS | APP_USB_DEV | APP_USB_KBD | (in_handle || in_force ? APP_USB_MIDI : 0)));
+    app_usb_status((uint8_t)(APP_USB_VBUS | APP_USB_DEV | APP_USB_KBD | (in_handle || in_force ? APP_USB_MIDI : 0) |
+                             (keys_handle ? APP_USB_KEYS : 0)));
 }
 
 /* ---- "TIM2" ----------------------------------------------------------------- */
@@ -692,6 +724,16 @@ static void build_menu(HWND w)
             AppendMenuA(ports, MF_STRING | ((int)i == midi_port ? MF_CHECKED : 0), ID_PORT_BASE + 1 + i, item);
         }
     }
+    HMENU keys_in = CreatePopupMenu();
+    AppendMenuA(keys_in, MF_STRING | (keys_handle ? 0 : MF_CHECKED), ID_KEYS_BASE, "(brak)");
+    n = midiInGetNumDevs();
+    for (UINT i = 0; i < n && i < 64; i++) {
+        MIDIINCAPSA caps;
+        char item[80];
+        if (midiInGetDevCapsA(i, &caps, sizeof caps) != MMSYSERR_NOERROR) continue;
+        snprintf(item, sizeof item, "%u: %s", i, caps.szPname);
+        AppendMenuA(keys_in, MF_STRING | (keys_handle && strcmp(caps.szPname, keys_name) == 0 ? MF_CHECKED : 0), ID_KEYS_BASE + 1 + i, item);
+    }
     HMENU defs = CreatePopupMenu(), d10 = CreatePopupMenu();
     AppendMenuA(defs, MF_STRING | (def_all == INS_NONE ? MF_CHECKED : 0), ID_DEF_ALL, "(brak)");
     AppendMenuA(d10, MF_STRING | (def_ch10 == INS_NONE ? MF_CHECKED : 0), ID_DEF_CH10, "(jak pozostale kanaly)");
@@ -719,11 +761,13 @@ static void build_menu(HWND w)
         "+ / -, strzalki gora / dol = tempo (Shift 10, Ctrl 0.01)",
         "SECTIONS, PARTS: strzalki, Enter, Insert, Delete, [ ] = pole, + / - = zmiana",
         "Ctrl+Z / Ctrl+Y = cofnij / ponow,  Ctrl+C / X / V = pattern,  M = menu",
+        "R = nagrywanie,  PATTERN: strzalki = takty i nuty, PgUp / PgDn = partia",
         "T = zmiana na takcie / na koncu sekcji,  K = metronom,  L = wyjscia metronomu",
         "Ctrl+1..6 = ekrany,  Esc = wstecz,  Backspace = czysc monitor",
     };
     for (unsigned i = 0; i < sizeof keys / sizeof keys[0]; i++) AppendMenuA(help, MF_STRING | MF_GRAYED, 0, keys[i]);
     AppendMenuA(bar, MF_POPUP, (UINT_PTR)ports, "MIDI &OUT");
+    AppendMenuA(bar, MF_POPUP, (UINT_PTR)keys_in, "MIDI &IN");
     AppendMenuA(bar, MF_POPUP, (UINT_PTR)defs, "&Definicja");
     AppendMenuA(bar, MF_POPUP, (UINT_PTR)d10, "Definicja ch&10");
     AppendMenuA(bar, MF_POPUP, (UINT_PTR)help, "&Klawisze");
@@ -797,7 +841,8 @@ static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case MM_MIM_DATA: {
         ctl_cmd_t c;
-        if (ctl_from_midi((uint8_t)lp, (uint8_t)(lp >> 8), (uint8_t)(lp >> 16), board_millis(), &c)) app_command(&c);
+        if ((lp & 0xF0) != 0xB0) seq_engine_input(0u, (uint8_t)lp, (uint8_t)(lp >> 8), (uint8_t)(lp >> 16));
+        else if (ctl_from_midi((uint8_t)lp, (uint8_t)(lp >> 8), (uint8_t)(lp >> 16), board_millis(), &c)) app_command(&c);
         return 0;
     }
     case WM_LBUTTONDOWN: {
@@ -832,6 +877,9 @@ static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         int id = LOWORD(wp);
         if (id >= ID_PORT_BASE && id <= ID_PORT_BASE + 64) {
             open_port(id - ID_PORT_BASE - 1);
+        } else if (id >= ID_KEYS_BASE && id <= ID_KEYS_BASE + 64) {
+            keys_open(id - ID_KEYS_BASE - 1);
+            midi_in_scan(w);
         } else if (id >= ID_DEF_ALL && id < ID_DEF_CH10) {
             def_all = id - ID_DEF_ALL - 1;
             defs_save(midi_port_name);
@@ -923,6 +971,16 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     SetTimer(main_wnd, TIMER_MIDI_IN, 1000, NULL);
     midi_in_scan(main_wnd);
 
+    p = strstr(cmd, "--keys ");
+    char want[64];
+    if (p && sscanf(p + 7, "%63s", want) == 1) {
+        for (UINT i = 0; i < midiInGetNumDevs(); i++) {
+            MIDIINCAPSA caps;
+            if (midiInGetDevCapsA(i, &caps, sizeof caps) == MMSYSERR_NOERROR && strstr(caps.szPname, want)) { keys_open((int)i); break; }
+        }
+        build_menu(main_wnd);
+    }
+
     MSG m;
     while (GetMessageA(&m, NULL, 0, 0) > 0) {
         TranslateMessage(&m);
@@ -930,6 +988,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     }
 
     if (in_handle) midiInClose(in_handle);
+    keys_open(-1);
     seq_engine_request_stop();               /* note-offs + 0xFC before closing */
     Sleep(30);
     quit = 1;

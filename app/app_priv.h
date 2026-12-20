@@ -16,6 +16,8 @@ void     app_edited(void);                      /* song_edit.h made a change: pl
 /* False, with a message, when a section that plays or waits would be gone. */
 bool     app_sections_free(const uint8_t *map, const char *what);
 
+void     app_set_click(bool on);                 /* the metronome, without a message */
+
 void     app_send_levels(uint8_t part);         /* INIT: sound, volume, pan, reverb, chorus; what the part has */
 
 uint8_t  app_part_bank(void);

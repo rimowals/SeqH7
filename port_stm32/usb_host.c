@@ -17,6 +17,7 @@
 #include "main.h"
 #include "tusb.h"
 #include "ctl_map.h"
+#include "seq_engine.h"
 #include "app.h"
 #include "i2c1.h"
 #include <string.h>
@@ -128,6 +129,8 @@ static bool     vbus_ok;
 static uint8_t  dev_count;
 static uint8_t  midi_count;
 static uint8_t  kbd_count;
+static uint8_t  keys_count;                   /* MIDI keyboards: every device that is not from Korg */
+static bool     is_keys[CFG_TUH_MIDI];
 
 static void publish(void)
 {
@@ -136,6 +139,7 @@ static void publish(void)
     if (dev_count)      f |= APP_USB_DEV;
     if (midi_count)     f |= APP_USB_MIDI;
     if (kbd_count)      f |= APP_USB_KBD;
+    if (keys_count)     f |= APP_USB_KEYS;
     app_usb_status(f);
 }
 
@@ -259,23 +263,30 @@ void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *r, ui
     tuh_hid_receive_report(daddr, idx);
 }
 
-/* ---- USB-MIDI controller --------------------------------------------------- */
+/* ---- USB-MIDI controller and keyboard --------------------------------------------------- */
 
 void tuh_midi_mount_cb(uint8_t idx, const tuh_midi_mount_cb_t *info)
 {
-    (void)idx;
     uint16_t vid = 0, pid = 0;
-    if (tuh_vid_pid_get(info->daddr, &vid, &pid)) {
-        ctl_set_midi_map(ctl_midi_map_for_usb(vid, pid));   /* nanoKONTROL vs nanoKONTROL2 */
+    bool known = tuh_vid_pid_get(info->daddr, &vid, &pid);
+    if (idx >= CFG_TUH_MIDI) return;
+    is_keys[idx] = known && vid != 0x0944u;                 /* 0x0944 = Korg */
+    if (is_keys[idx]) {
+        keys_count++;
+    } else {
+        if (known) ctl_set_midi_map(ctl_midi_map_for_usb(vid, pid));    /* nanoKONTROL vs nanoKONTROL2 */
+        midi_count++;
     }
-    midi_count++;
     publish();
 }
 
 void tuh_midi_umount_cb(uint8_t idx)
 {
-    (void)idx;
-    if (midi_count) midi_count--;
+    if (idx < CFG_TUH_MIDI && is_keys[idx]) {
+        if (keys_count) keys_count--;
+    } else if (midi_count) {
+        midi_count--;
+    }
     publish();
 }
 
@@ -289,7 +300,9 @@ void tuh_midi_rx_cb(uint8_t idx, uint32_t xferred_bytes)
             uint8_t cin = pkt[i] & 0x0Fu;     /* code index number */
             if (cin >= 0x8u && cin <= 0xEu) { /* channel voice messages */
                 ctl_cmd_t c;
-                if (ctl_from_midi(pkt[i + 1], pkt[i + 2], pkt[i + 3], HAL_GetTick(), &c)) {
+                if (cin != 0xBu || (idx < CFG_TUH_MIDI && is_keys[idx])) {      /* notes from any device */
+                    seq_engine_input(0u, pkt[i + 1], pkt[i + 2], pkt[i + 3]);
+                } else if (ctl_from_midi(pkt[i + 1], pkt[i + 2], pkt[i + 3], HAL_GetTick(), &c)) {
                     app_command(&c);
                 }
             }

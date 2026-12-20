@@ -1,0 +1,43 @@
+/*
+ * pattern.h - the PATTERN screen: the notes of one pattern and recording into it.
+ * The pattern is the one chosen in SECTIONS (a section and a part).
+ */
+#ifndef PATTERN_H
+#define PATTERN_H
+
+#include "ui.h"
+#include "sections.h"                           /* value_source_t */
+
+size_t pattern_memory_size(void);
+void   pattern_init(void *memory);
+
+void pattern_reset(void);                       /* another song: recording ends, nothing is kept */
+void pattern_model(ui_model_t *m);
+void pattern_poll(uint8_t live_part);           /* every main loop pass; the part that is heard when nothing is armed */
+void pattern_edited(const uint8_t *map, const uint8_t *parts);      /* every new version of the song */
+
+/* Recording: off -> armed -> on (while the section plays) -> off. */
+void pattern_record(void);                      /* arm, or end it */
+void pattern_finish(void);                      /* keep what is recorded so far and end it */
+bool pattern_armed(void);                       /* armed or recording */
+bool pattern_recording(void);                   /* the section plays and the notes are taken */
+bool pattern_start(void);                       /* PLAY while armed: true = it starts, after the count-in */
+
+void pattern_view(int view);                    /* ui_pattern_view_t */
+void pattern_next_part(int dir);
+void pattern_scroll(int notes);                 /* > 0 = higher */
+void pattern_page(int dir);                     /* what fits on the screen */
+void pattern_end(int dir);
+void pattern_key(int row, bool down);           /* a key at the left edge */
+
+void pattern_param(int column);                 /* 0..7: this field is changed from now on */
+void pattern_next_param(int dir);
+void pattern_change(int column, int steps, value_source_t from);    /* -1: the chosen one */
+
+/* Lists of values, as in sections.h. */
+int  pattern_choices(int column);
+void pattern_choice(int column, int i, ui_menu_item_t *item);
+void pattern_choose(int column, int i);
+const char *pattern_choice_title(int column);
+
+#endif /* PATTERN_H */
