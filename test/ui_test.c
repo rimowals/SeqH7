@@ -1367,6 +1367,48 @@ static void test_pattern_notes(void)
 }
 
 
+/* ---- a new part from PATTERN; the chosen part on PLAY ---- */
+
+static int part_of_parts(void) { ui_model_t m; memset(&m, 0, sizeof m); parts_model(&m); return m.part; }
+
+static void test_new_part(void)
+{
+    uint8_t s, p;
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));                                  /* 12 parts */
+    run(20);
+    key(0x2C, 0); run(5);
+    cmd(CTL_PART_SELECT, 4); run(2500); check_screen("88-play-part"); resync();
+
+    tap(400, 450); run(5); CHECK(part_of_parts() == 4, "PARTS opens with it: %d", part_of_parts());
+    tap(48, 220); run(5); tap(48, 450); run(5);                    /* another one there, then PLAY */
+    sections_selected(&s, &p); CHECK(p == part_of_parts() && p != 4, "PLAY has the one of PARTS: %u", p);
+
+    /* the place after the last part */
+    tap(224, 450); run(5);
+    sections_choose_pattern(0, 11); run(5);
+    key(0x4E, 0); run(2500); check_screen("89-new-part"); resync();
+    tap(384, 220); run(5); SAYS("New pattern: Part 13 in Intro, 4 bars, no notes yet");
+    CHECK(playing_song()->part_count == 13 && pattern_of(0, 12) && pattern_of(0, 12)->count == 0, "made");
+    run(2500); check_screen("90-made"); resync();
+    key(0x1D, 0x01); run(5); CHECK(playing_song()->part_count == 12, "one undo step for both");
+    sections_choose_pattern(0, 12); run(5);
+    key(0x28, 0); run(5); CHECK(playing_song()->part_count == 13 && pattern_of(0, 12)->count == 1, "a note does it too: %s", app_message());
+    key(0x4E, 0); run(5); cmd(CTL_RECORD, 0); run(5); CHECK(playing_song()->part_count == 14, "REC too: %s", app_message());
+    cmd(CTL_RECORD, 0); run(5);
+    tap(384, 220); run(5); CHECK(pattern_of(0, 13) != 0, "a pattern on a part without one: %s", app_message());
+    key(0x10, 0); run(5); check_screen("91-menu"); resync();
+    tap(450, 80); run(5); CHECK(playing_song()->part_count == 15 && pattern_of(0, 14) == 0, "MENU: New part, %s", app_message());
+    key(0x10, 0); run(5); tap(100, 80); run(5); CHECK(pattern_of(0, 14) != 0, "MENU: New pattern, %s", app_message());
+    key(0x10, 0); run(5); tap(100, 80); SAYS("There is a pattern here already");
+    key(0x4E, 0); key(0x4E, 0); run(5); sections_selected(&s, &p); CHECK(p == 0, "then the first again: %u", p);
+    key(0x4B, 0); run(5); sections_selected(&s, &p); CHECK(p == 15, "and back: %u", p);
+    tap(48, 450); run(2500); check_screen("92-play-empty"); resync();
+    key(0x2C, 0); run(BAR); key(0x2C, 0); run(5);
+}
+
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -1381,6 +1423,7 @@ int main(int argc, char **argv)
     test_card_lists();
     test_pattern_screen();
     test_pattern_notes();
+    test_new_part();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

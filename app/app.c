@@ -617,7 +617,10 @@ static const struct { const char *name; part_op_t op; } part_menu[] = {
 };
 #define PART_MENU (int)(sizeof part_menu / sizeof part_menu[0])
 
+#define OP_NEW_PATTERN (section_op_t)-1
+#define OP_NEW_PART    (section_op_t)-2
 static const struct { const char *name; section_op_t op; } pattern_menu[] = {
+    { "New pattern", OP_NEW_PATTERN },      { "New part", OP_NEW_PART },
     { "Copy pattern", SEC_COPY },           { "Paste pattern", SEC_PASTE },
     { "Cut pattern", SEC_CUT },             { "Clear pattern", SEC_ERASE },
     { "Start section", SEC_START },
@@ -744,7 +747,9 @@ static void menu_do(int i)
     } else if (on_sections()) {
         sections_do(section_menu[i].op);
     } else if (on_pattern()) {
-        sections_do(pattern_menu[i].op);
+        if (pattern_menu[i].op == OP_NEW_PATTERN)   pattern_new();
+        else if (pattern_menu[i].op == OP_NEW_PART) pattern_new_part();
+        else                                        sections_do(pattern_menu[i].op);
     } else if (i == 0) {
         save_project(false);
     } else if (i == 1) {
@@ -779,13 +784,21 @@ static void show_tab(int tab)
         int i = projects_find(project);
         if (i >= 0) file_sel = i;
     }
+    if (on_parts() && tab != 4 && (tab == 2 || !pattern_armed())) {      /* one chosen part on all screens */
+        uint8_t s, p;
+        sections_selected(&s, &p);
+        sections_choose_pattern(s, model.part);
+    } else if (!on_parts() && tab == 4) {
+        uint8_t s, p;
+        sections_selected(&s, &p);
+        if (p < song->part_count) parts_select(p);
+    }
     if (tab == 2) {                         /* the pattern one was looking at */
         uint8_t s, p;
         seq_status_t st;
         seq_engine_status(&st);
         sections_selected(&s, &p);
-        if (on_parts())                                          sections_choose_pattern(s, model.part);
-        else if (screen == UI_SCREEN_PLAY && !pattern_armed())   sections_choose_pattern(st.section, p);
+        if (screen == UI_SCREEN_PLAY && !pattern_armed())   sections_choose_pattern(st.section, p);
     }
     if (tab == 4) parts_view(false);
     screen = tab == 2 ? UI_SCREEN_PATTERN : tab == 5 ? UI_SCREEN_FILES : tab == 1 ? UI_SCREEN_SECTIONS : tab == 4 ? UI_SCREEN_PARTS : UI_SCREEN_PLAY;
@@ -967,6 +980,11 @@ void app_command(const struct ctl_cmd *cmd)
         uint8_t s, p;
         sections_selected(&s, &p);
         p = (uint8_t)(part_bank * CTL_BANK_SIZE + (unsigned)cmd->value);
+        if (p == song->part_count && on_pattern()) {
+            sections_choose_pattern(s, p);
+            say("Part %u: not there yet", p + 1u);
+            break;
+        }
         if (p >= song->part_count) { say("Part %u is empty", p + 1u); break; }
         sections_choose_pattern(s, p);
         parts_select(p);
@@ -1094,7 +1112,7 @@ static bool on_hold(ui_target_t target, int arg)
     case UI_CELL:         sections_pick(arg / 9, arg % 9); toggle_menu(); return true;
     case UI_LAYER_PART:   if (arg != model.sel_part) sections_tap_part(arg); toggle_menu(); return true;
     case UI_TAB:          if (arg != 6) return false; undo(1); return true;
-    case UI_PART:         if (arg < song->part_count) parts_select((uint8_t)arg); show_tab(4); return true;
+    case UI_PART:         show_tab(4); if (arg < song->part_count) parts_select((uint8_t)arg); return true;
     case UI_PART_CELL:
         if (part_bank * 8 + arg >= song->part_count) return false;
         parts_tap(arg);

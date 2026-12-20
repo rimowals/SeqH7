@@ -24,7 +24,9 @@ bool pattern_recording(void);                   /* the section plays and the not
 bool pattern_start(void);                       /* PLAY while armed: true = it starts, after the count-in */
 
 void pattern_view(int view);                    /* ui_pattern_view_t */
-void pattern_next_part(int dir);
+void pattern_next_part(int dir);                /* after the last part: a place for a new one */
+void pattern_new(void);                         /* an empty pattern, and the part if there is none */
+void pattern_new_part(void);
 void pattern_scroll(int notes);                 /* > 0 = higher */
 void pattern_page(int dir);                     /* what fits on the screen */
 void pattern_end(int dir);

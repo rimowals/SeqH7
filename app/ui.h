@@ -41,6 +41,10 @@ const char *ui_pan_text(char *b, size_t n, int value);      /* 0..127 as L64, 0,
 #define UI_ROLL_Y 132
 #define UI_ROLL_H 16
 #define UI_ROLL_WIDTH (UI_ROLL_W * UI_ROLL_COLUMNS)
+#define UI_NEW_X 264                /* the button in an empty field: + NEW PATTERN */
+#define UI_NEW_Y 196
+#define UI_NEW_W 240
+#define UI_NEW_H 52
 #define UI_LANE_Y 328               /* the velocity strip under them */
 #define UI_LANE_H 74
 const char *ui_note_name(int note); /* "C4", until the next call */
