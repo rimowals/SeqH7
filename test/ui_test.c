@@ -1409,6 +1409,128 @@ static void test_new_part(void)
 }
 
 
+/* ---- STEPS ---- */
+
+#define DR pattern_of(0, 9)
+static int hit(uint32_t tick, int n) { for (int i = 0; DR && i < DR->count; i++) if (DR->events[i].tick == tick && DR->events[i].d1 == n) return DR->events[i].d2; return 0; }
+
+static void test_steps(void)
+{
+    int arg;
+    seq_status_t st;
+    ctl_cmd_t k = { CTL_KNOB, 0, 0 };
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(20);
+    key(0x2C, 0); run(5);
+    tap(224, 450); run(5);
+    CHECK(ui_hit(100, 140, &arg) == UI_ROLL, "Bass: ROLL");
+    sections_choose_pattern(0, 9); run(2500);
+    CHECK(ui_hit(100, 120, &arg) == UI_STEP && arg == 1, "Drums: STEPS");
+    k.index = 5; k.value = 12; app_command(&k); k.value = -24; app_command(&k); k.value = 12; app_command(&k); run(5);      /* GRID: 1/4, then 1/16 */
+    run(2500); check_screen("a0-steps"); resync();
+    int bad = 0;
+    for (int x = 4; x < 796; x++) for (int y = 112; y < 404; y++) {
+        ui_target_t t = ui_hit(x, y, &arg), want = UI_NONE;
+        int a = 0;
+        if (x >= 708)                    { want = UI_PATTERN_VIEW; a = (y - 112) / 48; if (a > 5) a = 5; }
+        else if (y < 232 && x < 708)     { want = UI_STEP; a = (y - 112) / 60 * 8 + (x - 4) / 88; }
+        else if (y >= 234 && x < 92)     { want = UI_KEY; a = (y - 234) / 17; }
+        else if (y >= 234 && x >= 92 && x < 700) { want = UI_STEP_ROW; a = (y - 234) / 17; }
+        else continue;
+        if (x >= 708 && y >= 402) continue;
+        if (t != want || arg != a) { if (!bad) printf("%d,%d: %d %d\n", x, y, t, arg); bad++; }
+    }
+    CHECK(bad == 0, "%d points of STEPS give a wrong zone", bad);
+
+    /* one touch makes a hit, another one deletes it */
+    uint16_t n = DR->count;
+    CHECK(hit(0, 36) == 115 && hit(480, 38) == 115, "what is there");
+    tap(224, 140); run(5); SAYS("Kick at 1.1.240"); CHECK(hit(240, 36) == 100 && DR->count == n + 1, "made");
+    tap(224, 140); run(5); SAYS("Deleted: Kick at 1.1.240"); CHECK(DR->count == n, "deleted");
+    tap(136, 200); run(5); CHECK(hit(1080, 36) == 100, "line 2: %s", app_message());
+    hold(224, 200, 650); up(); run(5); CHECK(hit(1200, 36) == 120, "held: accent, %s", app_message());
+    hold(224, 200, 650); up(); run(5); CHECK(hit(1200, 36) == 100, "held again: %s", app_message());
+    run(1100);
+    down(0, 136, 200); down(0, 136, 216); down(0, 136, 224); up(); run(5);
+    CHECK(hit(1080, 36) == 88, "dragged down: %d", hit(1080, 36));
+    key(0x1D, 0x01); run(5); CHECK(hit(1080, 36) == 100, "one undo step");
+
+    /* other voices: names sound and choose, the small fields */
+    down(0, 30, 260); run(5); CHECK(seq_engine_key_held(38), "Snare sounds"); up(); run(5); CHECK(!seq_engine_key_held(38), "and ends");
+    tap(312, 140); run(5); CHECK(hit(360, 38) == 100, "Snare: %s", app_message());
+    tap(92 + 38 * 5 + 10, 234 + 17 * 3 + 8); run(5); CHECK(hit(600, 42) == 0, "the first touch is the cursor");
+    tap(92 + 38 * 5 + 10, 234 + 17 * 3 + 8); run(5); SAYS("HH clos. at 1.2.120"); CHECK(hit(600, 42) == 100, "the second one a hit");
+    run(2500); check_screen("a1-voices"); resync();
+
+    /* keys and the fields */
+    key(0x4A, 0); key(0x52, 0); key(0x4F, 0); key(0x28, 0); run(5); SAYS("Rim at 1.1.120");
+    k.index = 0; k.value = 1; app_command(&k); k.value = 60; app_command(&k); run(5); check_screen("a2-last-drum"); resync();
+    k.index = 1; k.value = 100; app_command(&k); k.value = -50; app_command(&k); run(5); run(2500); check_screen("a3-cowbell"); resync();
+    hold(48, 80, 650); up(); check_screen("a4-drums"); resync(); tap(100, 80); run(5);
+    k.index = 5; k.value = 4; app_command(&k); run(5); run(2500); check_screen("a5-triplets"); resync();      /* 1/16T: 12 steps */
+    CHECK(ui_hit(400, 200, &arg) == UI_STEP, "x");
+    tap(400, 200); SAYS("The pattern ends here: LENGTH is in RECORD");
+    k.value = -4; app_command(&k); run(5);
+
+    /* faders 1..8 = the upper line, or the lower one when the cursor is there */
+    ctl_cmd_t f = { CTL_FADER, 33, 0 };
+    key(0x4A, 0); run(5);
+    app_command(&f); run(5); CHECK(hit(0, 36) == 33, "fader 1: %d", hit(0, 36));
+    tap(48, 200); run(5); f.value = 44; f.index = 1; app_command(&f); run(5);
+    CHECK(hit(1080, 36) == 44, "fader 2 on line 2: %d", hit(1080, 36));
+
+    /* the same note in ROLL and back */
+    tap(136, 260); run(5); tap(750, 130); run(2500); check_screen("a6-roll"); resync();
+    tap(750, 180); run(5); CHECK(ui_hit(100, 120, &arg) == UI_STEP, "back");
+    tap(750, 320); run(5); CHECK(ui_hit(100, 120, &arg) == UI_STEP, "RECORD keeps STEPS");
+    run(2500); check_screen("a7-record"); resync();
+
+    /* recording with the names: the hits are there and playing goes on */
+    cmd(CTL_RECORD, 0); key(0x2C, 0);
+    while (seq_engine_status(&st), !st.running) run(1);
+    n = DR->count;
+    run(240); down(0, 30, 234 + 17 * 9 + 5); run(60); up(); run(700); check_screen("a8-recording"); resync();
+    run(BAR); cmd(CTL_RECORD, 0); run(20);
+    CHECK(DR->count == n + 1, "recorded: %u, %s", DR->count - n, app_message());
+    key(0x2C, 0); run(5);
+
+    /* a part without a pattern, with one touch; a melody in STEPS */
+    key(0x1F, 0x01); key(0x4C, 0); run(5); tap(224, 450); tap(750, 180); run(5); CHECK(DR == 0, "cleared");
+    tap(48, 140); run(5); CHECK(DR && DR->count == 1, "%s", app_message());
+    sections_choose_pattern(0, 0); run(5); CHECK(ui_hit(100, 140, &arg) == UI_ROLL, "Bass: ROLL again");
+    tap(750, 180); run(2500); check_screen("a9-melody"); resync();
+    key(0x52, 0); key(0x28, 0); run(5); CHECK(pattern_of(0, 0)->count == 17, "%s", app_message());
+
+    /* any keys and touches: the pattern stays in order */
+    unsigned r = 11;
+    static const uint8_t keys[] = { 0x4F, 0x50, 0x51, 0x52, 0x28, 0x28, 0x49, 0x4C, 0x2E, 0x2D, 0x30, 0x2F, 0x4A, 0x4D };
+    for (int i = 0; i < 4000; i++) {
+        r = r * 1103515245u + 12345u;
+        unsigned v = r >> 16;
+        if (v % 61 == 0) key(0x2C, 0);
+        else if (v % 97 == 0) sections_choose_pattern(0, v & 128 ? 9 : 0);
+        else if (v % 11 == 0) key(v & 64 ? 0x1D : 0x1C, 0x01);
+        else if (v % 5 == 0) tap(10 + (int)(v % 690), 115 + (int)(v / 3 % 285));
+        else if (v % 13 == 0) { f.index = (uint8_t)(v % 8); f.value = (int16_t)(v / 8 % 128); app_command(&f); }
+        else key(keys[v % sizeof keys], v & 256 ? 0x02 : 0);
+        run(1 + (int)(v % 7));
+        for (int p = 0; p < 10; p += 9) {
+            const seq_clip_t *c = pattern_of(0, p);
+            for (uint16_t e = 0; c && e < c->count; e++) {
+                const seq_event_t *x = &c->events[e];
+                if (x->tick >= c->length || (e && x->tick < c->events[e - 1].tick) || x->gate == 0 || x->d1 > 127 || x->d2 == 0 || x->d2 > 127) {
+                    CHECK(0, "step %d: event %u is wrong", i, e);
+                    return;
+                }
+            }
+        }
+    }
+    check_screen("a99-random"); resync();
+}
+
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -1424,6 +1546,7 @@ int main(int argc, char **argv)
     test_pattern_screen();
     test_pattern_notes();
     test_new_part();
+    test_steps();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

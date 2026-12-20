@@ -965,6 +965,86 @@ static void z_lane_name(int arg)
     gfx_text(4, UI_LANE_Y + UI_LANE_H - 18, 16, C_DIM, GFX_LEFT, 0, "0–127");
 }
 
+/* STEPS: the velocity of the first note of each step, and how many there are */
+static struct { uint8_t velocity, count; } hits[UI_STEP_ROWS][UI_STEPS];
+
+static void find_hits(void)
+{
+    static struct { const seq_clip_t *clip; uint32_t serial, from, len; int steps, rows; uint8_t voice[UI_STEP_ROWS]; } had, now;
+    memset(&now, 0, sizeof now);
+    now.clip = m->pat_clip;
+    now.serial = m->pat_serial;
+    now.from = m->pat_from;
+    now.len = m->pat_cur_len;
+    now.steps = m->pat_steps;
+    now.rows = m->pat_voices;
+    memcpy(now.voice, m->pat_voice, (size_t)now.rows);
+    if (memcmp(&now, &had, sizeof now) == 0) return;
+    had = now;
+    int8_t row[128];
+    memset(row, -1, sizeof row);
+    memset(hits, 0, sizeof hits);
+    for (int r = 0; r < now.rows; r++) row[now.voice[r] & 127u] = (int8_t)r;
+    for (uint32_t i = 0; now.clip && i < now.clip->count; i++) {
+        const seq_event_t *e = &now.clip->events[i];
+        if (e->tick >= now.from + (uint32_t)now.steps * now.len) break;
+        if (e->tick < now.from || (e->status & 0xF0u) != 0x90u || e->d2 == 0u || row[e->d1 & 127u] < 0) continue;
+        int r = row[e->d1 & 127u], k = (int)((e->tick - now.from) / now.len);
+        if (hits[r][k].count == 0u) hits[r][k].velocity = e->d2;
+        if (hits[r][k].count < 9u) hits[r][k].count++;
+    }
+}
+
+static uint32_t step_tick(int k) { return m->pat_from + (uint32_t)k * m->pat_cur_len; }
+static bool step_there(int k) { return k < m->pat_steps && step_tick(k) < m->pat_length; }
+
+static void z_step(int k)
+{
+    char b[16];
+    int x = col(k % 8), y = 112 + 60 * (k / 8);
+    if (!step_there(k)) {
+        if (k < m->pat_steps) gfx_frame(x, y, 84, 56, 1, C_PANEL1);
+        return;
+    }
+    int v = hits[m->pat_voice_row][k].velocity, n = hits[m->pat_voice_row][k].count;
+    bool beat = step_tick(k) % m->st.beat_len == 0u;
+    gfx_rect(x, y, 84, 56, v ? C_PANEL2 : C_PANEL1);
+    if (k == m->pat_cell) gfx_frame(x, y, 84, 56, 2, m->rec == 2 ? C_RED : C_GREEN);
+    if (m->pat_cursor && step_tick(k) == m->pat_cur_tick) gfx_frame(x + (k == m->pat_cell ? 2 : 0), y + (k == m->pat_cell ? 2 : 0), k == m->pat_cell ? 80 : 84, k == m->pat_cell ? 52 : 56, 2, C_CYAN);
+    snprintf(b, sizeof b, "%d", k + 1);
+    gfx_text(x + 6, y + 5, 16, beat ? C_WHITE : C_DIM, GFX_LEFT, 0, b);
+    if (v == 0) return;
+    if (n > 1) {
+        snprintf(b, sizeof b, "×%d", n);
+        gfx_text(x + 40, y + 5, 16, C_DIM, GFX_CENTER, 0, b);
+    }
+    snprintf(b, sizeof b, "%d", v);
+    gfx_text(x + 78, y + 5, 16, C_WHITE, GFX_RIGHT, 0, b);
+    int h = 2 + v * 24 / 127;
+    gfx_rect(x + 8, y + 50 - h, 68, h, C_DATA);
+}
+
+static void z_voice(int r)
+{
+    int y = UI_STEP_Y + UI_STEP_H * r;
+    if (r >= m->pat_voices) return;
+    bool held = (m->pat_held >> r & 1u) != 0u, on = r == m->pat_voice_row;
+    gfx_rect(4, y, 84, UI_STEP_H - 1, held ? C_CYAN : on ? C_PANEL2 : C_BG);
+    gfx_text(8, y, 16, held ? C_BLACK : on ? C_CYAN : C_DIM, GFX_LEFT, 10, m->pat_voice_name[r]);
+}
+
+static void z_step_row(int r)
+{
+    if (r >= m->pat_voices) return;
+    bool on = r == m->pat_voice_row;
+    for (int k = 0; step_there(k) && k < UI_STEPS; k++) {
+        bool beat = step_tick(k) % m->st.beat_len == 0u;
+        int x = UI_STEP_X + UI_STEP_W * k, y = UI_STEP_Y + UI_STEP_H * r + 2;
+        gfx_rect(x, y, UI_STEP_W - 2, UI_STEP_H - 5, hits[r][k].count ? (on ? C_CYAN : C_DIM) : beat ? C_PANEL2 : C_PANEL1);
+        if (on && m->pat_cursor && step_tick(k) == m->pat_cur_tick) gfx_frame(x, y, UI_STEP_W - 2, UI_STEP_H - 5, 2, C_WHITE);
+    }
+}
+
 static void z_pattern_view(int i)
 {
     int y = 112 + 48 * i;
@@ -975,7 +1055,7 @@ static void z_pattern_view(int i)
         gfx_text(750, y + 12, 24, lit ? C_BLACK : C_RED, GFX_CENTER, 0, "REC");
         return;
     }
-    bool on = i == m->pat_view, ready = i == UI_PV_ROLL || i == UI_PV_RECORD;
+    bool on = i == m->pat_view, ready = i == UI_PV_ROLL || i == UI_PV_STEPS || i == UI_PV_RECORD;
     gfx_rect(708, y, 84, 44, on ? C_WHITE : ready ? C_PANEL2 : C_PANEL1);
     gfx_text(750, y + 14, 16, on ? C_BLACK : ready ? C_WHITE : C_EMPTY, GFX_CENTER, 0, ui_pattern_view_name[i]);
 }
@@ -1019,6 +1099,8 @@ static void z_ribbon(int arg)
     bool init = m->screen == UI_SCREEN_INIT, parts = init || m->screen == UI_SCREEN_PARTS;
     if (!m->confirm.title && (m->menu || ((table || layer || parts || pattern) && !m->controller))) {
         const char *k = m->menu ? (m->keyboard ? "arrows: choose | Enter: do it | Esc, M: close" : m->menu_title ? "tap: set it | BACK: close" : "tap a command | BACK: close")
+                      : pattern && m->pat_steps && m->pat_cursor ? (m->keyboard ? "Left, Right: step | Up, Down: drum | Enter: on, off | [ ]: field | + -: change | R: record"
+                                                                : "tap a step: on, off | drag it: velocity | hold: accent | names: play")
                       : pattern && m->pat_cursor ? (m->keyboard ? "arrows: cursor | Enter: note on, off | Delete | [ ]: field | + -: change | R: record"
                                                                 : "tap: cursor | again: note on, off | swipe: bars, octaves | VELOC.: draw")
                       : pattern ? (m->keyboard ? "R: record | Left, Right: bars | Up, Down: notes | PgUp, PgDn: part | [ ]: field | + -: change"
@@ -1058,8 +1140,8 @@ static void z_ribbon(int arg)
                                   : "knobs: row NAME–INPUT | upper: SECTIONS | lower: MUTE | knob 9: TEMPO";
     if (init) t = m->controller2 ? "knobs: row LIST–TRANSP. | S: SECTIONS | M: MUTE | TRACK: next parts"
                                  : "knobs: row LIST–TRANSP. | upper: SECTIONS | lower: MUTE | knob 9: TEMPO";
-    if (pattern) t = m->controller2 ? "REC | R: part | knobs: the row above | S: SECTIONS | M: MUTE | SET + knob 8: TEMPO"
-                                    : "REC | knobs: the row above | upper: SECTIONS | lower: MUTE | knob 9: TEMPO";
+    if (pattern) t = m->controller2 ? "REC | R: part | knobs: the row above | faders: velocity of 8 steps | M: MUTE"
+                                    : "REC | knobs: the row above | faders: velocity of 8 steps | lower: MUTE | knob 9: TEMPO";
     bool tap = m->touch && !m->controller && !m->keyboard;
     if (tap) t = "tap: SECTIONS, MUTE, FILL | drag: TEMPO | tap NEXT: cancel";
     int w = m->controller ? 28 : 36;
@@ -1130,7 +1212,7 @@ static const zone_arg_t confirm_zones[] = {
     { { 92, 264, 264, 88, z_confirm_button }, 0 }, { { 444, 264, 264, 88, z_confirm_button }, 1 },
 };
 
-enum { L_PLAY = 0, L_FILES, L_CONFIRM, L_SECTIONS, L_SECTION, L_PARTS, L_INIT, L_PATTERN, L_MENU };
+enum { L_PLAY = 0, L_FILES, L_CONFIRM, L_SECTIONS, L_SECTION, L_PARTS, L_INIT, L_PATTERN, L_STEPS, L_MENU };
 static int layout;
 
 /* SECTIONS: 8 fields, the corner, then the table or the 32 parts of a section */
@@ -1143,6 +1225,8 @@ static int layout;
 
 /* PATTERN: the same row, 6 views, 12 keys, 16 columns in three strips, the name of the lane */
 #define N_PATTERN (9 + UI_PV_COUNT + UI_ROLL_ROWS + 3 * UI_ROLL_COLUMNS + 1)
+/* STEPS: the row, the views, 16 fields, 10 names, 10 rows of small fields */
+#define N_STEPS   (9 + UI_PV_COUNT + UI_STEPS + 2 * UI_STEP_ROWS)
 
 static zone_t sections_zone(int i, int *arg)
 {
@@ -1151,6 +1235,18 @@ static zone_t sections_zone(int i, int *arg)
     if (i < 9) {
         x = col(i); y = 56; h = 52; draw = i == 8 ? z_corner : z_param;
         if (i == 8) { w = 92; i = 0; }
+    } else if (layout == L_STEPS) {
+        i -= 9;
+        if (i < UI_PV_COUNT) {
+            x = 708; y = 112 + 48 * i; w = 92; h = i == UI_PV_REC ? 50 : 48; draw = z_pattern_view;
+        } else if ((i -= UI_PV_COUNT) < UI_STEPS) {
+            x = col(i % 8); y = 112 + 60 * (i / 8); h = 60; draw = z_step;
+        } else if ((i -= UI_STEPS) < UI_STEP_ROWS) {
+            x = 4; y = UI_STEP_Y + UI_STEP_H * i; h = UI_STEP_H; draw = z_voice;
+        } else {
+            i -= UI_STEP_ROWS;
+            x = UI_STEP_X; y = UI_STEP_Y + UI_STEP_H * i; w = UI_STEP_W * UI_STEPS; h = UI_STEP_H; draw = z_step_row;
+        }
     } else if (layout == L_PATTERN) {
         i -= 9;
         if (i < UI_PV_COUNT) {
@@ -1210,7 +1306,7 @@ static zone_t sections_zone(int i, int *arg)
 static int zone_count(void)
 {
     int own = layout == L_FILES ? (int)(sizeof files_zones / sizeof files_zones[0])
-            : layout == L_SECTIONS ? N_TABLE : layout == L_SECTION ? N_LAYER : layout == L_PARTS ? N_PARTS_SCREEN : layout == L_INIT ? N_INIT : layout == L_PATTERN ? N_PATTERN : layout == L_MENU ? UI_MENU_MAX
+            : layout == L_SECTIONS ? N_TABLE : layout == L_SECTION ? N_LAYER : layout == L_PARTS ? N_PARTS_SCREEN : layout == L_INIT ? N_INIT : layout == L_PATTERN ? N_PATTERN : layout == L_STEPS ? N_STEPS : layout == L_MENU ? UI_MENU_MAX
             : (int)(sizeof confirm_zones / sizeof confirm_zones[0]);
     return layout == L_PLAY ? Z_COUNT : N_TOP + own + 1 + 9;
 }
@@ -1223,7 +1319,7 @@ static zone_t zone(int i, int *arg)
         int own = zone_count() - N_TOP - 10;
         if (i < N_TOP) return single[i];
         i -= N_TOP;
-        if (i < own && (layout == L_SECTIONS || layout == L_SECTION || layout == L_PARTS || layout == L_INIT || layout == L_PATTERN)) return sections_zone(i, arg);
+        if (i < own && (layout == L_SECTIONS || layout == L_SECTION || layout == L_PARTS || layout == L_INIT || layout == L_PATTERN || layout == L_STEPS)) return sections_zone(i, arg);
         if (i < own && layout == L_MENU) {
             *arg = i;
             z = (zone_t){ (int16_t)(i % 2 ? 356 : 4), (int16_t)(56 + 58 * (i / 2)), 352, 58, z_menu_item };
@@ -1272,7 +1368,7 @@ ui_target_t ui_hit(int x, int y, int *arg)
         { z_layer_bank, UI_PART_BANK }, { z_section_op, UI_SECTION_OP }, { z_menu_item, UI_MENU_ITEM },
         { z_part_cell, UI_PART_CELL }, { z_part_op, UI_PART_OP }, { z_part_view, UI_PART_VIEW },
         { z_sound_group, UI_SOUND_GROUP }, { z_sound, UI_SOUND }, { z_init_op, UI_INIT_OP },
-        { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_LANE }, { z_ruler, UI_RULER },
+        { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_LANE }, { z_step, UI_STEP }, { z_voice, UI_KEY }, { z_step_row, UI_STEP_ROW }, { z_ruler, UI_RULER },
     };
     if (x < 4) x = 4;                               /* the margins belong to columns 1 and 9 */
     if (x > 795) x = 795;
@@ -1322,8 +1418,9 @@ void ui_draw(const ui_model_t *model)
 
     int l = m->confirm.title ? L_CONFIRM : m->menu ? L_MENU : m->screen == UI_SCREEN_FILES ? L_FILES
           : m->screen == UI_SCREEN_SECTIONS ? L_SECTIONS : m->screen == UI_SCREEN_SECTION ? L_SECTION
-          : m->screen == UI_SCREEN_PARTS ? L_PARTS : m->screen == UI_SCREEN_INIT ? L_INIT : m->screen == UI_SCREEN_PATTERN ? L_PATTERN : L_PLAY;
+          : m->screen == UI_SCREEN_PARTS ? L_PARTS : m->screen == UI_SCREEN_INIT ? L_INIT : m->screen == UI_SCREEN_PATTERN ? m->pat_steps ? L_STEPS : L_PATTERN : L_PLAY;
     if (l == L_PATTERN) find_seen();
+    if (l == L_STEPS) find_hits();
     if (l == L_SECTIONS || l == L_SECTION) {
         seq_section_order(m->song, order);
         sel_row = 0;

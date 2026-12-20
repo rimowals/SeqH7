@@ -662,9 +662,14 @@ static void test_ctl_map(void)
     CHECK(!ctl_midi_hold(5000, &c), "holding SET does nothing by itself");
     CHECK(!ctl_from_midi(0xB0, 60, 0, 5000, &c), "SET used with the knob: no metronome on release");
     CHECK(!ctl_from_midi(0x90, 41, 127, 0, &c), "note on is not a control");
-    CHECK(!ctl_from_midi(0xB0, 1, 127, 0, &c), "fader unmapped");
+    CHECK(cc(0, 0, 0, CTL_FADER, 0) && ctl_from_midi(0xB0, 7, 127, 0, &c) && c.action == CTL_FADER && c.value == 127 && c.index == 7 && !ctl_from_midi(0xB0, 8, 127, 0, &c), "faders 1, 8");
     /* original nanoKONTROL */
     CHECK(ctl_midi_map_for_usb(0x0944, 0x0117) == CTL_MIDI_NANOKONTROL2, "PID nanoKONTROL2");
+    ctl_set_midi_map(CTL_MIDI_NANOKONTROL);
+    static const uint8_t faders[8] = { 2, 3, 4, 5, 6, 8, 9, 12 };
+    for (int i = 0; i < 8; i++) CHECK(ctl_from_midi(0xB0, faders[i], 5, 0, &c) && c.action == CTL_FADER && c.value == 5 && c.index == i, "fader %d of the first model", i + 1);
+    CHECK(cc(13, 5, 0, CTL_TEMPO_FADER, 5), "fader 9: tempo");
+    ctl_set_midi_map(CTL_MIDI_NANOKONTROL2);
     CHECK(ctl_midi_map_for_usb(0x0944, 0x0104) == CTL_MIDI_NANOKONTROL, "other Korg PID");
     CHECK(ctl_midi_map_for_usb(0x1234, 0x0001) == CTL_MIDI_NANOKONTROL2, "not Korg");
     ctl_set_midi_map(CTL_MIDI_NANOKONTROL);

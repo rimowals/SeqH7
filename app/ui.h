@@ -41,6 +41,12 @@ const char *ui_pan_text(char *b, size_t n, int value);      /* 0..127 as L64, 0,
 #define UI_ROLL_Y 132
 #define UI_ROLL_H 16
 #define UI_ROLL_WIDTH (UI_ROLL_W * UI_ROLL_COLUMNS)
+#define UI_STEPS 16                 /* STEPS: two lines of 8 fields, then 10 voices */
+#define UI_STEP_ROWS 10
+#define UI_STEP_X 92                /* the small fields of the voices */
+#define UI_STEP_W 38
+#define UI_STEP_Y 234
+#define UI_STEP_H 17
 #define UI_NEW_X 264                /* the button in an empty field: + NEW PATTERN */
 #define UI_NEW_Y 196
 #define UI_NEW_W 240
@@ -90,6 +96,10 @@ typedef struct {
     int           pat_cell;         /* 0..15: plays now, -1 = not on this page */
     uint32_t      pat_held;         /* bit per row: the key is held */
     int           pat_column;       /* the chosen field */
+    int           pat_steps;        /* STEPS: fields in use (each pat_cur_len long), 0 = ROLL */
+    int           pat_voices, pat_voice_row;        /* rows in use, the one of the cursor */
+    uint8_t       pat_voice[UI_STEP_ROWS];
+    const char   *pat_voice_name[UI_STEP_ROWS];
     bool          pat_cursor;       /* there is one */
     uint32_t      pat_cur_tick, pat_cur_len;
     int           pat_cur_note;
@@ -154,6 +164,8 @@ typedef enum {
     UI_KEY,                         /* arg: row 0..11 */
     UI_ROLL,                        /* arg: column 0..15 */
     UI_LANE,                        /* arg: column 0..15 */
+    UI_STEP,                        /* arg: 0..15 */
+    UI_STEP_ROW,                    /* arg: 0..9 */
     UI_RULER,                       /* arg: column 0..15 */
     UI_SOUND_GROUP,                 /* arg: 0..17 */
     UI_SOUND,                       /* arg: 0..11 on the page, see UI_SOUND_ROWS */

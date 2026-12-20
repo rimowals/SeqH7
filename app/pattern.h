@@ -38,6 +38,14 @@ void pattern_cursor_end(int dir);
 void pattern_toggle(void);                      /* a note there: delete it; none: make one */
 void pattern_insert(void);
 void pattern_delete(void);
+
+/* The view STEPS */
+void pattern_step(int i);                       /* 0..15: make or delete what the voice plays there */
+void pattern_step_accent(int i);
+bool pattern_step_drag(int i, int steps);       /* its velocity; false = nothing there */
+void pattern_step_row(int row, int x);          /* a touch of the small fields */
+void pattern_voices(int rows);                  /* > 0 = down */
+void pattern_fader(int i, int value);           /* 0..7: the velocity of a step, also in ROLL */
 void pattern_tap(int x, int y);                 /* a touch of the notes */
 void pattern_paint(int x, int y, bool first);   /* a finger in the velocity strip */
 void pattern_key(int row, bool down);           /* a key at the left edge */
