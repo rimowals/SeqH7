@@ -17,18 +17,20 @@
 #define UI_SECTION_ROWS 5           /* sections on one page of the table */
 #define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT } ui_screen_t;
 
 /* The fields over the table of sections. */
 typedef enum {
     UI_P_NAME = 0, UI_P_LENGTH, UI_P_FILL, UI_P_TRANSP, UI_P_INIT, UI_P_POSITION, UI_P_TYPE, UI_P_HOTKEY, UI_PARAMS
 } ui_param_t;
 
-/* The same row on PARTS. */
+/* The first 8 are the same row on PARTS, ui_init_row the one on INIT. */
 typedef enum {
-    UI_PP_NAME = 0, UI_PP_PORT, UI_PP_CHANNEL, UI_PP_VOLUME, UI_PP_PAN, UI_PP_TRANSP, UI_PP_MUTE, UI_PP_INPUT
+    UI_PP_NAME = 0, UI_PP_PORT, UI_PP_CHANNEL, UI_PP_VOLUME, UI_PP_PAN, UI_PP_TRANSP, UI_PP_MUTE, UI_PP_INPUT,
+    UI_PP_REVERB, UI_PP_CHORUS, UI_PP_LIST, UI_PP_SOUND, UI_PP_COUNT
 } ui_part_param_t;
-extern const char *const ui_part_param_name[UI_PARAMS];
+extern const char *const ui_part_param_name[UI_PP_COUNT];
+extern const uint8_t ui_init_row[UI_PARAMS];
 const char *ui_pan_text(char *b, size_t n, int value);      /* 0..127 as L64, 0, R63; returns b */
 
 typedef struct {
@@ -58,6 +60,9 @@ typedef struct {
     /* PARTS */
     uint8_t       part;             /* the chosen one, may be a free place */
     int           part_param;       /* ui_part_param_t */
+    /* INIT: what is shown of the opened list of sounds.h */
+    int           sound_group, sound_page;
+    int           sound;            /* the one the part has, -1 = none or from another list */
     const char   *project;          /* name of the open project */
     bool          saved;            /* it is a file on the card */
     bool          unsaved;          /* changed since it was saved or opened */
@@ -101,7 +106,7 @@ typedef enum {
     UI_FILE_ACTION,                 /* arg: ui_file_action_t */
     UI_VIEW,                        /* arg: 0..5, view of the SYSTEM tab */
     UI_CONFIRM,                     /* arg: 0 cancel, 1 do it */
-    UI_PARAM,                       /* arg: ui_param_t, on PARTS ui_part_param_t */
+    UI_PARAM,                       /* arg: 0..7, ui_param_t or ui_part_param_t or ui_init_row */
     UI_CORNER,                      /* field 9 of that row: next bank, or next section */
     UI_CELL,                        /* arg: row * 9 + column, column 8 = name of the section */
     UI_LAYER_PART,                  /* arg: part 0..31 */
@@ -109,6 +114,9 @@ typedef enum {
     UI_PART_CELL,                   /* arg: 0..7 in the bank */
     UI_PART_OP,                     /* arg: 0 NEW, 1 DELETE, 2 SEND, 3 UNMUTE ALL */
     UI_PART_VIEW,                   /* arg: 0..3, view of the PARTS tab */
+    UI_SOUND_GROUP,                 /* arg: 0..17 */
+    UI_SOUND,                       /* arg: 0..11 on the page, see UI_SOUND_ROWS */
+    UI_INIT_OP,                     /* arg: 0 SEND, 1 NO SOUND */
     UI_MENU_ITEM,                   /* arg: index */
     UI_TAB                          /* arg: 0..5 screens, 6 UNDO, 7 MENU, 8 BACK */
 } ui_target_t;
@@ -119,6 +127,10 @@ typedef enum {
 extern const char *const ui_file_action_name[UI_FILE_ACTIONS];
 extern const char *const ui_view_name[6];
 extern const char *const ui_part_view_name[4];
+
+/* Sounds on a page of a group with n; the 12th place turns the page when there are more. */
+#define UI_SOUND_CELLS 12
+#define UI_SOUND_ROWS(n) ((n) > UI_SOUND_CELLS ? UI_SOUND_CELLS - 1 : UI_SOUND_CELLS)
 
 /* The zone at a point of the screen; *arg is 0 when the zone has none. */
 ui_target_t ui_hit(int x, int y, int *arg);

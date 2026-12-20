@@ -5,6 +5,7 @@
 #include "app_priv.h"
 #include "song_edit.h"
 #include "seq_engine.h"
+#include "sounds.h"
 #include "board.h"
 #include <stdio.h>
 #include <string.h>
@@ -17,6 +18,11 @@ static int     param = UI_PP_CHANNEL;
 static struct { int param; uint8_t part; uint32_t at; } last;       /* for joining undo steps */
 static struct { int param, sum; value_source_t from; } turn;
 
+static int     group, page;         /* of the sounds shown on INIT */
+static int     sound = -1;          /* the part's one in the opened list */
+static struct { uint8_t part, sound, msb, lsb, program; int list; char name[SEQ_LIST_BYTES]; } seen = { .part = SEQ_NONE };
+static bool    on_init;
+
 /* ---- cursor ---------------------------------------------------------------- */
 
 static const char *name(void) { return seq_part_name(app_song(), sel); }
@@ -28,6 +34,36 @@ void parts_reset(void)
 {
     sel = 0u;
     last.param = turn.param = -1;
+    seen.part = SEQ_NONE;
+}
+
+/* INIT shows the place of the part's sound when the part or its sound changes. */
+static void follow_sound(void)
+{
+    const seq_song_t *s = app_song();
+    if (sounds_opened() < 0) sounds_open(0);
+    if (sel >= s->part_count) { sound = -1; seen.part = SEQ_NONE; return; }
+    const seq_part_t *p = &s->parts[sel];
+    bool same = seen.part == sel && seen.sound == p->sound && seen.msb == p->msb && seen.lsb == p->lsb &&
+                seen.program == p->program && strcmp(seen.name, p->list) == 0;
+    if (same && seen.list == sounds_opened()) return;
+    if (!same && p->sound) sounds_open(sounds_find_list(p->list));
+    seen.part = sel;
+    seen.sound = p->sound;
+    seen.msb = p->msb;
+    seen.lsb = p->lsb;
+    seen.program = p->program;
+    seen.list = sounds_opened();
+    memcpy(seen.name, p->list, sizeof seen.name);
+    sound = sounds_find(p);
+    if (sound >= 0) {
+        group = sounds_at(sound)->group;
+        int first = sounds_group_first(group), n = sounds_group_first(group + 1) - first;
+        page = (sound - first) / UI_SOUND_ROWS(n);
+    } else {
+        group = p->channel == 9u ? sounds_groups() - 1 : 0;         /* the kits are the last group */
+        page = 0;
+    }
 }
 
 void parts_model(ui_model_t *m)
@@ -35,6 +71,10 @@ void parts_model(ui_model_t *m)
     follow_bank();
     m->part = sel;
     m->part_param = param;
+    follow_sound();
+    m->sound_group = group;
+    m->sound_page = page;
+    m->sound = sound;
 }
 
 void parts_select(uint8_t p)
@@ -56,6 +96,8 @@ void parts_moved(const uint8_t *map, uint8_t old_count)
     }
     parts_select(now < n ? now : (uint8_t)(n - 1u));
 }
+
+static int limit(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 static void go_to(int p)
 {
@@ -116,8 +158,18 @@ void parts_do(part_op_t op)
     } else if (op == PART_SEND) {
         const seq_part_t *part = &app_song()->parts[sel];
         app_send_levels(sel);
-        if (part->volume || part->pan) app_say("Sent: volume and pan of %s", name());
-        else                           app_say("%s has no volume or pan to send", name());
+        if (part->sound)  app_say("Sent: INIT of %s, %s", name(), part->sound_name);
+        else if (part->volume || part->pan || part->reverb || part->chorus) app_say("Sent: INIT of %s, without a sound", name());
+        else              app_say("%s: INIT is empty, nothing to send", name());
+    } else if (op == PART_NO_SOUND) {
+        seq_part_t v = app_song()->parts[sel];
+        if (v.sound == 0u) { app_say("%s has no sound set", name()); return; }
+        v.sound = v.msb = v.lsb = v.program = 0u;
+        memset(v.list, 0, sizeof v.list);
+        memset(v.sound_name, 0, sizeof v.sound_name);
+        if (!edit_set_part(sel, &v, "sound of")) { failed("SOUND"); return; }
+        app_edited();
+        app_say("%s: no sound is sent, the instrument keeps its own", name());
     } else {
         snprintf(was, sizeof was, "%s", name());
         if (!edit_delete_part(sel)) { failed("Delete"); return; }
@@ -146,17 +198,46 @@ void parts_param(int p)
     case UI_PP_NAME:  app_say("NAME: hold to choose from a list"); break;
     case UI_PP_MUTE:  mute(); break;
     case UI_PP_INPUT: app_say("INPUT: Coming soon"); break;
+    case UI_PP_SOUND: app_say("SOUND: tap one below, or drag up or down here"); break;
     default:          app_say("%s: hold to choose from a list, or drag up or down", ui_part_param_name[p]); break;
     }
 }
 
-void parts_next_param(int dir) { param = (param + UI_PP_INPUT + dir) % UI_PP_INPUT; }      /* INPUT: not yet */
+void parts_view(bool init)
+{
+    on_init = init;
+    if (init) param = UI_PP_SOUND;
+    else if (param > UI_PP_INPUT) param = UI_PP_CHANNEL;
+}
+
+void parts_next_param(int dir)
+{
+    if (!on_init) { param = (param + UI_PP_INPUT + dir) % UI_PP_INPUT; return; }        /* INPUT: not yet */
+    int i = 0;
+    while (i < UI_PARAMS - 1 && ui_init_row[i] != param) i++;
+    param = ui_init_row[(i + UI_PARAMS + dir) % UI_PARAMS];
+}
 
 static void told(int p)
 {
     const seq_part_t *part = &app_song()->parts[sel];
     char b[16];
     switch (p) {
+    case UI_PP_REVERB: case UI_PP_CHORUS: {
+        uint8_t v = p == UI_PP_REVERB ? part->reverb : part->chorus;
+        const char *what = p == UI_PP_REVERB ? "reverb" : "chorus";
+        if (v) app_say("%s: %s %u", name(), what, v - 1u);
+        else   app_say("%s: %s not sent, the instrument keeps its own", name(), what);
+        break;
+    }
+    case UI_PP_SOUND: {
+        int i = sounds_find(part), k = sounds_count() - 1;
+        bool on_10 = sounds_is_kit(k) && sounds_at(k)->send == SEQ_SOUND_PROGRAM;        /* kits only there */
+        if (on_10 && sounds_is_kit(i) && part->channel != 9u)       app_say("%s: %s plays only on channel 10", name(), part->sound_name);
+        else if (on_10 && !sounds_is_kit(i) && part->channel == 9u) app_say("%s: channel 10 plays drum kits, not %s", name(), part->sound_name);
+        else app_say("%s: %u %s", name(), part->program + 1u, part->sound_name);
+        break;
+    }
     case UI_PP_PORT:    app_say("%s: OUT-%c", name(), 'A' + part->port); break;
     case UI_PP_CHANNEL: app_say("%s: channel %u", name(), part->channel + 1u); break;
     case UI_PP_VOLUME:
@@ -173,19 +254,84 @@ static void told(int p)
     }
 }
 
-static int limit(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
 
 static void set(int p, const seq_part_t *v)
 {
     const char *what = p == UI_PP_PORT ? "port of" : p == UI_PP_CHANNEL ? "channel of" : p == UI_PP_VOLUME ? "volume of"
-                     : p == UI_PP_PAN ? "pan of" : "transposition of";
+                     : p == UI_PP_PAN ? "pan of" : p == UI_PP_REVERB ? "reverb of" : p == UI_PP_CHORUS ? "chorus of"
+                     : p == UI_PP_SOUND ? "sound of" : "transposition of";
     const seq_part_t *now = &app_song()->parts[sel];
     if (v->port != now->port || v->channel != now->channel || v->volume != now->volume || v->pan != now->pan ||
-        v->transpose != now->transpose) {
+        v->transpose != now->transpose || v->reverb != now->reverb || v->chorus != now->chorus || v->sound != now->sound ||
+        v->msb != now->msb || v->lsb != now->lsb || v->program != now->program || strcmp(v->list, now->list) != 0) {
         if (!edit_set_part(sel, v, what)) { failed(ui_part_param_name[p]); return; }
         app_edited();
     }
     told(p);
+}
+
+/* ---- sounds ---- */
+
+static void take_sound(seq_part_t *v, int i)
+{
+    const sound_t *s = sounds_at(i);
+    if (s == NULL) return;
+    v->sound = s->send;
+    v->msb = s->msb;
+    v->lsb = s->lsb;
+    v->program = s->program;
+    memset(v->list, 0, sizeof v->list);
+    memset(v->sound_name, 0, sizeof v->sound_name);
+    snprintf(v->list, sizeof v->list, "%.*s", (int)sizeof v->list - 1, sounds_list_name(sounds_opened()));
+    snprintf(v->sound_name, sizeof v->sound_name, "%.*s", (int)sizeof v->sound_name - 1, s->name);
+}
+
+static void open_list(int l)
+{
+    if (sounds_lists() == 0) { app_say("LIST: there are none"); return; }
+    sounds_open(limit(l, 0, sounds_lists() - 1));
+    app_say("%s: %d sounds, choose one for %s", sounds_list_name(sounds_opened()), sounds_count(), name());
+}
+
+static void set_sound(int i)
+{
+    last.param = -1;                            /* its own undo step */
+    param = UI_PP_SOUND;
+    seq_part_t v = app_song()->parts[sel];
+    take_sound(&v, i);
+    set(UI_PP_SOUND, &v);
+}
+
+void parts_next(int dir) { follow_bank(); go_to(limit(sel + dir, 0, app_song()->part_count - 1)); }
+
+void parts_group(int g)
+{
+    if (g < 0 || g >= sounds_groups()) return;
+    group = g;
+    page = 0;
+}
+
+void parts_sound_page(int dir)
+{
+    int n = sounds_group_first(group + 1) - sounds_group_first(group), rows = UI_SOUND_ROWS(n), pages = (n + rows - 1) / rows;
+    if (pages > 0) page = (page + pages + dir) % pages;
+}
+
+void parts_tap_sound(int cell)
+{
+    int first = sounds_group_first(group), n = sounds_group_first(group + 1) - first, rows = UI_SOUND_ROWS(n);
+    if (cell >= rows) { parts_sound_page(1); return; }
+    int i = page * rows + cell;
+    if (i >= n || !exists()) return;
+    set_sound(first + i);
+}
+
+void parts_first_sound(int dir)
+{
+    if (!exists()) return;
+    follow_sound();
+    group = limit(group + dir, 0, sounds_groups() - 1);
+    set_sound(sounds_group_first(group));
 }
 
 void parts_change(int p, int steps, value_source_t from)
@@ -197,7 +343,7 @@ void parts_change(int p, int steps, value_source_t from)
     param = p;
 
     /* lists go slower than numbers, as on SECTIONS */
-    bool list = p == UI_PP_PORT || p == UI_PP_CHANNEL || p == UI_PP_MUTE;
+    bool list = p == UI_PP_PORT || p == UI_PP_CHANNEL || p == UI_PP_MUTE || p == UI_PP_LIST || p == UI_PP_SOUND;
     int div = !list || from == VALUE_KEY ? 1 : from == VALUE_KNOB ? 4 : 3;
     if (turn.param != p || turn.from != from || (turn.sum > 0) != (steps > 0)) turn.sum = 0;
     turn.param = p;
@@ -211,8 +357,13 @@ void parts_change(int p, int steps, value_source_t from)
         if (seq_engine_muted(sel) != (d > 0)) mute();
         return;
     }
+    follow_sound();
+    if (p == UI_PP_LIST) { open_list(sounds_opened() + d); return; }
     seq_part_t v = app_song()->parts[sel];
     switch (p) {
+    case UI_PP_SOUND:   take_sound(&v, sound < 0 ? sounds_group_first(group) : limit(sound + d, 0, sounds_count() - 1)); break;
+    case UI_PP_REVERB:  v.reverb = v.reverb ? (uint8_t)limit(v.reverb + d, 1, 128) : 41u; break;
+    case UI_PP_CHORUS:  v.chorus = v.chorus ? (uint8_t)limit(v.chorus + d, 1, 128) : 21u; break;
     case UI_PP_PORT:    v.port = (uint8_t)limit(v.port + d, 0, (int)SEQ_MIDI_PORTS - 1); break;
     case UI_PP_CHANNEL: v.channel = (uint8_t)limit(v.channel + d, 0, 15); break;
     /* the first step gives the usual value: nobody knows what the instrument has now */
@@ -250,6 +401,9 @@ int parts_choices(int p)
     case UI_PP_NAME:    return COUNT(names);
     case UI_PP_PORT:    return (int)SEQ_MIDI_PORTS;
     case UI_PP_CHANNEL: return 16;
+    case UI_PP_LIST:    return sounds_lists();
+    case UI_PP_REVERB:
+    case UI_PP_CHORUS:
     case UI_PP_VOLUME:  return COUNT(volumes);
     case UI_PP_PAN:     return COUNT(pans);
     case UI_PP_TRANSP:  return COUNT(semitones);
@@ -284,10 +438,16 @@ void parts_choice(int p, int i, ui_menu_item_t *item)
         item->now = part->channel == i;
         break;
     }
+    case UI_PP_LIST:
+        item->name = sounds_list_name(i);
+        item->now = i == sounds_opened();
+        break;
+    case UI_PP_REVERB:
+    case UI_PP_CHORUS:
     case UI_PP_VOLUME:
         if (volumes[i] < 0) snprintf(b, size, "not sent");
         else                snprintf(b, size, "%d", volumes[i]);
-        item->now = part->volume == volumes[i] + 1;
+        item->now = (p == UI_PP_VOLUME ? part->volume : p == UI_PP_REVERB ? part->reverb : part->chorus) == volumes[i] + 1;
         break;
     case UI_PP_PAN:
         if (pans[i] < 0) snprintf(b, size, "not sent");
@@ -315,8 +475,11 @@ void parts_choose(int p, int i)
         app_say("Part %u: %s", sel + 1u, name());
         return;
     }
+    if (p == UI_PP_LIST) { open_list(i); return; }
     seq_part_t v = app_song()->parts[sel];
     switch (p) {
+    case UI_PP_REVERB:  v.reverb = (uint8_t)(volumes[i] + 1); break;
+    case UI_PP_CHORUS:  v.chorus = (uint8_t)(volumes[i] + 1); break;
     case UI_PP_PORT:    v.port = (uint8_t)i; break;
     case UI_PP_CHANNEL: v.channel = (uint8_t)i; break;
     case UI_PP_VOLUME:  v.volume = (uint8_t)(volumes[i] + 1); break;

@@ -101,10 +101,11 @@ bool     seq_engine_set_song(const seq_song_t *song);
  * around. `song` must pass seq_song_validate(). */
 void     seq_engine_change_song(const seq_song_t *song, const uint8_t *map, const uint8_t *parts);
 
-/* Send a control change (volume, pan...) also while playing. It goes out when
- * the port has nothing else to send, so it delays no note by more than 1 ms.
- * False when too many are waiting. Main loop only. */
+/* Send a control or program change also while playing. They go out in order,
+ * each when its port has nothing else to send, so they delay no note by more
+ * than 1 ms. False when too many are waiting. Main loop only. */
 bool     seq_engine_send_cc(uint8_t port, uint8_t channel, uint8_t cc, uint8_t value);
+bool     seq_engine_send_program(uint8_t port, uint8_t channel, uint8_t program);
 
 void     seq_engine_request_start(void);
 void     seq_engine_request_stop(void);

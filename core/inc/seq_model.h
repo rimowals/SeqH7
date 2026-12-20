@@ -20,6 +20,11 @@
 
 #define SEQ_NONE 0xFFu      /* no section / no fill */
 #define SEQ_MAX_TRANSPOSE 48
+#define SEQ_LIST_BYTES  16u     /* with the terminating zero */
+#define SEQ_SOUND_BYTES 24u
+#define SEQ_SOUND_PROGRAM 1u
+#define SEQ_SOUND_MSB     2u    /* CC 0 before the program change */
+#define SEQ_SOUND_LSB     4u    /* CC 32 */
 
 /* One event of a clip. For note-on (0x9n, velocity > 0) `gate` is the note
  * length in ticks; the engine sends the note-off itself. Other channel
@@ -44,9 +49,16 @@ typedef struct {
     bool    mute;
     const char *name;   /* UTF-8, up to 12 characters on the display; may be NULL */
     int8_t  transpose;  /* semitones; notes that fall outside 0..127 are not played */
-    /* CC 7 and CC 10 as value + 1; 0 = SeqH7 sends nothing, the instrument keeps its own */
+    /* INIT, how the instrument is set up. CC 7, 10, 91 and 93 as value + 1;
+     * 0 = SeqH7 sends nothing, the instrument keeps its own */
     uint8_t volume;
     uint8_t pan;
+    uint8_t reverb;
+    uint8_t chorus;
+    uint8_t sound;      /* what chooses the sound: SEQ_SOUND_*, 0 = nothing is sent */
+    uint8_t msb, lsb, program;
+    char    list[SEQ_LIST_BYTES];           /* the list it was chosen from, e.g. "GS" */
+    char    sound_name[SEQ_SOUND_BYTES];    /* for the display, also without that list */
 } seq_part_t;
 
 typedef struct {

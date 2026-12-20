@@ -15,6 +15,7 @@
 #include "midi_out.h"
 #include "seq_engine.h"
 #include "mock_song.h"
+#include "sounds.h"
 #include "demo_pattern.h"
 
 #define BAR (4u * SEQ_PPQN)
@@ -44,7 +45,18 @@ void      board_fb_flush(void)
     uint16_t *t = front; front = back; back = t;
     frames++;
 }
-void seq_port_midi_tx(uint8_t p, const uint8_t *d, uint16_t n) { (void)d; (void)n; tx_busy[p] = 1; }
+static char setup_sent[4000];               /* control and program changes, "A1 C33 " = OUT-A channel 1 program 33 */
+void seq_port_midi_tx(uint8_t p, const uint8_t *d, uint16_t n)
+{
+    size_t at = strlen(setup_sent);
+    for (uint16_t i = 0; i + 1u < n && at < sizeof setup_sent - 40u; i++) {
+        int ch = (d[i] & 15) + 1;
+        if ((d[i] & 0xF0) == 0xC0) at += (size_t)sprintf(setup_sent + at, "%c%d P%d ", 'A' + p, ch, d[i + 1u]);
+        if ((d[i] & 0xF0) == 0xB0 && i + 2u < n) at += (size_t)sprintf(setup_sent + at, "%c%d %d=%d ", 'A' + p, ch, d[i + 1u], d[i + 2u]);
+    }
+    tx_busy[p] = 1;
+}
+#define SENT(t) do { run(60); CHECK(strcmp(setup_sent, t) == 0, "sent \"%s\", expected \"%s\"", setup_sent, t); setup_sent[0] = 0; } while (0)
 void seq_port_click(bool a, uint8_t l) { (void)a; (void)l; }
 
 void *board_memory(uint32_t n) { static void *p; if (!p) p = calloc(1, n); return p; }
@@ -894,6 +906,138 @@ static void test_part_screen(void)
     projects_delete("Bossa 01");
 }
 
+/* ---- INIT ---- */
+
+static void test_init_screen(void)
+{
+    static project_pool_t pool;
+    static uint8_t a[PROJECT_MAX_FILE];
+    project_settings_t set;
+    int arg;
+    n_fingers = 0;
+    card_state = STORAGE_READY;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(BAR / 2u);
+
+    /* the lists */
+    CHECK(sounds_lists() == 4, "4 lists (%d)", sounds_lists());
+    static const struct { const char *name; int sounds, groups; } want[4] = {
+        { "GM", 128 + 1, 17 }, { "GS", 417 + 13, 17 }, { "XG", 438 + 42 + 11, 17 }, { "SD1000", 512 + 47, 5 }
+    };
+    for (int i = 0; i < 4; i++) {
+        sounds_open(i);
+        CHECK(strcmp(sounds_list_name(i), want[i].name) == 0 && sounds_count() == want[i].sounds && sounds_groups() == want[i].groups,
+              "%s: %d sounds in %d groups", sounds_list_name(i), sounds_count(), sounds_groups());
+        for (int k = 0; k < sounds_count(); k++) CHECK(strlen(sounds_at(k)->name) < SEQ_SOUND_BYTES, "%s is long", sounds_at(k)->name);
+    }
+    sounds_open(0);
+
+    tap(400, 450); tap(750, 230);                                  /* PARTS, INIT */
+    run(2500);
+    check_screen("50-init"); resync();
+    int bad = 0;
+    for (int x = 4; x < 796; x++) for (int y = 112; y < 400; y++) {
+        ui_target_t t = ui_hit(x, y, &arg);
+        int row = (y - 112) / 48;
+        if (x < 268 ? t != UI_SOUND_GROUP || arg != (x - 4) / 88 + 3 * row
+            : x < 708 ? t != UI_SOUND || arg != (x - 268) / 220 + 2 * row
+            : row < 4 ? t != UI_PART_VIEW || arg != row : t != UI_INIT_OP || arg != row - 4) bad++;
+    }
+    CHECK(bad == 0, "%d points of INIT give a wrong zone", bad);
+
+    /* a tap chooses and sends, also while playing */
+    setup_sent[0] = 0;
+    tap(130, 180);                                                 /* Bass: row 2, column 2 */
+    tap(570, 130); SAYS("Bass: 34 Electric Bass (finger)");
+    SENT("A1 0=0 A1 32=0 A1 P33 ");
+    key(0x4F, 0); SENT("A1 0=0 A1 32=0 A1 P34 ");                  /* right: the next one */
+    key(0x1D, 0x01); SENT("A1 0=0 A1 32=0 A1 P33 ");               /* undo plays the old one again */
+    check_screen("51-init-chosen"); resync();
+
+    /* GS: variations, then a kit */
+    hold(48, 80, 650); up(); check_screen("52-lists"); resync();
+    tap(500, 80); SAYS("GS: 430 sounds, choose one for Bass");
+    SENT("");
+    check_screen("53-gs"); resync();
+    tap(400, 180); SENT("A1 0=16 A1 32=0 A1 P0 ");
+    tap(570, 370); tap(570, 370); tap(570, 370);                   /* More: three pages and back to the first */
+    tap(130, 370);                                                 /* Drum kits */
+    tap(300, 130); SAYS("Bass: Standard 1 plays only on channel 10");
+    SENT("A1 P0 ");                                                /* the channel makes it a kit, no bank */
+    check_screen("54-gs-kits"); resync();
+    key(0x4F, 0);                                                  /* the next kit */
+    run(60); CHECK(strstr(setup_sent, "0=") == 0 && strstr(setup_sent, "A1 P") == setup_sent, "a kit: %s", setup_sent);
+    setup_sent[0] = 0;
+
+    /* volume, pan, reverb and chorus; the first step of reverb gives a usual value */
+    key(0x30, 0); key(0x2E, 0); SENT("A1 7=100 ");
+    key(0x30, 0); key(0x2E, 0); run(60); CHECK(strncmp(setup_sent, "A1 10=", 6) == 0, "pan: %s", setup_sent); setup_sent[0] = 0;
+    key(0x30, 0); key(0x2E, 0); SAYS("Bass: reverb 40"); SENT("A1 91=40 ");
+    key(0x2E, 0); SENT("A1 91=41 ");
+    key(0x30, 0); key(0x2E, 0); SAYS("Bass: chorus 20"); SENT("A1 93=20 ");
+    tap(400, 80); SAYS("REVERB: hold to choose from a list, or drag up or down");
+    hold(400, 80, 650); up(); check_screen("55-reverb"); resync();
+    tap(750, 450);                                                 /* BACK closes the list */
+
+    /* another part, XG: the bank is in the LSB, a kit has bank 127 */
+    key(0x4E, 0);
+    hold(48, 80, 650); up(); tap(100, 140);
+    tap(48, 130); tap(570, 130); run(60);
+    CHECK(strstr(setup_sent, " 0=0 ") && !strstr(setup_sent, " 32=0 ") && strstr(setup_sent, " 32="), "XG variation: %s", setup_sent);
+    setup_sent[0] = 0;
+    check_screen("56-xg"); resync();
+    tap(130, 370); tap(300, 130); run(60);
+    CHECK(strstr(setup_sent, " 0=12") != 0, "XG kit: %s", setup_sent); setup_sent[0] = 0;
+    CHECK(strstr(app_message(), "only on channel 10") == 0, "an XG kit plays on any channel: %s", app_message());
+
+    /* SD1000: groups are the banks; only MSB */
+    key(0x4E, 0);
+    hold(48, 80, 650); up(); tap(500, 140);
+    tap(130, 130); tap(300, 130); run(60);
+    CHECK(strstr(setup_sent, " 0=1 ") && !strstr(setup_sent, " 32="), "SD1000 bank B: %s", setup_sent);
+    setup_sent[0] = 0;
+    check_screen("57-sd1000"); resync();
+
+    /* no sound; undo */
+    tap(750, 370); CHECK(strstr(app_message(), "no sound is sent") != 0, "%s", app_message());
+    SENT("");
+    tap(750, 320); CHECK(strstr(app_message(), "INIT is empty") != 0, "%s", app_message());
+    SENT("");
+    key(0x1D, 0x01); run(60); CHECK(strstr(setup_sent, " 0=1 ") != 0, "undo: %s", setup_sent);
+    setup_sent[0] = 0;
+
+    /* the first part comes back with its own list and group; SEND repeats everything */
+    key(0x4B, 0); key(0x4B, 0);
+    check_screen("58-back-to-bass"); resync();
+    tap(750, 320); run(60);
+    CHECK(strstr(setup_sent, "A1 P") == setup_sent && strstr(setup_sent, "7=100 ") && strstr(setup_sent, "91=41 ") &&
+          strstr(setup_sent, "93=20 "), "SEND: %s", setup_sent);
+    tap(750, 130); check_screen("59-parts-with-sound"); resync();  /* PARTS */
+    tap(750, 230); tap(750, 450); CHECK(ui_hit(400, 130, &arg) != UI_SOUND, "BACK goes to PARTS");
+
+    /* in the file; opening the project sends it */
+    key(0x16, 0x01);
+    char was[64];
+    snprintf(was, sizeof was, "%s", app_message());
+    CHECK(strncmp(was, "Saved: ", 7) == 0, "%s", was);
+    char file[64];
+    snprintf(file, sizeof file, "%s.sq7", was + 7);
+    int32_t n = storage_read(file, a, sizeof a);
+    CHECK(n > 0 && project_read(a, (size_t)n, &pool, &set) == PROJECT_OK, "reads back");
+    const seq_part_t *p = &pool.song.parts[0], *x = &pool.song.parts[1], *d = &pool.song.parts[2];
+    CHECK(strcmp(p->list, "GS") == 0 && p->sound == SEQ_SOUND_PROGRAM && p->program > 0 && p->reverb == 42 && p->chorus == 21 &&
+          p->volume == 101, "part 1 in the file: %s %s", p->list, p->sound_name);
+    CHECK(strcmp(x->list, "XG") == 0 && x->msb >= 126, "part 2: %s %s %u", x->list, x->sound_name, x->msb);
+    CHECK(strcmp(d->list, "SD1000") == 0 && d->msb == 1 && d->sound == (SEQ_SOUND_PROGRAM | SEQ_SOUND_MSB), "part 3: %s %s", d->list, d->sound_name);
+    setup_sent[0] = 0;
+    key(0x23, 0x01); key(0x28, 0); key(0x28, 0); run(100);
+    CHECK(strncmp(app_message(), "Opened: ", 8) == 0, "%s", app_message());
+    CHECK(strstr(setup_sent, "91=41 ") && strstr(setup_sent, " 0=1 ") && strstr(setup_sent, " P"), "opening sends: %s", setup_sent);
+    was[0] = 0;
+    projects_delete(strtok(file, "."));
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -904,6 +1048,8 @@ int main(int argc, char **argv)
     test_projects();
     test_sections();
     test_part_screen();
+    test_init_screen();
+    card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);
     check_screen("demo");

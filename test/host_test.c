@@ -718,6 +718,8 @@ static void edit_anything(void)
     case 9:
         v.port = (uint8_t)rnd(2); v.channel = (uint8_t)rnd(16); v.volume = (uint8_t)rnd(129);
         v.pan = (uint8_t)rnd(129); v.transpose = (int8_t)((int)rnd(97) - 48);
+        v.reverb = (uint8_t)rnd(129); v.chorus = (uint8_t)rnd(129); v.sound = (uint8_t)rnd(8); v.msb = (uint8_t)rnd(128);
+        v.program = (uint8_t)rnd(128); snprintf(v.list, sizeof v.list, "L%u", rnd(100)); snprintf(v.sound_name, sizeof v.sound_name, "S%u", rnd(9999));
         edit_set_part(p, &v, "part");
         break;
     case 10: edit_set_part_name(p, rnd(2) ? "Bass" : "Pad"); break;
@@ -859,9 +861,17 @@ static void test_parts(void)
     CHECK(edit_set_part(0, &v, "x"), "part changed");
     seq_engine_change_song(edit_song(), edit_map(), edit_part_map());
     for (int i = 0; i < 40; i++) CHECK(seq_engine_send_cc(0, 1, 7, (uint8_t)i), "room for 40 changes");
+    CHECK(seq_engine_send_cc(0, 7, 0, 8) && seq_engine_send_cc(0, 7, 32, 0) && seq_engine_send_program(0, 7, 33), "a sound");
     run(2u * BAR);
     stop();
     parse(0, &c, &a, &b);
+    int bank = 0;
+    for (int i = 0; i < nmsgs; i++) {
+        if (msgs[i].s == 0xB7 && msgs[i].d1 == 0 && msgs[i].d2 == 8) bank = 1;
+        if (msgs[i].s == 0xB7 && msgs[i].d1 == 32 && bank == 1) bank = 2;
+        if (msgs[i].s == 0xC7 && msgs[i].d1 == 33 && bank == 2) bank = 3;
+    }
+    CHECK(bank == 3, "bank, then program (%d)", bank);
     CHECK(count_on(0, from, back - 2u, -1) == 0 && count_on(0, back, back + 2u * BAR, -1) > 4, "bass gone, then back");
     int cc = 0;
     for (int i = 0; i < nmsgs; i++) if (msgs[i].s == 0xB1 && msgs[i].d1 == 7 && msgs[i].d2 == cc) cc++;
