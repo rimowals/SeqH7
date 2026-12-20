@@ -271,7 +271,20 @@ Klawisze w ROLL: ← → pole siatki (Shift: takt), ↑ ↓ półton (Shift: okt
 albo usuwa, Insert wstawia, Delete usuwa nutę, `[` `]` i `+` `−` pola. Cały pattern czyści MENU → Clear pattern.
 Przy zatrzymanym utworze wybrana i wstawiona nuta brzmi. Kolejne obroty jednego pola i jedno pociągnięcie po VELOC. to jeden krok UNDO.
 
-- Nie ma jeszcze: zaznaczania wielu nut, pola QUANTIZE, nagrywania krokowego, punch od taktu do taktu, widoków STEPS, LIST i JOB.
+**Kroki** (widok STEPS): 16 dużych pól to kolejne pola siatki GRID dla jednego głosu, pod nimi 10 głosów naraz. Partie
+na kanale 10 otwierają się w STEPS, pozostałe w ROLL; widok można zmienić. Przy triolach i w 3/4 pól jest 12.
+
+- Dotknięcie pola wstawia uderzenie albo je usuwa, przeciągnięcie zmienia jego dynamikę, przytrzymanie robi akcent
+  (dynamika z pola ACCENT), a drugie przytrzymanie go zdejmuje.
+- Dotknięcie nazwy głosu wybiera go i gra; w czasie nagrywania też nagrywa. Małe pole: pierwsze dotknięcie wybiera
+  głos i krok, drugie zmienia krok. Przesunięcie w pionie = następne głosy, w poziomie = strona.
+- Lista zawiera 10 głosów General MIDI i wszystkie inne użyte w patternie. Innego używa się przez pole NOTE.
+- Pola: DRUM (głos), NOTE (jego nuta), VELOCITY (uderzenie pod kursorem albo następne), ACCENT, GRID, BAR.
+- Klawisze: ← → krok (Shift: takt), ↑ ↓ głos, reszta jak w ROLL.
+- Suwaki 1–8 nanoKONTROL ustawiają dynamikę ośmiu kroków wiersza z kursorem, a w ROLL ośmiu pól siatki od kursora.
+  Działają tylko tam, gdzie jest nuta. Suwak działa od razu, więc pierwszy ruch może zmienić wartość skokowo.
+
+- Nie ma jeszcze: zaznaczania wielu nut, pól QUANTIZE i SWING, nagrywania krokowego, punch od taktu do taktu, widoków LIST i JOB.
 
 ### Ekran PARTS
 
@@ -420,6 +433,7 @@ Insert = nowa partia, Delete = usuń partię, `[` `]` i + − jak na SECTIONS.
 | SECTIONS: pola NAME–HOTKEY | pokrętła 1–8 | pokrętła 1–8 |
 | PARTS: pola NAME–INPUT | pokrętła 1–8 | pokrętła 1–8 |
 | PATTERN: rząd pól | pokrętła 1–8 | pokrętła 1–8 |
+| PATTERN: dynamika 8 kroków | suwaki 1–8 | suwaki 1–8 |
 
 Pokrętła działają różnicą położenia, więc pierwszy ruch po podłączeniu tylko ustala punkt odniesienia.
 Model jest wybierany po PID USB (0x0117 = nanoKONTROL2, inny PID Korga = pierwszy model). Mapy zakładają fabryczną
