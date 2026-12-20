@@ -306,6 +306,7 @@ UNDO. Działa też w czasie grania, ale nie w czasie nagrywania.
 - DRUMS (przy innych partiach NOTES) ogranicza działanie do jednej nuty; kontrolery zostają wtedy nietknięte.
 - Pattern dłuższy od sekcji gra tylko do jej końca: po COPY i INSERT sprawdź długość sekcji w SECTIONS.
 - Klawisze: strzałki wybierają kafel, `[ ]` i `+ −` pola, Enter wykonuje.
+- Po EXECUTE przycisk mruga przez 0,4 s: DONE (zmieniono) albo NOT DONE (nic nie zmieniono, powód w komunikacie).
 
 - Nie ma jeszcze: zaznaczania wielu nut, pól QUANTIZE i SWING, nagrywania krokowego, punch od taktu do taktu, widoku LIST.
 

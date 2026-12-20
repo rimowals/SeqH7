@@ -997,6 +997,12 @@ static void z_job_count(int arg)
 static void z_execute(int arg)
 {
     (void)arg;
+    if (m->job_flash) {                             /* a blink: also a job that takes no time is seen */
+        gfx_rect(356, 352, 348, 48, C_PANEL1);
+        gfx_frame(356, 352, 348, 48, 2, m->job_flash == 1 ? C_WHITE : C_DIM);
+        gfx_text(530, 364, 24, m->job_flash == 1 ? C_WHITE : C_DIM, GFX_CENTER, 0, m->job_flash == 1 ? "DONE" : "NOT DONE");
+        return;
+    }
     gfx_rect(356, 352, 348, 48, C_WHITE);
     gfx_text(530, 364, 24, C_BLACK, GFX_CENTER, 0, "EXECUTE");
 }
