@@ -51,6 +51,17 @@ bool    edit_clear(uint8_t section);                            /* all its patte
 bool    edit_set_pattern(uint8_t section, uint8_t part, const seq_clip_t *clip, const char *what);
 const seq_clip_t *edit_empty_clip(uint8_t bars);                /* a pattern without notes */
 
+/* New patterns. edit_clip_space() gives room for up to `events` events (NULL =
+ * no room), edit_clip_done() makes a pattern of those written there; put it into
+ * the song before the next edit_clip_space(), which frees every pattern that is
+ * in no version of the song. edit_keep_clip() keeps one that is not in the song:
+ * slot 0 the clipboard, 1 a changed length, 2 recording. */
+#define EDIT_CLIP_EVENTS 16384u             /* in one pattern */
+#define EDIT_KEEP 3u
+seq_event_t      *edit_clip_space(uint32_t events);
+const seq_clip_t *edit_clip_done(uint32_t events, uint32_t length);
+void              edit_keep_clip(uint8_t slot, const seq_clip_t *clip);
+
 /* Parts. `values` gives all but the name and the mute. */
 bool    edit_set_part(uint8_t part, const seq_part_t *values, const char *what);
 bool    edit_set_part_name(uint8_t part, const char *name);

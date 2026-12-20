@@ -50,9 +50,34 @@ static volatile uint32_t new_seq, new_taken;   /* different while one waits */
 static volatile struct { uint8_t port, status, d1, d2; } cc_queue[CC_QUEUE];
 static volatile uint16_t cc_head, cc_tail;
 
+/* live input: one writer per queue, read by the tick */
+#define IN_QUEUE 128u
+static volatile struct { uint8_t status, d1, d2; } in_queue[SEQ_INPUTS][IN_QUEUE];
+static volatile uint8_t  in_head[SEQ_INPUTS], in_tail[SEQ_INPUTS];
+static volatile uint32_t in_count[SEQ_INPUTS];
+static volatile uint8_t  live_part = SEQ_NONE;
+static volatile bool     req_release;
+static struct { volatile bool active; uint8_t port, status, note; } live[128];  /* what each key held plays */
+static uint8_t           live_held;           /* how many */
+
+/* recording */
+#define PASS_STEP 30u                         /* ticks per bit */
+#define PASS_BITS 32768u
+static struct { uint8_t section, part; uint32_t length; bool on, replace; } rec, rec_new;
+static volatile bool     rec_ready;           /* rec_new waits for the tick */
+static volatile bool     rec_click;
+static volatile uint32_t rec_passed[PASS_BITS / 32u];
+static uint32_t          rec_cell;            /* the bit of the last tick */
+static bool              rec_first, rec_silent;     /* the first pass over it; and it plays now */
+#define CAP_QUEUE 256u
+static volatile seq_captured_t cap_queue[CAP_QUEUE];
+static volatile uint16_t cap_head, cap_tail;
+
 /* playback state (owned by the tick interrupt) */
 static volatile bool     running;
-static uint32_t          pos;                 /* ticks since start */
+static uint32_t          pos;                 /* ticks since start; in a count-in it goes up to 0 */
+static volatile uint8_t  start_bars;          /* count-in of the next start */
+static volatile bool     counting;
 static volatile uint8_t  cur;                 /* section playing */
 static volatile uint8_t  start_section;       /* used by the next start */
 static volatile uint8_t  pending = SEQ_NONE;
@@ -110,14 +135,33 @@ static void process_note_offs(void)
 {
     for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) {
         pending_off_t *o = &offs[i];
-        if (o->active && (o->due <= pos || (o->part < SEQ_MAX_PARTS && mute[o->part]))) send_note_off(o);
+        if (o->active && ((int32_t)(pos - o->due) >= 0 || (o->part < SEQ_MAX_PARTS && mute[o->part]))) send_note_off(o);
     }
+}
+
+static void end_note(uint8_t port, uint8_t off_status, uint8_t note)
+{
+    for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) {
+        pending_off_t *o = &offs[i];
+        if (o->active && o->port == port && o->status == off_status && o->note == note) send_note_off(o);
+    }
+}
+
+static void release_key(uint8_t key)
+{
+    if (!live[key].active) return;
+    live[key].active = false;
+    live_held--;
+    midi_out_put3(live[key].port, live[key].status, live[key].note, 0u);
 }
 
 static void play_note(uint8_t part, uint8_t port, uint8_t ch, uint8_t note, uint8_t vel, uint32_t gate)
 {
     uint8_t off_status = (uint8_t)(0x80u | ch);
     pending_off_t *slot = NULL;
+    for (uint8_t k = 0; live_held != 0u && k < 128u; k++) {     /* a key held plays this note: now it is the pattern's */
+        if (live[k].active && live[k].port == port && live[k].status == off_status && live[k].note == note) release_key(k);
+    }
     for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) {
         pending_off_t *o = &offs[i];
         if (o->active && o->port == port && o->status == off_status && o->note == note) {
@@ -192,6 +236,8 @@ static void take_song(void)
         sec_pos = 0u;
     }
     cur = now;
+    rec.section = moved(rec.section);
+    if (rec.part < SEQ_MAX_PARTS) rec.part = new_parts[rec.part];
     start_section = moved(start_section);
     if (start_section >= song->section_count) start_section = now;
     pending = moved(pending);
@@ -263,9 +309,95 @@ static void emit(const seq_part_t *part, uint8_t p, const seq_event_t *e)
     /* explicit note-offs in clips are ignored: the engine owns note lengths */
 }
 
+/* ---- live input --------------------------------------------------------------- */
+
+static void live_message(uint8_t status, uint8_t d1, uint8_t d2)
+{
+    uint8_t hi = status & 0xF0u, p = live_part;
+    const seq_part_t *part = song != NULL && p < song->part_count ? &song->parts[p] : NULL;
+    bool on = hi == 0x90u && d2 != 0u, off = hi == 0x80u || (hi == 0x90u && d2 == 0u);
+
+    if (on || off) release_key(d1);
+    if (on && part != NULL) {
+        int note = d1 + part->transpose;
+        uint8_t off_status = (uint8_t)(0x80u | part->channel);
+        if (note >= 0 && note <= 127) {
+            end_note(part->port, off_status, (uint8_t)note);    /* the pattern plays it now */
+            if (midi_out_put3(part->port, (uint8_t)(0x90u | part->channel), (uint8_t)note, d2)) {
+                live[d1].port = part->port;
+                live[d1].status = off_status;
+                live[d1].note = (uint8_t)note;
+                live[d1].active = true;
+                live_held++;
+            }
+        }
+    } else if (!on && !off) {
+        if (part == NULL) return;
+        if (hi == 0xD0u) {
+            uint8_t m[2] = { (uint8_t)(hi | part->channel), d1 };
+            midi_out_put(part->port, m, 2u);
+        } else {
+            midi_out_put3(part->port, (uint8_t)(hi | part->channel), d1, d2);
+        }
+    }
+
+    if (!rec.on || (!running && !counting)) return;
+    if (!off && !counting && cur != rec.section) return;
+    uint16_t next = (uint16_t)((cap_head + 1u) % CAP_QUEUE);
+    if (next == cap_tail) return;
+    cap_queue[cap_head].at = (int32_t)pos;
+    cap_queue[cap_head].section_pos = counting ? 0u : sec_pos;
+    cap_queue[cap_head].status = off ? 0x80u : hi;
+    cap_queue[cap_head].d1 = d1;
+    cap_queue[cap_head].d2 = d2;
+    cap_head = next;
+}
+
+static void take_inputs(void)
+{
+    if (req_release) {
+        req_release = false;
+        for (uint8_t k = 0; k < 128u; k++) if (live[k].active) live_message(0x80u, k, 0u);
+    }
+    for (uint8_t s = 0; s < SEQ_INPUTS; s++) {
+        for (uint8_t n = 0; n < 16u && in_tail[s] != in_head[s]; n++) {    /* a few per tick */
+            uint8_t i = in_tail[s];
+            live_message(in_queue[s][i].status, in_queue[s][i].d1, in_queue[s][i].d2);
+            in_tail[s] = (uint8_t)((i + 1u) % IN_QUEUE);
+        }
+    }
+}
+
+static void take_record(void)
+{
+    if (!rec_ready) return;
+    rec = rec_new;
+    rec_cell = PASS_BITS;
+    rec_first = rec_silent = false;
+    for (uint32_t i = 0; i < PASS_BITS / 32u; i++) rec_passed[i] = 0u;
+    rec_ready = false;
+}
+
+/* The place of the recorded pattern that plays now: was it here before? */
+static void mark_pass(void)
+{
+    rec_silent = false;
+    if (!rec.on || !rec.replace || cur != rec.section || rec.part >= song->part_count) return;
+    const seq_clip_t *c = song->sections[cur].pattern[rec.part];
+    uint32_t cell = (sec_pos % (c != NULL ? c->length : rec.length)) / PASS_STEP;
+    if (cell != rec_cell) {
+        uint32_t bit = 1ul << (cell % 32u);
+        rec_cell = cell;
+        rec_first = cell < PASS_BITS && (rec_passed[cell / 32u] & bit) == 0u;
+        if (rec_first) rec_passed[cell / 32u] = rec_passed[cell / 32u] | bit;
+    }
+    rec_silent = rec_first;
+}
+
 static void play_section(void)
 {
     const seq_section_t *sec = &song->sections[cur];
+    mark_pass();
     for (uint8_t p = 0; p < song->part_count; p++) {
         const seq_clip_t *c = sec->pattern[p];
         if (c == NULL || c->count == 0u) continue;
@@ -274,7 +406,7 @@ static void play_section(void)
         uint16_t i = ev_idx[p];
         while (i < c->count && c->events[i].tick < ppos) i++;
         while (i < c->count && c->events[i].tick == ppos) {
-            emit(&song->parts[p], p, &c->events[i]);
+            if (!rec_silent || p != rec.part) emit(&song->parts[p], p, &c->events[i]);
             i++;
         }
         ev_idx[p] = i;
@@ -289,12 +421,14 @@ static void play_click(void)
         click_seen = click_seq;
         click = click_new;
     }
-    if (!click.enabled || click.outputs == 0u) return;
+    bool on = click.enabled || counting || (rec_click && rec.on && cur == rec.section);
+    if (!on || click.outputs == 0u) return;
     uint32_t beat_len = (4u * SEQ_PPQN) / song->meter_den;
     /* Sections are whole bars and switch on bar lines, so bars line up
      * with the position since start. */
-    if (pos % beat_len != 0u) return;
-    bool accent = (pos % bar_len) == 0u;
+    uint32_t at = counting ? pos + 16u * bar_len : pos;     /* pos is below zero */
+    if (at % beat_len != 0u) return;
+    bool accent = (at % bar_len) == 0u;
     if ((click.outputs & SEQ_CLICK_OUT_AUDIO) != 0u) {
         seq_port_click(accent, click.audio_level > 127u ? 127u : click.audio_level);
     }
@@ -317,7 +451,13 @@ static void broadcast_realtime(uint8_t b)
 void seq_engine_init(void)
 {
     song = NULL;
-    running = req_start = req_stop = req_panic = false;
+    running = req_start = req_stop = req_panic = counting = false;
+    for (uint8_t s = 0; s < SEQ_INPUTS; s++) in_head[s] = in_tail[s] = 0u;
+    for (uint8_t k = 0; k < 128u; k++) live[k].active = false;
+    live_held = 0u;
+    cap_head = cap_tail = 0u;
+    req_release = rec_ready = rec.on = rec_silent = false;
+    live_part = SEQ_NONE;
     cc_head = cc_tail = 0u;
     pos = 0u;
     frac_q24 = 0u;
@@ -338,7 +478,7 @@ void seq_engine_init(void)
 
 bool seq_engine_set_song(const seq_song_t *s)
 {
-    if (running || s == NULL || seq_song_validate(s, NULL) != SEQ_OK) {
+    if (running || counting || s == NULL || seq_song_validate(s, NULL) != SEQ_OK) {
         return false;
     }
     new_ready = false;
@@ -409,7 +549,14 @@ static void send_waiting_cc(void)
     cc_tail = (uint16_t)((i + 1u) % CC_QUEUE);
 }
 
-void seq_engine_request_start(void) { if (song) req_start = true; }
+void seq_engine_request_start_after(uint8_t bars)
+{
+    if (song == NULL) return;
+    start_bars = bars > 4u ? 4u : bars;
+    req_start = true;
+}
+
+void seq_engine_request_start(void) { seq_engine_request_start_after(0u); }
 void seq_engine_request_stop(void)  { req_stop = true; }
 
 void seq_engine_set_tempo(uint16_t bpm_x100)
@@ -488,9 +635,79 @@ void seq_engine_get_click(seq_click_t *c)
 void seq_engine_set_mute(uint8_t p, bool m) { if (p < SEQ_MAX_PARTS) mute[p] = m; }
 bool seq_engine_muted(uint8_t p)            { return p < SEQ_MAX_PARTS && mute[p]; }
 
+void seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2)
+{
+    uint8_t hi = status & 0xF0u;
+    if (source >= SEQ_INPUTS || hi < 0x80u || hi == 0xF0u || hi == 0xC0u || d1 > 127u || d2 > 127u) return;
+    if (hi == 0xB0u && (d1 >= 120u || d1 == 0u || d1 == 32u)) return;   /* sounds are chosen in INIT */
+    uint8_t h = in_head[source], next = (uint8_t)((h + 1u) % IN_QUEUE);
+    if (next == in_tail[source]) return;
+    in_queue[source][h].status = hi;
+    in_queue[source][h].d1 = d1;
+    in_queue[source][h].d2 = d2;
+    in_head[source] = next;
+    in_count[source] = in_count[source] + 1u;
+}
+
+void     seq_engine_live_part(uint8_t part)    { live_part = part; }
+void     seq_engine_release_input(void)        { req_release = true; }
+bool     seq_engine_key_held(uint8_t note)     { return note < 128u && live[note].active; }
+uint32_t seq_engine_input_count(void)          { uint32_t n = in_count[0]; return n + in_count[1]; }
+void     seq_engine_set_record_click(bool on)  { rec_click = on; }
+
+static void request_record(bool on, uint8_t section, uint8_t part, uint32_t length, bool replace)
+{
+    rec_ready = false;
+    while ((state_seq & 1u) != 0u) { }          /* only on a PC, where the tick is a thread */
+    rec_new.on = on;
+    rec_new.section = section;
+    rec_new.part = part;
+    rec_new.length = length ? length : 1u;
+    rec_new.replace = replace;
+    rec_ready = true;
+}
+
+void seq_engine_record(uint8_t section, uint8_t part, uint32_t length, bool replace)
+{
+    request_record(true, section, part, length, replace);
+}
+
+void seq_engine_record_off(void) { request_record(false, SEQ_NONE, SEQ_NONE, 1u, false); }
+
+bool seq_engine_record_passed(uint32_t tick)
+{
+    uint32_t cell = tick / PASS_STEP;
+    return !rec_ready && cell < PASS_BITS && (rec_passed[cell / 32u] & (1ul << (cell % 32u))) != 0u;
+}
+
+bool seq_engine_captured(seq_captured_t *c)
+{
+    uint16_t i = cap_tail;
+    if (i == cap_head) return false;
+    c->at = cap_queue[i].at;
+    c->section_pos = cap_queue[i].section_pos;
+    c->status = cap_queue[i].status;
+    c->d1 = cap_queue[i].d1;
+    c->d2 = cap_queue[i].d2;
+    cap_tail = (uint16_t)((i + 1u) % CAP_QUEUE);
+    return true;
+}
+
+static void begin(void)
+{
+    pos = 0u;
+    req_section_seen = req_section_seq;       /* drop stale requests */
+    pending = SEQ_NONE;
+    in_fill = false;
+    enter_section(start_section);
+    broadcast_realtime(0xFAu);
+    running = true;
+}
+
 static void panic(void)
 {
     flush_note_offs();
+    for (uint8_t k = 0; k < 128u; k++) release_key(k);
     for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) {
         for (uint8_t ch = 0; ch < 16u; ch++) midi_out_put3(p, (uint8_t)(0xB0u | ch), 123u, 0u);
     }
@@ -500,12 +717,18 @@ uint32_t seq_engine_tick(void)
 {
     state_seq = state_seq + 1u;
     take_song();
+    take_record();
     if (req_panic) {
         req_panic = false;
         panic();
     }
     if (req_stop) {
         req_stop = false;
+        if (counting) {
+            counting = false;
+            flush_note_offs();
+            pos = 0u;
+        }
         if (running) {
             running = false;
             flush_note_offs();
@@ -519,15 +742,24 @@ uint32_t seq_engine_tick(void)
     }
     if (req_start) {
         req_start = false;
-        if (!running && song) {
-            pos = 0u;
-            req_section_seen = req_section_seq;   /* drop stale requests */
-            pending = SEQ_NONE;
-            in_fill = false;
-            enter_section(start_section);
-            broadcast_realtime(0xFAu);
-            running = true;
+        if (!running && !counting && song) {
+            counting = start_bars != 0u;
+            pos = 0u - start_bars * bar_len;
+            if (!counting) begin();
         }
+    }
+    if (counting && pos == 0u) {
+        counting = false;
+        begin();
+    }
+
+    if (counting) {
+        process_note_offs();
+        play_click();
+        take_inputs();
+        pos++;
+    } else if (!running) {
+        take_inputs();
     }
 
     if (running) {
@@ -538,6 +770,7 @@ uint32_t seq_engine_tick(void)
         take_request();
         section_boundary();
         play_click();
+        take_inputs();
         play_section();
         pos++;
         sec_pos = sec_pos + 1u;
@@ -560,8 +793,8 @@ uint32_t seq_engine_period_us(void)
     return next_period_us();
 }
 
-bool     seq_engine_running(void)  { return running; }
-uint32_t seq_engine_position(void) { return pos; }
+bool     seq_engine_running(void)  { return running || counting; }
+uint32_t seq_engine_position(void) { return counting ? 0u : pos; }
 
 void seq_engine_status(seq_status_t *st)
 {
@@ -577,7 +810,8 @@ void seq_engine_status(seq_status_t *st)
         st->section_pos = sec_pos;
         st->section_len = sec_len;
         st->fill_from   = fill_from;
-        st->position    = pos;
+        st->position    = counting ? 0u : pos;
+        st->count_in    = counting ? 0u - pos : 0u;
     } while ((s & 1u) != 0u || s != state_seq);
     st->bar_len     = bar_len;
     st->beat_len    = song ? (4u * SEQ_PPQN) / song->meter_den : SEQ_PPQN;

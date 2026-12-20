@@ -16,6 +16,7 @@ static uint8_t sel_part;            /* 0..31 */
 static bool    on_name;             /* the cursor is on the section's name, not on a pattern */
 static bool    layer;               /* the layer SECTION is shown */
 static int     param = UI_P_LENGTH;
+static bool    open_pattern;
 
 static const seq_clip_t *clipboard; /* clips never change, so a pointer is a copy */
 
@@ -41,6 +42,7 @@ void sections_reset(void)
     sel_part = 0u;
     on_name = false;
     clipboard = 0;
+    open_pattern = false;
     last.param = turn.param = -1;
 }
 
@@ -70,6 +72,29 @@ void sections_layer(bool on)
 void sections_select(uint8_t s)
 {
     if (s < app_song()->section_count) sel = s;
+}
+
+void sections_choose_pattern(uint8_t s, uint8_t p)
+{
+    sections_select(s);
+    on_name = false;
+    sel_part = p < SEQ_MAX_PARTS ? p : 0u;
+    app_show_part_bank(sel_part / 8u);
+}
+
+void sections_selected(uint8_t *s, uint8_t *p)
+{
+    follow_bank();
+    if (sel >= app_song()->section_count) sel = (uint8_t)(app_song()->section_count - 1u);
+    *s = sel;
+    *p = sel_part;
+}
+
+bool sections_open_pattern(void)
+{
+    bool open = open_pattern;
+    open_pattern = false;
+    return open;
 }
 
 static void select_row(int row)
@@ -155,6 +180,7 @@ static void copy_pattern(bool cut)
     if (on_name)  { app_say("Copy: choose a pattern first"); return; }
     if (c == 0)   { app_say("Copy: there is no pattern here"); return; }
     clipboard = c;
+    edit_keep_clip(0u, c);
     if (cut) set_pattern(0, "cut");
     app_say("%s: %s in %s", cut ? "Cut" : "Copied", seq_part_name(app_song(), sel_part), name());
 }
@@ -229,7 +255,7 @@ void sections_do(section_op_t op)
     case SEC_INSERT: sections_do(on_name ? SEC_NEW : SEC_OPEN); break;
     case SEC_OPEN:
         if (sel_part >= s->part_count)      { no_part(); return; }
-        if (s->sections[sel].pattern[sel_part]) { app_say("PATTERN: Coming soon"); return; }
+        if (s->sections[sel].pattern[sel_part]) { open_pattern = true; return; }
         set_pattern(edit_empty_clip(NEW_BARS), "new pattern");
         app_say("New pattern: %s in %s, %u bars, no notes yet", seq_part_name(app_song(), sel_part), name(), NEW_BARS);
         break;

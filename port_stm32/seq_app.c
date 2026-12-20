@@ -1,6 +1,6 @@
 /*
  * seq_app.c - STM32H7S78-DK port: TIM2 = tick clock, UART7 = MIDI OUT
- * (Arduino D1), board.h on the board's LEDs and USER button.
+ * (Arduino D1) and MIDI IN (D0), board.h on the board's LEDs and USER button.
  * The application itself is app/app.c - the same file the Windows
  * simulator (sim/) runs.
  *
@@ -15,6 +15,7 @@
 #include "seq_port.h"
 #include "seq_engine.h"
 #include "midi_out.h"
+#include "midi_in.h"
 #include "board.h"
 #include "app.h"
 #include "lcd_h7s78.h"
@@ -87,6 +88,14 @@ static void board_gpio_init(void)
     g.Speed     = GPIO_SPEED_FREQ_LOW;
     g.Alternate = GPIO_AF7_UART7;
     HAL_GPIO_Init(GPIOE, &g);
+
+    /* MIDI IN (Arduino D0 = PE7 = UART7_RX). The pull-up keeps the line quiet
+     * when there is no shield. */
+    g.Pin       = GPIO_PIN_7;
+    g.Mode      = GPIO_MODE_AF_PP;
+    g.Pull      = GPIO_PULLUP;
+    g.Alternate = GPIO_AF7_UART7;
+    HAL_GPIO_Init(GPIOE, &g);
 }
 
 static bool lcd_ok;
@@ -148,6 +157,29 @@ void HAL_UART_TxCpltCallback(UART_HandleTypeDef *huart)
     }
 }
 
+/* ---- MIDI IN ---------------------------------------------------------------- */
+
+static uint8_t       rx_byte;
+static midi_parser_t rx_parser;
+
+static void rx_next(void) { (void)HAL_UART_Receive_IT(&huart7, &rx_byte, 1u); }
+
+void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
+{
+    uint8_t m[3];
+    if (huart->Instance != UART7) return;
+    if (midi_parse(&rx_parser, rx_byte, m)) seq_engine_input(1u, m[0], m[1], m[2]);
+    rx_next();
+}
+
+/* An overrun ends the reception in the HAL, other errors do not. */
+void HAL_UART_ErrorCallback(UART_HandleTypeDef *huart)
+{
+    if (huart->Instance != UART7) return;
+    rx_parser.second = false;
+    if (huart->RxState == HAL_UART_STATE_READY) rx_next();
+}
+
 void seq_app_tim_elapsed(TIM_HandleTypeDef *htim)
 {
     if (htim->Instance == TIM2) {
@@ -177,6 +209,7 @@ void seq_app_init(void)
     __HAL_TIM_SET_COUNTER(&htim2, 0);
     __HAL_TIM_SET_AUTORELOAD(&htim2, seq_engine_period_us() - 1u);
     HAL_TIM_Base_Start_IT(&htim2);
+    rx_next();
 }
 
 void seq_app_poll(void)

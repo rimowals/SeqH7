@@ -56,6 +56,8 @@ typedef enum {
     CTL_PARAM,            /* value: -1 previous, +1 next field to change      */
     CTL_MENU,
     CTL_SAVE,             /* save the project                                 */
+    CTL_RECORD,           /* arm, start or end recording in the chosen pattern */
+    CTL_PART_SELECT,      /* value: button 0..7 in the part bank: edit and record this part */
     CTL_BACK              /* close the layer / back to PLAY                   */
 } ctl_action_t;
 

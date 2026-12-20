@@ -15,6 +15,8 @@ typedef enum {
 void sections_reset(void);                      /* another song */
 void sections_model(ui_model_t *m);
 void sections_select(uint8_t section);
+void sections_choose_pattern(uint8_t section, uint8_t part);
+void sections_selected(uint8_t *section, uint8_t *part);
 void sections_layer(bool on);                   /* the layer SECTION is shown, not the table */
 void sections_do(section_op_t op);              /* with what is chosen */
 void sections_undo(int dir);                    /* -1 undo, +1 redo */
@@ -23,6 +25,8 @@ void sections_move(int dx, int dy);             /* arrows */
 void sections_page(int dir);                    /* 5 sections; in the layer: next section */
 void sections_end(int dir);                     /* first (-1) or last (+1) row */
 bool sections_enter(void);                      /* true: open the layer SECTION */
+
+bool sections_open_pattern(void);               /* true once after a pattern was opened: show PATTERN */
 
 /* Touch. c = 0..7: pattern, 8: name of the section. */
 void sections_pick(int row, int c);             /* only choose */

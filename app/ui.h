@@ -17,7 +17,7 @@
 #define UI_SECTION_ROWS 5           /* sections on one page of the table */
 #define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN } ui_screen_t;
 
 /* The fields over the table of sections. */
 typedef enum {
@@ -32,6 +32,12 @@ typedef enum {
 extern const char *const ui_part_param_name[UI_PP_COUNT];
 extern const uint8_t ui_init_row[UI_PARAMS];
 const char *ui_pan_text(char *b, size_t n, int value);      /* 0..127 as L64, 0, R63; returns b */
+
+/* PATTERN: a page of the notes is 16 fields wide and 12 notes high. */
+#define UI_ROLL_COLUMNS 16
+#define UI_ROLL_ROWS    12
+typedef enum { UI_PV_ROLL = 0, UI_PV_STEPS, UI_PV_LIST, UI_PV_JOB, UI_PV_RECORD, UI_PV_REC, UI_PV_COUNT } ui_pattern_view_t;
+extern const char *const ui_pattern_view_name[UI_PV_COUNT];
 
 typedef struct {
     const char *name;
@@ -63,6 +69,20 @@ typedef struct {
     /* INIT: what is shown of the opened list of sounds.h */
     int           sound_group, sound_group_page, sound_page;
     int           sound;            /* the one the part has, -1 = none or from another list */
+    /* PATTERN */
+    int           pat_view;         /* ui_pattern_view_t */
+    const seq_clip_t *pat_clip;     /* NULL = none yet */
+    uint32_t      pat_serial;       /* another one = the song has changed */
+    uint32_t      pat_length, pat_from, pat_span;       /* ticks; the page starts at pat_from */
+    int           pat_top;          /* note of the upper row */
+    int           pat_cell;         /* 0..15: plays now, -1 = not on this page */
+    uint32_t      pat_held;         /* bit per row: the key is held */
+    int           pat_column;       /* the chosen field */
+    const char   *pat_label[8];
+    char          pat_value[8][64];
+    bool          pat_later[8];     /* not made yet */
+    int           rec;              /* 1 armed, 2 recording */
+    bool          rec_blink;
     const char   *project;          /* name of the open project */
     bool          saved;            /* it is a file on the card */
     bool          unsaved;          /* changed since it was saved or opened */
@@ -81,7 +101,7 @@ typedef struct {
     uint8_t       part_bank;        /* 0..3, the bank the controller and keys act on */
     uint8_t       level[SEQ_MAX_PARTS];  /* 0..UI_LEVEL_MAX */
     bool          touch;            /* there is a touch panel */
-    bool          keyboard, controller, controller2, audio_failed;
+    bool          keyboard, controller, controller2, midi_in, audio_failed;
     const char   *message;          /* NULL or "" = show the controller bar */
     const char   *notice, *notice2; /* device notice in the NEXT field, or NULL */
 } ui_model_t;
@@ -114,6 +134,10 @@ typedef enum {
     UI_PART_CELL,                   /* arg: 0..7 in the bank */
     UI_PART_OP,                     /* arg: 0 NEW, 1 DELETE, 2 SEND, 3 UNMUTE ALL */
     UI_PART_VIEW,                   /* arg: 0..3, view of the PARTS tab */
+    UI_PATTERN_VIEW,                /* arg: ui_pattern_view_t */
+    UI_KEY,                         /* arg: row 0..11 */
+    UI_ROLL,                        /* arg: column 0..15 */
+    UI_RULER,                       /* arg: column 0..15 */
     UI_SOUND_GROUP,                 /* arg: 0..17 */
     UI_SOUND,                       /* arg: 0..11 on the page, see UI_SOUND_ROWS */
     UI_INIT_OP,                     /* arg: 0 SEND, 1 NO SOUND */

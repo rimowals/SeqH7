@@ -24,6 +24,7 @@
  *   upper 1..8 (23..30) section 1..8 in bank    upper 9 (31) next section bank
  *   lower 1..8 (33..40) mute part 1..8 in bank  lower 9 (41) next part bank
  *   REW 47 / FF 48  previous / next section     PLAY 45, STOP 46
+ *   REC 44  record
  *   LOOP 49  switch mode on release; held 0.6 s: metronome on/off
  *   knob 9 (22)  tempo, 1 BPM per step          fader 9 (13) tempo, whole range
  *
@@ -31,12 +32,13 @@
  *   S (32..39) section 1..8 in bank             M (48..55) mute 1..8 in bank
  *   TRACK < > (58, 59) part bank                MARKER < > (61, 62) section bank
  *   REW 43 / FF 44, PLAY 41, STOP 42            CYCLE 46 switch mode
+ *   R (64..71) choose part 1..8 in bank         REC 45 record
  *   MARKER SET 60 metronome on/off on release; SET + knob 8 (23) tempo
  *
  * Knobs 1..8 (CC 14..21, on nanoKONTROL2 16..23) change the row of values on
  * the screens where things are edited.
  *
- * REC, R buttons and faders 1..8 wait for later stages.
+ * Faders 1..8 wait for a later stage.
  */
 #include "ctl_map.h"
 
@@ -45,6 +47,7 @@
 #define K_K        0x0Eu
 #define K_L        0x0Fu
 #define K_M        0x10u
+#define K_R        0x15u
 #define K_S        0x16u
 #define K_T        0x17u
 #define K_V        0x19u
@@ -145,6 +148,7 @@ bool ctl_from_hid_key(uint8_t usage, uint8_t modifiers, ctl_cmd_t *cmd)
     case K_RIGHT:          return set(cmd, CTL_RIGHT, 0);
     case K_ENTER: case K_KP_ENTER: return set(cmd, CTL_ENTER, 0);
     case K_DELETE:         return set(cmd, CTL_DELETE, 0);
+    case K_R:              return set(cmd, CTL_RECORD, 0);
     case K_T:              return set(cmd, CTL_SWITCH_MODE, 0);
     case K_K:              return set(cmd, CTL_CLICK_TOGGLE, 0);
     case K_L:              return set(cmd, CTL_CLICK_OUTPUT, 0);
@@ -222,6 +226,7 @@ static bool from_nanokontrol(uint8_t d1, uint8_t d2, uint32_t now_ms, ctl_cmd_t 
     switch (d1) {
     case 31u: return set(cmd, CTL_SECTION_BANK, 1);
     case 41u: return set(cmd, CTL_PART_BANK, 1);
+    case 44u: return set(cmd, CTL_RECORD, 0);
     case 45u: return set(cmd, CTL_START, 0);
     case 46u: return set(cmd, CTL_STOP, 0);
     case 47u: return set(cmd, CTL_SECTION_PREV, 0);
@@ -243,10 +248,12 @@ static bool from_nanokontrol2(uint8_t d1, uint8_t d2, uint32_t now_ms, ctl_cmd_t
     if (!down) return false;
     if (d1 >= 32u && d1 <= 39u) return set(cmd, CTL_SECTION, d1 - 32u);
     if (d1 >= 48u && d1 <= 55u) return set(cmd, CTL_MUTE_TOGGLE, d1 - 48u);
+    if (d1 >= 64u && d1 <= 71u) return set(cmd, CTL_PART_SELECT, d1 - 64u);
 
     switch (d1) {
     case 41u: return set(cmd, CTL_START, 0);
     case 42u: return set(cmd, CTL_STOP, 0);
+    case 45u: return set(cmd, CTL_RECORD, 0);
     case 43u: return set(cmd, CTL_SECTION_PREV, 0);
     case 44u: return set(cmd, CTL_SECTION_NEXT, 0);
     case 46u: return set(cmd, CTL_SWITCH_MODE, 0);
@@ -302,6 +309,8 @@ const char *ctl_action_name(ctl_action_t a)
     case CTL_CLICK_TOGGLE:  return "METRONOME";
     case CTL_CLICK_OUTPUT:  return "METRONOME OUT";
     case CTL_TAB:           return "SCREEN";
+    case CTL_RECORD:        return "REC";
+    case CTL_PART_SELECT:   return "PART SELECT";
     case CTL_BACK:          return "BACK";
     default:                return "-";
     }

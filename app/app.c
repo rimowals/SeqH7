@@ -4,7 +4,7 @@
  *
  * LED map: LD1 green  = playing
  *          LD2 orange = every beat
- *          LD3 red    = blinks fast for 2 s after MIDI bytes were dropped or a card error
+ *          LD3 red    = on while recording; blinks fast for 2 s after MIDI bytes were dropped or a card error
  *          LD4 blue   = every bar; blinks fast while a section waits; on = fill
  */
 #include "app.h"
@@ -19,6 +19,7 @@
 #include "projects.h"
 #include "sections.h"
 #include "parts.h"
+#include "pattern.h"
 #include "sounds.h"
 #include "song_edit.h"
 #include "app_priv.h"
@@ -137,6 +138,7 @@ void app_edited(void)
     song = edit_song();
     seq_engine_change_song(song, edit_map(), edit_part_map());
     unsaved = true;
+    pattern_edited(edit_map(), edit_part_map());
     /* the instruments get a new sound, volume... at once */
     const uint8_t *moved = edit_part_map();
     for (uint8_t p = 0; p < song->part_count; p++) {
@@ -187,6 +189,8 @@ static void transport(bool start)
     if (start) {
         seq_status_t st;
         seq_engine_status(&st);
+        if (st.count_in) return;
+        if (!st.running && pattern_start()) return;
         if (!st.running) seq_engine_request_start();
         say("Play: %s", sec_name(st.section));
     } else if (seq_engine_running()) {
@@ -339,6 +343,16 @@ static const char *click_outputs(const seq_click_t *c)
          : c->outputs == SEQ_CLICK_OUT_MIDI ? "MIDI only" : "headphones only";
 }
 
+void app_set_click(bool on)
+{
+    seq_click_t c;
+    seq_engine_get_click(&c);
+    if (c.enabled == on) return;
+    c.enabled = on;
+    seq_engine_set_click(&c);
+    unsaved = true;
+}
+
 static void toggle_click(void)
 {
     seq_click_t c;
@@ -464,6 +478,7 @@ static void finish_open(void)
     (void)seq_engine_set_song(song);
     sections_reset();
     parts_reset();
+    pattern_reset();
     send_all_levels();
     if (screen == UI_SCREEN_SECTION) screen = UI_SCREEN_SECTIONS;
     sections_layer(false);
@@ -592,6 +607,7 @@ static bool on_parts(void) { return screen == UI_SCREEN_PARTS || screen == UI_SC
 /* the field in this column of the row at the top */
 static int  part_field(int i) { return screen == UI_SCREEN_INIT ? ui_init_row[i] : i; }
 
+static bool on_pattern(void) { return screen == UI_SCREEN_PATTERN; }
 static bool on_sections(void) { return screen == UI_SCREEN_SECTIONS || screen == UI_SCREEN_SECTION; }
 
 static const struct { const char *name; part_op_t op; } part_menu[] = {
@@ -600,6 +616,13 @@ static const struct { const char *name; part_op_t op; } part_menu[] = {
     { "Send INIT", PART_SEND },             { "No sound", PART_NO_SOUND },
 };
 #define PART_MENU (int)(sizeof part_menu / sizeof part_menu[0])
+
+static const struct { const char *name; section_op_t op; } pattern_menu[] = {
+    { "Copy pattern", SEC_COPY },           { "Paste pattern", SEC_PASTE },
+    { "Cut pattern", SEC_CUT },             { "Clear pattern", SEC_ERASE },
+    { "Start section", SEC_START },
+};
+#define PATTERN_MENU (int)(sizeof pattern_menu / sizeof pattern_menu[0])
 
 static void menu_add(const char *name, bool on)
 {
@@ -617,6 +640,8 @@ static void toggle_menu(void)
         for (int i = 0; i < SECTION_MENU; i++) menu_add(section_menu[i].name, true);
     } else if (on_parts()) {
         for (int i = 0; i < PART_MENU; i++) menu_add(part_menu[i].name, true);
+    } else if (on_pattern()) {
+        for (int i = 0; i < PATTERN_MENU; i++) menu_add(pattern_menu[i].name, true);
     } else {
         menu_add("Save project", card == STORAGE_READY);
         menu_add("Save as a new project", card == STORAGE_READY);
@@ -634,8 +659,9 @@ static void toggle_menu(void)
 
 static void choice_get(int param, int i, ui_menu_item_t *item)
 {
-    if (on_parts()) parts_choice(param, i, item);
-    else                           sections_choice(param, i, item);
+    if (on_parts())        parts_choice(param, i, item);
+    else if (on_pattern()) pattern_choice(param, i, item);
+    else                   sections_choice(param, i, item);
 }
 
 static void fill_choices(void)
@@ -658,6 +684,10 @@ static bool open_choices(int param)
         choice_count = parts_choices(param);
         if (choice_count == 0 || model.part >= song->part_count) return false;
         parts_param(param);
+    } else if (on_pattern()) {
+        choice_count = pattern_choices(param);
+        if (choice_count == 0) return false;
+        pattern_param(param);
     } else {
         if (param != UI_P_TYPE && param != UI_P_FILL) return false;
         sections_param(param);
@@ -681,6 +711,7 @@ static void undo(int dir)
 {
     if (ask != ASK_NOTHING || opening) return;
     menu_open = false;
+    pattern_finish();                       /* then undo takes back the recording */
     const seq_song_t *was = song;
     sections_undo(dir);
     if (song != was) parts_moved(edit_part_map(), was->part_count);
@@ -697,8 +728,9 @@ static void menu_do(int i)
         }
         menu_open = false;
         i += choice_page * CHOICE_ROWS;
-        if (on_parts()) parts_choose(choice, i);
-        else                           sections_choose(choice, i);
+        if (on_parts())        parts_choose(choice, i);
+        else if (on_pattern()) pattern_choose(choice, i);
+        else                   sections_choose(choice, i);
         return;
     }
     menu_open = false;
@@ -711,6 +743,8 @@ static void menu_do(int i)
         parts_do(part_menu[i].op);
     } else if (on_sections()) {
         sections_do(section_menu[i].op);
+    } else if (on_pattern()) {
+        sections_do(pattern_menu[i].op);
     } else if (i == 0) {
         save_project(false);
     } else if (i == 1) {
@@ -735,7 +769,7 @@ static void menu_key(int action)
 static void show_tab(int tab)
 {
     static const char *name[6] = { "PLAY", "SECTIONS", "PATTERN", "SONG", "PARTS", "SYSTEM" };
-    if (tab != 0 && tab != 1 && tab != 4 && tab != 5) {
+    if (tab == 3) {
         say("%s: Coming soon", name[tab]);
         return;
     }
@@ -745,8 +779,16 @@ static void show_tab(int tab)
         int i = projects_find(project);
         if (i >= 0) file_sel = i;
     }
+    if (tab == 2) {                         /* the pattern one was looking at */
+        uint8_t s, p;
+        seq_status_t st;
+        seq_engine_status(&st);
+        sections_selected(&s, &p);
+        if (on_parts())                                          sections_choose_pattern(s, model.part);
+        else if (screen == UI_SCREEN_PLAY && !pattern_armed())   sections_choose_pattern(st.section, p);
+    }
     if (tab == 4) parts_view(false);
-    screen = tab == 5 ? UI_SCREEN_FILES : tab == 1 ? UI_SCREEN_SECTIONS : tab == 4 ? UI_SCREEN_PARTS : UI_SCREEN_PLAY;
+    screen = tab == 2 ? UI_SCREEN_PATTERN : tab == 5 ? UI_SCREEN_FILES : tab == 1 ? UI_SCREEN_SECTIONS : tab == 4 ? UI_SCREEN_PARTS : UI_SCREEN_PLAY;
     sections_layer(false);
 }
 
@@ -767,6 +809,37 @@ static void open_layer(void)
 {
     screen = UI_SCREEN_SECTION;
     sections_layer(true);
+}
+
+static void record(void)
+{
+    if (ask != ASK_NOTHING || opening) return;
+    if (!on_pattern() && !pattern_armed()) show_tab(2);
+    pattern_record();
+}
+
+static void pattern_keys(const struct ctl_cmd *cmd)
+{
+    int v = cmd->value;
+    uint8_t s, p;
+    switch (cmd->action) {
+    case CTL_UP:          pattern_scroll(1); break;
+    case CTL_DOWN:        pattern_scroll(-1); break;
+    case CTL_LEFT:        pattern_page(-1); break;
+    case CTL_RIGHT:       pattern_page(1); break;
+    case CTL_PAGE:        pattern_next_part(v); break;
+    case CTL_FIRST:       pattern_end(-1); break;
+    case CTL_LAST:        pattern_end(1); break;
+    case CTL_ENTER:       pattern_model(&model); (void)open_choices(model.pat_column); break;
+    case CTL_DELETE:      sections_selected(&s, &p); sections_choose_pattern(s, p); sections_do(SEC_ERASE); break;
+    case CTL_COPY:        sections_do(SEC_COPY); break;
+    case CTL_CUT:         sections_do(SEC_CUT); break;
+    case CTL_PASTE:       sections_do(SEC_PASTE); break;
+    case CTL_PARAM:       pattern_next_param(v); break;
+    case CTL_KNOB:        pattern_change(cmd->index, v, VALUE_KNOB); break;
+    case CTL_VALUE_DELTA: pattern_change(-1, v / 100 ? v / 100 : v > 0 ? 1 : -1, VALUE_KEY); break;
+    default:              break;
+    }
 }
 
 static void section_key(const struct ctl_cmd *cmd)
@@ -840,7 +913,8 @@ static void key(const struct ctl_cmd *cmd)
     }
     if (menu_open)     { menu_key(cmd->action); return; }
     if (on_sections()) { section_key(cmd); return; }
-    if (on_parts()) { part_key(cmd); return; }
+    if (on_parts())    { part_key(cmd); return; }
+    if (on_pattern())  { pattern_keys(cmd); return; }
     bool play = screen == UI_SCREEN_PLAY;
     switch (cmd->action) {
     case CTL_VALUE_DELTA: nudge_tempo(cmd->value); break;
@@ -873,6 +947,17 @@ void app_command(const struct ctl_cmd *cmd)
     case CTL_FILL:          request_fill(); break;
     case CTL_CANCEL:        cancel_request(); break;
     case CTL_MUTE_TOGGLE:   mute_part((uint8_t)(part_bank * CTL_BANK_SIZE + (unsigned)cmd->value)); break;
+    case CTL_RECORD:        record(); break;
+    case CTL_PART_SELECT: {
+        uint8_t s, p;
+        sections_selected(&s, &p);
+        p = (uint8_t)(part_bank * CTL_BANK_SIZE + (unsigned)cmd->value);
+        if (p >= song->part_count) { say("Part %u is empty", p + 1u); break; }
+        sections_choose_pattern(s, p);
+        parts_select(p);
+        say("Part: %u %s", p + 1u, seq_part_name(song, p));
+        break;
+    }
     case CTL_PART_BANK:     set_part_bank(part_bank + cmd->value); break;
     case CTL_PART_BANK_SET: set_part_bank(cmd->value); break;
     case CTL_SWITCH_MODE:   toggle_switch_mode(); break;
@@ -900,6 +985,10 @@ static bool on_down(ui_target_t target, int arg)
      * to go up, because holding them means something else. */
     if (target == UI_TRANSPORT) {
         transport(!seq_engine_running());
+        return true;
+    }
+    if (target == UI_KEY) {
+        pattern_key(arg, true);
         return true;
     }
     if (!seq_engine_running()) return false;
@@ -939,7 +1028,10 @@ static void on_tap(ui_target_t target, int arg)
     case UI_FILE_ACTION:  file_action(arg); break;
     case UI_VIEW:         if (arg) say("%s: Coming soon", ui_view_name[arg]); break;
     case UI_CONFIRM:      answer(arg == 1); break;
-    case UI_PARAM:        if (on_parts()) parts_param(part_field(arg)); else sections_param(arg); break;
+    case UI_PARAM:        if (on_parts()) parts_param(part_field(arg)); else if (on_pattern()) pattern_param(arg); else sections_param(arg); break;
+    case UI_PATTERN_VIEW: pattern_view(arg); break;
+    case UI_RULER:        pattern_page(arg < UI_ROLL_COLUMNS / 2 ? -1 : 1); break;
+    case UI_ROLL:         say("Notes: swipe up or down, left or right; editing is coming soon"); break;
     case UI_PART_CELL:    parts_tap(arg); break;
     case UI_PART_OP:      parts_do((part_op_t)arg); break;
     case UI_PART_VIEW:
@@ -950,7 +1042,7 @@ static void on_tap(ui_target_t target, int arg)
     case UI_SOUND_GROUP:  parts_group(arg); break;
     case UI_SOUND:        parts_tap_sound(arg); break;
     case UI_INIT_OP:      parts_do(arg ? PART_NO_SOUND : PART_SEND); break;
-    case UI_CORNER:       if (screen == UI_SCREEN_SECTION) sections_page(1); else if (screen == UI_SCREEN_INIT) parts_next(1); else set_part_bank(part_bank + 1); break;
+    case UI_CORNER:       if (screen == UI_SCREEN_SECTION) sections_page(1); else if (screen == UI_SCREEN_INIT) parts_next(1); else if (on_pattern()) pattern_next_part(1); else set_part_bank(part_bank + 1); break;
     case UI_CELL:         if (sections_tap(arg / 9, arg % 9)) open_layer(); break;
     case UI_LAYER_PART:   sections_tap_part(arg); break;
     case UI_SECTION_OP: {
@@ -973,7 +1065,11 @@ static bool on_hold(ui_target_t target, int arg)
         show_tab(1);
         return true;
     case UI_PARAM:        return open_choices(on_parts() ? part_field(arg) : arg);
-    case UI_CORNER:       if (screen != UI_SCREEN_INIT) return false; parts_next(-1); return true;
+    case UI_CORNER:
+        if (on_pattern())                  pattern_next_part(-1);
+        else if (screen == UI_SCREEN_INIT) parts_next(-1);
+        else                               return false;
+        return true;
     case UI_CELL:         sections_pick(arg / 9, arg % 9); toggle_menu(); return true;
     case UI_LAYER_PART:   if (arg != model.sel_part) sections_tap_part(arg); toggle_menu(); return true;
     case UI_TAB:          if (arg != 6) return false; undo(1); return true;
@@ -993,19 +1089,25 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
     case TOUCH_DOWN: return on_down(target, arg);
     case TOUCH_TAP:  on_tap(target, arg); return true;
     case TOUCH_HOLD: return on_hold(target, arg);
+    case TOUCH_UP:
+        if (target == UI_KEY) pattern_key(arg, false);
+        return true;
     case TOUCH_SWIPE_Y:
+        if (target == UI_ROLL) { pattern_scroll(-6 * steps); return true; }
         if (target == UI_SOUND) { parts_sound_page(steps); return true; }
         if (target != UI_CELL) return false;
         sections_page(steps);
         return true;
     case TOUCH_SWIPE_X:
+        if (target == UI_ROLL || target == UI_RULER) { pattern_page(steps); return true; }
         if (target != UI_CELL && target != UI_PART_CELL) return false;
         set_part_bank(part_bank + steps);
         return true;
     case TOUCH_DRAG:
         if (target == UI_PARAM) {
-            if (on_parts()) parts_change(part_field(arg), steps, VALUE_DRAG);
-            else                           sections_change(arg, steps, VALUE_DRAG);
+            if (on_parts())        parts_change(part_field(arg), steps, VALUE_DRAG);
+            else if (on_pattern()) pattern_change(arg, steps, VALUE_DRAG);
+            else                   sections_change(arg, steps, VALUE_DRAG);
             return true;
         }
         if (target != UI_TEMPO) return false;
@@ -1020,6 +1122,12 @@ void app_usb_status(uint8_t flags)
     uint8_t gone = usb_flags & (uint8_t)~flags;
     uint8_t come = flags & (uint8_t)~usb_flags;
     usb_flags = flags;
+    if ((gone & APP_USB_KEYS) != 0u) {
+        seq_engine_release_input();
+        say("MIDI keyboard disconnected");
+    } else if ((come & APP_USB_KEYS) != 0u) {
+        say("MIDI keyboard connected");
+    }
     if ((gone & APP_USB_MIDI) != 0u) {
         ctl_set_midi_map(ctl_midi_map());      /* forget held buttons and knob positions */
         notice = "NK DISCONNECTED";
@@ -1089,8 +1197,9 @@ static void draw(uint32_t now)
     model.screen = screen;
     sections_model(&model);
     parts_model(&model);
+    pattern_model(&model);
     model.menu = menu_open ? menu : 0;
-    model.menu_title = choice < 0 ? 0 : on_parts() ? parts_choice_title(choice) : sections_choice_title(choice);
+    model.menu_title = choice < 0 ? 0 : on_parts() ? parts_choice_title(choice) : on_pattern() ? pattern_choice_title(choice) : sections_choice_title(choice);
     model.menu_count = menu_count;
     model.menu_sel = menu_sel;
     model.confirm.title = ask != ASK_NOTHING ? ask_title : 0;
@@ -1123,6 +1232,7 @@ static void draw(uint32_t now)
     model.keyboard = (usb_flags & APP_USB_KBD) != 0u;
     model.controller = (usb_flags & APP_USB_MIDI) != 0u;
     model.controller2 = ctl_midi_map() == CTL_MIDI_NANOKONTROL2;
+    model.midi_in = (usb_flags & APP_USB_KEYS) != 0u || seq_engine_input_count() != 0u;
     model.audio_failed = audio_failed;
     model.message = message;
     model.notice = notice;
@@ -1150,6 +1260,7 @@ static void setup(const seq_song_t *s)
     notice = 0;
     midi_out_init();
     seq_engine_init();
+    pattern_reset();
     seq_engine_set_tempo(tempo);
     seq_engine_set_clock_out(SEQ_PORT_OUT_B, false);   /* clock on OUT-A only for now */
     seq_engine_set_song(song);
@@ -1164,10 +1275,12 @@ static void setup(const seq_song_t *s)
 static void setup_card(void)
 {
     size_t n = projects_memory_size(), lists = sounds_memory_size();
-    uint8_t *mem = board_memory((uint32_t)(n + lists + edit_memory_size()));
+    uint8_t *mem = board_memory((uint32_t)(n + lists + edit_memory_size() + pattern_memory_size()));
     projects_init(mem);
+    size_t edits = edit_memory_size();
     sounds_init(mem ? mem + n : 0);
     edit_init(mem ? mem + n + lists : 0);
+    pattern_init(mem ? mem + n + lists + edits : 0);
     file_sel = 0;
     card = storage_state();
     card_at = board_millis();
@@ -1227,7 +1340,7 @@ static void leds(uint32_t now)
     }
     board_led(0, st.running);
     board_led(1, st.running && (tick % st.beat_len) < FLASH_TICKS);
-    board_led(2, error_recent && fast);
+    board_led(2, error_recent ? fast : pattern_recording());
     board_led(3, st.in_fill || (st.pending != SEQ_NONE ? fast : st.running && (tick % st.bar_len) < FLASH_TICKS));
 }
 
@@ -1252,6 +1365,11 @@ void app_poll(void)
     touch_panel = n >= 0;
     touch_update(fingers, n > 0 ? n : 0, now, on_touch);
 
+    uint8_t sec, part;
+    sections_selected(&sec, &part);
+    parts_model(&model);
+    pattern_poll(on_parts() ? model.part : part);
+    if (sections_open_pattern()) show_tab(2);
     check_card(now);
     finish_open();
     start_waiting();

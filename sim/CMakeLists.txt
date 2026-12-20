@@ -13,10 +13,13 @@ set(SHARED_SRC
     ${ROOT}/core/src/ins.c
     ${ROOT}/core/src/project.c
     ${ROOT}/core/src/song_edit.c
+    ${ROOT}/core/src/seq_record.c
+    ${ROOT}/core/src/midi_in.c
     ${ROOT}/app/projects.c
     ${ROOT}/app/app.c
     ${ROOT}/app/sections.c
     ${ROOT}/app/parts.c
+    ${ROOT}/app/pattern.c
     ${ROOT}/app/sounds.c
     ${ROOT}/app/ins_data.c
     ${ROOT}/app/ui.c
@@ -42,7 +45,7 @@ endif()
 enable_testing()
 add_executable(host_test ${ROOT}/test/host_test.c
     ${ROOT}/core/src/seq_engine.c ${ROOT}/core/src/seq_model.c ${ROOT}/core/src/midi_out.c ${ROOT}/core/src/demo_pattern.c ${ROOT}/core/src/ctl_map.c
-    ${ROOT}/core/src/project.c ${ROOT}/core/src/song_edit.c)
+    ${ROOT}/core/src/project.c ${ROOT}/core/src/song_edit.c ${ROOT}/core/src/seq_record.c ${ROOT}/core/src/midi_in.c)
 target_include_directories(host_test PRIVATE ${ROOT}/core/inc)
 if(MSVC)
     target_compile_definitions(host_test PRIVATE _CRT_SECURE_NO_WARNINGS)
