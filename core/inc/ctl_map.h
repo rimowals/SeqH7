@@ -43,7 +43,7 @@ typedef enum {
     CTL_TAB,              /* value: screen 0..5 (PLAY, SECTIONS, ... SYSTEM)  */
     CTL_UP,               /* arrow keys: tempo / previous section on PLAY,     */
     CTL_DOWN,             /* cursor elsewhere; value of up and down: BPM x100 */
-    CTL_LEFT,
+    CTL_LEFT,             /* value of left and right: 1 with Shift            */
     CTL_RIGHT,
     CTL_ENTER,
     CTL_DELETE,           /* cancel the request on PLAY, delete elsewhere     */

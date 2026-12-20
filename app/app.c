@@ -822,6 +822,21 @@ static void pattern_keys(const struct ctl_cmd *cmd)
 {
     int v = cmd->value;
     uint8_t s, p;
+    if (pattern_edits()) {                  /* ROLL: the cursor; Shift: an octave, a bar */
+        int far = v >= 1000 || v <= -1000 ? 12 : 1;
+        switch (cmd->action) {
+        case CTL_UP:     pattern_cursor(0, 0, far); return;
+        case CTL_DOWN:   pattern_cursor(0, 0, -far); return;
+        case CTL_LEFT:   pattern_cursor(v ? 0 : -1, v ? -1 : 0, 0); return;
+        case CTL_RIGHT:  pattern_cursor(v ? 0 : 1, v ? 1 : 0, 0); return;
+        case CTL_FIRST:  pattern_cursor_end(-1); return;
+        case CTL_LAST:   pattern_cursor_end(1); return;
+        case CTL_ENTER:  pattern_toggle(); return;
+        case CTL_INSERT: pattern_insert(); return;
+        case CTL_DELETE: pattern_delete(); return;
+        default:         break;
+        }
+    }
     switch (cmd->action) {
     case CTL_UP:          pattern_scroll(1); break;
     case CTL_DOWN:        pattern_scroll(-1); break;
@@ -999,6 +1014,7 @@ static bool on_down(ui_target_t target, int arg)
 
 static void on_tap(ui_target_t target, int arg)
 {
+    int x, y;
     switch (target) {
     case UI_POSITION:     say("Go to position: Coming soon"); break;
     case UI_TEMPO:        say("Tempo: drag up or right = faster, down or left = slower"); break;
@@ -1031,7 +1047,12 @@ static void on_tap(ui_target_t target, int arg)
     case UI_PARAM:        if (on_parts()) parts_param(part_field(arg)); else if (on_pattern()) pattern_param(arg); else sections_param(arg); break;
     case UI_PATTERN_VIEW: pattern_view(arg); break;
     case UI_RULER:        pattern_page(arg < UI_ROLL_COLUMNS / 2 ? -1 : 1); break;
-    case UI_ROLL:         say("Notes: swipe up or down, left or right; editing is coming soon"); break;
+    case UI_ROLL:         touch_point(&x, &y); pattern_tap(x, y); break;
+    case UI_LANE:
+        touch_point(&x, &y);
+        if (pattern_edits()) pattern_paint(x, y, true);
+        else                 say("Velocity: choose ROLL to change it");
+        break;
     case UI_PART_CELL:    parts_tap(arg); break;
     case UI_PART_OP:      parts_do((part_op_t)arg); break;
     case UI_PART_VIEW:
@@ -1085,21 +1106,29 @@ static bool on_hold(ui_target_t target, int arg)
 
 static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
 {
+    static bool painting;
+    int x, y;
     switch (e) {
-    case TOUCH_DOWN: return on_down(target, arg);
+    case TOUCH_DOWN: painting = false; return on_down(target, arg);
+    case TOUCH_MOVE:
+        if (target != UI_LANE || !pattern_edits()) return false;
+        touch_point(&x, &y);
+        pattern_paint(x, y, !painting);
+        painting = true;
+        return true;
     case TOUCH_TAP:  on_tap(target, arg); return true;
     case TOUCH_HOLD: return on_hold(target, arg);
     case TOUCH_UP:
         if (target == UI_KEY) pattern_key(arg, false);
         return true;
     case TOUCH_SWIPE_Y:
-        if (target == UI_ROLL) { pattern_scroll(-6 * steps); return true; }
+        if (target == UI_ROLL || target == UI_LANE) { pattern_scroll(-6 * steps); return true; }
         if (target == UI_SOUND) { parts_sound_page(steps); return true; }
         if (target != UI_CELL) return false;
         sections_page(steps);
         return true;
     case TOUCH_SWIPE_X:
-        if (target == UI_ROLL || target == UI_RULER) { pattern_page(steps); return true; }
+        if (target == UI_ROLL || target == UI_LANE || target == UI_RULER) { pattern_page(steps); return true; }
         if (target != UI_CELL && target != UI_PART_CELL) return false;
         set_part_bank(part_bank + steps);
         return true;

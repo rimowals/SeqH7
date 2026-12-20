@@ -28,6 +28,16 @@ void pattern_next_part(int dir);
 void pattern_scroll(int notes);                 /* > 0 = higher */
 void pattern_page(int dir);                     /* what fits on the screen */
 void pattern_end(int dir);
+
+/* Notes, only in the view ROLL. The cursor is one field of GRID and one pitch. */
+bool pattern_edits(void);                       /* the view has a cursor */
+void pattern_cursor(int steps, int bars, int notes);
+void pattern_cursor_end(int dir);
+void pattern_toggle(void);                      /* a note there: delete it; none: make one */
+void pattern_insert(void);
+void pattern_delete(void);
+void pattern_tap(int x, int y);                 /* a touch of the notes */
+void pattern_paint(int x, int y, bool first);   /* a finger in the velocity strip */
 void pattern_key(int row, bool down);           /* a key at the left edge */
 
 void pattern_param(int column);                 /* 0..7: this field is changed from now on */

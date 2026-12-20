@@ -144,8 +144,8 @@ bool ctl_from_hid_key(uint8_t usage, uint8_t modifiers, ctl_cmd_t *cmd)
     case K_RBRACKET:       return set(cmd, CTL_PARAM, 1);
     case K_INSERT:         return set(cmd, CTL_INSERT, 0);
     case K_M:              return set(cmd, CTL_MENU, 0);
-    case K_LEFT:           return set(cmd, CTL_LEFT, 0);
-    case K_RIGHT:          return set(cmd, CTL_RIGHT, 0);
+    case K_LEFT:           return set(cmd, CTL_LEFT, (modifiers & CTL_HID_MOD_SHIFT) != 0u);
+    case K_RIGHT:          return set(cmd, CTL_RIGHT, (modifiers & CTL_HID_MOD_SHIFT) != 0u);
     case K_ENTER: case K_KP_ENTER: return set(cmd, CTL_ENTER, 0);
     case K_DELETE:         return set(cmd, CTL_DELETE, 0);
     case K_R:              return set(cmd, CTL_RECORD, 0);
