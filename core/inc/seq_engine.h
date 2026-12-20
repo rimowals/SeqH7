@@ -72,6 +72,7 @@ typedef struct {
     uint32_t position;      /* ticks since start = next tick to play */
     uint32_t bar_len;       /* ticks in a bar */
     uint32_t beat_len;      /* ticks in a beat of the meter */
+    uint32_t count_in;      /* ticks of the count-in left, 0 = none; `running` is false then */
 } seq_status_t;
 
 /* What comes next and when. Positions are ticks since start. */
@@ -108,6 +109,9 @@ bool     seq_engine_send_cc(uint8_t port, uint8_t channel, uint8_t cc, uint8_t v
 bool     seq_engine_send_program(uint8_t port, uint8_t channel, uint8_t program);
 
 void     seq_engine_request_start(void);
+/* The same after a count-in of `bars` bars (0..4): only the metronome plays,
+ * on its outputs also when it is off. A stop ends it. */
+void     seq_engine_request_start_after(uint8_t bars);
 void     seq_engine_request_stop(void);
 void     seq_engine_set_tempo(uint16_t bpm_x100);
 void     seq_engine_set_clock_out(uint8_t port, bool enable);
@@ -144,7 +148,39 @@ uint32_t seq_engine_tick(void);
 /* First period, in us, to load into the timer before starting it. */
 uint32_t seq_engine_period_us(void);
 
-bool     seq_engine_running(void);
+/* ---- playing live and recording ----
+ *
+ * Messages of a MIDI keyboard go to the instrument of the live part and, when
+ * recording is on, to a queue for the main loop (seq_record.h) with the
+ * position of the tick they came in. */
+
+/* One complete channel message. Each source has its own queue: 0 = main loop
+ * (USB, screen), 1 = an interrupt or thread (DIN). The channel is ignored. */
+#define SEQ_INPUTS 2u
+void     seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2);
+void     seq_engine_live_part(uint8_t part);        /* SEQ_NONE: nothing is heard */
+void     seq_engine_release_input(void);            /* note-offs for all keys held, e.g. the keyboard is gone */
+bool     seq_engine_key_held(uint8_t note);
+uint32_t seq_engine_input_count(void);              /* messages so far, for the display */
+
+/* Record what comes while `section` plays (also its count-in). `length` = the
+ * length of the pattern of `part`, used when there is none yet. `replace`: what
+ * is in the pattern is silent in the first pass; seq_engine_record_passed()
+ * tells which places had it, until recording is set on or off again. Takes
+ * effect on the next tick. */
+void     seq_engine_record(uint8_t section, uint8_t part, uint32_t length, bool replace);
+void     seq_engine_record_off(void);
+bool     seq_engine_record_passed(uint32_t tick);
+void     seq_engine_set_record_click(bool on);      /* the metronome plays while recording also when it is off */
+
+typedef struct {
+    int32_t  at;            /* ticks since start, negative in the count-in */
+    uint32_t section_pos;   /* ticks since the section started */
+    uint8_t  status, d1, d2;
+} seq_captured_t;
+bool     seq_engine_captured(seq_captured_t *c);    /* the oldest one; false = none. Main loop only */
+
+bool     seq_engine_running(void);    /* also true in a count-in */
 uint32_t seq_engine_position(void);   /* ticks since start */
 /* Consistent snapshot (all fields from the same tick). Main loop only. */
 void     seq_engine_status(seq_status_t *st);

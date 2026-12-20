@@ -10,6 +10,10 @@
  * the next tick, so its slot is not used again at once. */
 #define SLOTS    (VERSIONS + 7u)
 
+/* Patterns made here; the ones of the project stay where they were read. */
+#define CLIPS    2200u
+#define EVENTS   200000u
+
 typedef struct {
     seq_song_t    song;
     seq_section_t sections[SEQ_MAX_SECTIONS];
@@ -23,6 +27,8 @@ typedef struct {
 typedef struct {
     version_t  slot[SLOTS];
     seq_clip_t empty[SEQ_MAX_BARS];
+    seq_clip_t clips[CLIPS];                    /* events NULL = free */
+    seq_event_t events[EVENTS];
 } memory_t;
 
 static memory_t         *mem;
@@ -33,6 +39,8 @@ static uint8_t  count, at;                      /* versions, the current one */
 static uint8_t  unused[SLOTS], unused_count;    /* the longest unused first */
 static uint8_t  map[SEQ_MAX_SECTIONS], part_map[SEQ_MAX_PARTS];
 static bool     join;
+static const seq_clip_t *keep[EDIT_KEEP];
+static uint32_t clip_at, clip_room;             /* the place edit_clip_space() gave */
 
 size_t edit_memory_size(void) { return (sizeof(memory_t) + 31u) & ~(size_t)31u; }
 
@@ -148,6 +156,10 @@ const seq_song_t *edit_load(const seq_song_t *s)
     identity(part_map, SEQ_MAX_PARTS);
     current = s;
     if (mem == NULL) return s;
+    for (uint8_t i = 0; i < SLOTS; i++) mem->slot[i].song.section_count = 0u;
+    for (uint32_t i = 0; i < CLIPS; i++) mem->clips[i].events = NULL;
+    for (uint8_t i = 0; i < EDIT_KEEP; i++) keep[i] = NULL;
+    clip_at = clip_room = 0u;
     unused_count = 0u;
     for (uint8_t i = 1; i < SLOTS; i++) unused[unused_count++] = i;
     history[0] = 0u;
@@ -467,4 +479,81 @@ bool edit_set_pattern(uint8_t s, uint8_t part, const seq_clip_t *clip, const cha
 const seq_clip_t *edit_empty_clip(uint8_t bars)
 {
     return mem != NULL && bars >= 1u && bars <= SEQ_MAX_BARS ? &mem->empty[bars - 1u] : NULL;
+}
+
+/* ---- storage for new patterns --------------------------------------------------- */
+
+void edit_keep_clip(uint8_t slot, const seq_clip_t *clip) { if (slot < EDIT_KEEP) keep[slot] = clip; }
+
+static void mark(uint8_t *used, const seq_clip_t *c)
+{
+    if (c >= mem->clips && c < mem->clips + CLIPS) used[(c - mem->clips) / 8] |= (uint8_t)(1u << ((c - mem->clips) % 8));
+}
+
+static void mark_version(uint8_t *used, const version_t *v)
+{
+    for (uint8_t s = 0; s < v->song.section_count; s++) {
+        for (uint8_t p = 0; p < v->song.part_count; p++) mark(used, v->sections[s].pattern[p]);
+    }
+}
+
+/* Frees what no version needs. The versions dropped last may still play. */
+static void free_clips(void)
+{
+    static uint8_t used[CLIPS / 8u + 1u];
+    memset(used, 0, sizeof used);
+    for (uint8_t i = 0; i < count; i++) mark_version(used, &mem->slot[history[i]]);
+    for (uint8_t i = 0; i < 4u && i < unused_count; i++) mark_version(used, &mem->slot[unused[unused_count - 1u - i]]);
+    for (uint8_t i = 0; i < EDIT_KEEP; i++) mark(used, keep[i]);
+    for (uint32_t i = 0; i < CLIPS; i++) if ((used[i / 8u] >> (i % 8u) & 1u) == 0u) mem->clips[i].events = NULL;
+}
+
+/* A clip that has an event in [from, from + n). */
+static const seq_clip_t *in_the_way(uint32_t from, uint32_t n)
+{
+    for (uint32_t i = 0; i < CLIPS; i++) {
+        const seq_clip_t *c = &mem->clips[i];
+        if (c->events == NULL || c->count == 0u) continue;
+        uint32_t first = (uint32_t)(c->events - mem->events);
+        if (first < from + n && from < first + c->count) return c;
+    }
+    return NULL;
+}
+
+seq_event_t *edit_clip_space(uint32_t n)
+{
+    if (mem == NULL || current == NULL) { (void)fail("no memory"); return NULL; }
+    if (n > EDIT_CLIP_EVENTS) { (void)fail("the pattern is full"); return NULL; }
+    free_clips();
+    uint32_t from = clip_at;                        /* go on after the last one, then once from 0 */
+    for (int round = 0; round < 2; round++, from = 0u) {
+        while (from + n <= EVENTS) {
+            const seq_clip_t *c = in_the_way(from, n);
+            if (c == NULL) {
+                clip_at = from;
+                clip_room = n;
+                return &mem->events[from];
+            }
+            from = (uint32_t)(c->events - mem->events) + c->count;
+        }
+    }
+    (void)fail("no room for more notes");
+    return NULL;
+}
+
+const seq_clip_t *edit_clip_done(uint32_t n, uint32_t length)
+{
+    if (mem == NULL || n > clip_room) return NULL;
+    for (uint32_t i = 0; i < CLIPS; i++) {
+        seq_clip_t *c = &mem->clips[i];
+        if (c->events != NULL) continue;
+        c->events = &mem->events[clip_at];
+        c->count = (uint16_t)n;
+        c->length = length;
+        clip_at += n;
+        clip_room = 0u;
+        return c;
+    }
+    (void)fail("too many patterns");
+    return NULL;
 }

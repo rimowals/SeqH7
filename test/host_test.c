@@ -14,6 +14,8 @@
 #include "demo_pattern.h"
 #include "seq_config.h"
 #include "ctl_map.h"
+#include "seq_record.h"
+#include "midi_in.h"
 #include "project.h"
 #include "song_edit.h"
 
@@ -648,7 +650,7 @@ static void test_ctl_map(void)
     CHECK(ctl_from_midi(0xB5, 42, 127, 0, &c) && c.action == CTL_STOP, "stop, any channel");
     CHECK(cc(32, 127, 0, CTL_SECTION, 0) && cc(39, 127, 0, CTL_SECTION, 7), "S1, S8");
     CHECK(cc(48, 127, 0, CTL_MUTE_TOGGLE, 0) && cc(55, 127, 0, CTL_MUTE_TOGGLE, 7), "M1, M8");
-    CHECK(!ctl_from_midi(0xB0, 64, 127, 0, &c), "R1 has no function yet");
+    CHECK(cc(64, 127, 0, CTL_PART_SELECT, 0) && cc(71, 127, 0, CTL_PART_SELECT, 7) && cc(45, 127, 0, CTL_RECORD, 0), "R1, R8, REC");
     CHECK(cc(58, 127, 0, CTL_PART_BANK, -1) && cc(59, 127, 0, CTL_PART_BANK, 1), "TRACK");
     CHECK(cc(61, 127, 0, CTL_SECTION_BANK, -1) && cc(62, 127, 0, CTL_SECTION_BANK, 1), "MARKER");
     CHECK(cc(46, 127, 0, CTL_SWITCH_MODE, 0), "CYCLE");
@@ -885,8 +887,189 @@ static void test_parts(void)
     free(m);
 }
 
+/* ---- live input and recording ---- */
+
+static void play(uint8_t note, uint8_t vel) { seq_engine_input(0, vel ? 0x90 : 0x80, note, vel); }
+
+static const seq_clip_t *record_put(uint8_t sec, uint8_t part, int32_t now, bool join)
+{
+    seq_captured_t c;
+    bool bad;
+    while (seq_engine_captured(&c)) rec_event(&c);
+    if (now == INT32_MAX) rec_release((int32_t)seq_engine_position());
+    const seq_clip_t *clip = rec_clip(now, &bad);
+    CHECK(!bad, "recorded: %s", edit_error());
+    if (clip == NULL) return NULL;
+    edit_join(join);
+    CHECK(edit_set_pattern(sec, part, clip, "record"), "put: %s", edit_error());
+    seq_engine_change_song(edit_song(), edit_map(), edit_part_map());
+    return clip;
+}
+
+static void test_midi_parser(void)
+{
+    static const uint8_t in[] = { 0x40, 0x90, 60, 0xF8, 100, 62, 0xFE, 101, 0xF0, 1, 2, 3, 0xF7, 5, 6, 0xC3, 7, 0xE1, 0, 64, 0x82, 60, 0 };
+    static const uint8_t want[][3] = { { 0x90, 60, 100 }, { 0x90, 62, 101 }, { 0xC3, 7, 0 }, { 0xE1, 0, 64 }, { 0x82, 60, 0 } };
+    midi_parser_t p = { 0, 0, false };
+    uint8_t m[3];
+    unsigned n = 0;
+    for (unsigned i = 0; i < sizeof in; i++) {
+        if (!midi_parse(&p, in[i], m)) continue;
+        CHECK(n < 5 && memcmp(m, want[n], 3) == 0, "message %u: %02x %u %u", n, m[0], m[1], m[2]);
+        n++;
+    }
+    CHECK(n == 5, "%u messages", n);
+}
+
+static void test_record(void)
+{
+    int c, a, b;
+    void *m = malloc(edit_memory_size()), *r = malloc(rec_memory_size());
+    memset(m, 0xA5, edit_memory_size());            /* PSRAM starts with rubbish */
+    edit_init(m);
+    rec_init(r);
+    reset(edit_load(demo_song()));
+    seq_status_t st;
+
+    /* thru while stopped, the key goes off on the part it was played on */
+    seq_engine_live_part(0);
+    play(60, 99); run(2);
+    CHECK(seq_engine_key_held(60), "held");
+    seq_engine_live_part(1);
+    play(60, 0); play(61, 80); run(2);
+    seq_engine_release_input(); run(2);
+    parse(0, &c, &a, &b);
+    CHECK(nmsgs == 4 && msgs[0].s == 0x90 && msgs[0].d2 == 99 && msgs[1].s == 0x80 && msgs[2].s == 0x91 && msgs[3].s == 0x81, "thru (%d)", nmsgs);
+
+    /* count-in of 1 bar, then 2 passes over a new pattern of 1 bar in section A */
+    reset(edit_load(demo_song()));
+    uint8_t part = edit_new_part();
+    CHECK(part != SEQ_NONE, "new part");
+    seq_engine_change_song(edit_song(), edit_map(), edit_part_map());
+    run(1);
+    const seq_part_t *ps = &edit_song()->parts[part];
+    uint8_t ch = ps->channel;
+    rec_setup_t set = { NULL, BAR, seq_section_ticks(edit_song(), 0), SEQ_PPQN / 4u, 0, false };
+    CHECK(rec_begin(&set), "begin");
+    seq_engine_record(0, part, BAR, false);
+    seq_engine_live_part(part);
+    seq_engine_set_record_click(true);
+    run(1);
+    uint32_t t0 = now_tick;
+    int clicks = audio_clicks;
+    seq_engine_request_start_after(1);
+    run(1);
+    seq_engine_status(&st);
+    CHECK(!st.running && st.count_in == BAR - 1u && seq_engine_running(), "count-in %u", st.count_in);
+    run(BAR - 41u);
+    CHECK(audio_clicks - clicks == 4, "4 clicks (%d)", audio_clicks - clicks);
+    parse(0, &c, &a, &b);
+    CHECK(a == 0 && c == 0, "no start and clock in the count-in");
+    play(70, 90);                                   /* 40 ticks too early: the first note */
+    run(140); play(70, 0);                          /* held until tick 100 */
+    seq_engine_status(&st);
+    CHECK(st.running && st.position == 100u, "playing at %u", st.position);
+    run(SEQ_PPQN - 100u - 30u); play(72, 80);       /* 30 ticks early: waits for the beat */
+    run(10);
+    play(72, 0); run(5);
+    const seq_clip_t *k = record_put(0, part, (int32_t)seq_engine_position(), false);
+    CHECK(k && k->count == 1 && k->events[0].tick == 0 && k->events[0].d1 == 70 && k->events[0].gate == 100, "the first note is in");
+    run(SEQ_PPQN);
+    k = record_put(0, part, (int32_t)seq_engine_position(), true);
+    CHECK(k && k->count == 2 && k->events[1].tick == SEQ_PPQN && k->events[1].gate == 10, "the second one on the beat");
+    uint32_t p1 = now_tick;
+    seq_engine_status(&st);
+    run(BAR - st.position % BAR);
+    run(3u * SEQ_PPQN + 50u); play(74, 70); run(BAR);       /* held through the loop */
+    play(74, 0); run(1);
+    k = record_put(0, part, (int32_t)seq_engine_position(), true);
+    CHECK(k && k->count == 3 && k->events[2].tick == 3u * SEQ_PPQN && k->events[2].gate == BAR && seq_song_validate(edit_song(), NULL) == SEQ_OK, "over the loop");
+    CHECK(record_put(0, part, (int32_t)seq_engine_position(), true) == NULL, "nothing new");
+    play(76, 60); run(20);                          /* held when it ends */
+    seq_engine_status(&st);
+    uint32_t tail = st.section_pos % BAR;
+    k = record_put(0, part, INT32_MAX, true);
+    CHECK(k && k->count == 4, "held at the end (%u at %u)", k ? k->count : 0, tail);
+    seq_engine_record_off();
+    play(76, 0);
+    run(BAR);
+    stop();
+    parse(0, &c, &a, &b);
+    CHECK(count_on(ch, p1, p1 + BAR, 70) == 1 && count_on(ch, p1, p1 + BAR, 72) == 1, "played back once in a pass");
+    CHECK(count_on(ch, t0, p1 + 1u, 72) == 1, "a note moved later does not sound twice (%d)", count_on(ch, t0, p1 + 1u, 72));
+    const char *undone = edit_undo(-1);
+    CHECK(undone && strncmp(undone, "record ", 7) == 0 && edit_song()->sections[0].pattern[part] == NULL, "one step: %s", undone);
+    CHECK(edit_undo(1) && edit_song()->sections[0].pattern[part] == k && k->count == 4, "redo");
+    seq_engine_set_record_click(false);
+
+    /* replace: the old notes are silent and go away as the music passes, the rest stays */
+    reset(edit_load(demo_song()));
+    const seq_clip_t *old = edit_song()->sections[0].pattern[0];
+    uint32_t before = 0, half = old->length / 2u;
+    for (uint16_t i = 0; i < old->count; i++) if (old->events[i].tick < half) before++;
+    set.base = old; set.length = old->length; set.quantize = 0; set.replace = true; set.velocity = 55;
+    CHECK(rec_begin(&set), "begin");
+    seq_engine_live_part(0);
+    seq_engine_record(0, 0, old->length, true);
+    run(1);
+    t0 = now_tick;
+    seq_engine_request_start();
+    run(61); play(40, 100); run(40); play(40, 0);
+    seq_engine_input(0, 0xB0, 1, 33); seq_engine_input(0, 0xB0, 0, 5); seq_engine_input(0, 0xE0, 0, 70);
+    run(half - 101u);
+    k = record_put(0, 0, INT32_MAX, false);
+    seq_engine_record_off();
+    CHECK(k && k->count == old->count - before + 3u, "replaced: %u of %u, %u before", k ? k->count : 0, old->count, before);
+    CHECK(k->events[0].tick == 61 && k->events[0].d2 == 55 && k->events[0].gate == 40, "at %u, velocity %u", k->events[0].tick, k->events[0].d2);
+    CHECK(k->events[1].status == 0xB0 && k->events[1].d1 == 1 && k->events[2].status == 0xE0, "controllers without bank select");
+    run(half);
+    stop();
+    parse(0, &c, &a, &b);
+    CHECK(count_on(0, t0, t0 + half, -1) == 1, "only the new note in the first half (%d)", count_on(0, t0, t0 + half, -1));
+    CHECK(count_on(0, t0 + half, t0 + 2u * half, -1) == (int)(old->count - before), "then the old ones");
+
+    /* random playing with changes of section and undo: nothing hangs, the storage does not run out */
+    srand(5);
+    reset(edit_load(demo_song()));
+    seq_engine_request_start();
+    run(10);
+    for (int round = 0; round < 400; round++) {
+        uint8_t s = (uint8_t)(rand() % 3), p = (uint8_t)(rand() % 3);
+        const seq_clip_t *base = edit_song()->sections[s].pattern[p];
+        rec_setup_t x = { base, base ? base->length : BAR, seq_section_ticks(edit_song(), s), (uint16_t)(rand() % 2 * 120), 0, rand() % 2 == 0 };
+        CHECK(rec_begin(&x), "begin");
+        edit_keep_clip(2, base);
+        seq_engine_record(s, p, x.length, x.replace);
+        seq_engine_live_part(p);
+        seq_engine_request_section(s);
+        bool join = false;
+        for (int i = 0; i < 12; i++) {
+            for (int n = rand() % 6; n > 0; n--) { play((uint8_t)(50 + rand() % 12), (uint8_t)(rand() % 3 ? 1 + rand() % 127 : 0)); run((uint32_t)(rand() % 80)); }
+            run((uint32_t)(rand() % SEQ_PPQN) + 1u);
+            if (record_put(s, p, i == 11 ? INT32_MAX : (int32_t)seq_engine_position(), join)) join = true;
+            run(1);
+        }
+        seq_engine_record_off();
+        CHECK(seq_song_validate(edit_song(), NULL) == SEQ_OK, "valid in round %d", round);
+        if (rand() % 3 == 0 && edit_undo(-1)) { seq_engine_change_song(edit_song(), edit_map(), edit_part_map()); run(1); }
+        if (wire_len[0] > 200000u) break;
+    }
+    seq_engine_release_input();
+    run(2);
+    stop();
+    parse(0, &c, &a, &b);                           /* checks hanging notes */
+    CHECK(midi_out_dropped(0) == 0, "dropped %u", midi_out_dropped(0));
+    edit_init(NULL);
+    rec_init(NULL);
+    seq_engine_init();
+    free(m);
+    free(r);
+}
+
 int main(void)
 {
+    test_midi_parser();
+    test_record();
     test_tempo();
     test_validate();
     test_section_a();
