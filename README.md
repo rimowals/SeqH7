@@ -224,6 +224,8 @@ na PARTS i INIT jest to partia wybrana tam. Kanał, na którym nadaje klawiatura
 W czasie grania REC zaczyna od razu. Jeśli gra inna sekcja, czeka, aż wejdzie ta z ekranu („REC: waits for Verse”).
 Zmiana partii w trakcie zapisuje nagranie i nagrywa dalej w nowej. Na pustym polu REC tworzy nowy pattern.
 
+Pola widoku RECORD:
+
 | Pole | Znaczenie |
 | --- | --- |
 | MODE | Overdub: nuty dochodzą do starych. Replace: stare nuty milkną i znikają w pierwszym przejściu, tylko tam, gdzie muzyka już przeszła |
@@ -236,11 +238,34 @@ Zmiana partii w trakcie zapisuje nagranie i nagrywa dalej w nowej. Na pustym pol
 
 - Nagrywane są też kontrolery, pitch bend i aftertouch. Bank i Program Change nie: brzmienie wybiera się w INIT.
 - Nuta zagrana do 1/16 przed pierwszym taktem trafia na jego początek.
-- Dotyk: przesunięcie po nutach w pionie = wysokość, w poziomie = strona; prawe górne pole = następna partia,
-  przytrzymane = poprzednia.
-- Klawisze: ← → strona, ↑ ↓ wysokość, PgUp i PgDn partia, `[` `]` pole, `+` `−` wartość, Enter lista, Delete czyści pattern.
+- Dotyk w obu widokach: przesunięcie po nutach w pionie = wysokość, w poziomie = strona; prawe górne pole = następna
+  partia, przytrzymane = poprzednia.
+- Klawisze w RECORD: ← → strona, ↑ ↓ wysokość, PgUp i PgDn partia, `[` `]` pole, `+` `−` wartość, Enter lista,
+  Delete czyści pattern.
 - MODE, COUNT-IN, IN QUANT., VELOCITY i „rec only” nie są zapisywane w projekcie.
-- Nie ma jeszcze: zmiany pojedynczych nut, nagrywania krokowego, punch od taktu do taktu, widoków STEPS, LIST i JOB.
+
+**Poprawianie nut** (widok ROLL, także w czasie grania, ale nie w czasie nagrywania): niebieska ramka to kursor, jedno
+pole siatki GRID.
+
+- Pierwsze dotknięcie stawia kursor albo wybiera nutę, drugie w tym samym miejscu wstawia nutę albo ją usuwa. Na pustym
+  polu pierwsza nuta tworzy pattern.
+- Pasek VELOC.: dotknięcie ustawia dynamikę najbliższej nuty, przeciągnięcie rysuje dynamikę wszystkich mijanych.
+  Nuty akordu zmieniają się razem; jedną z nich zmienia pole VELOCITY.
+- Wybrana nuta jest niebieska i zmieniają ją pola. Gdy pod kursorem nie ma nuty, NOTE i POSITION przesuwają kursor,
+  a LENGTH i VELOCITY ustawiają następną nutę.
+
+| Pole | Znaczenie |
+| --- | --- |
+| NOTE, POSITION | wysokość i miejsce (takt.miara.tik); POSITION przesuwa o pole siatki |
+| LENGTH, VELOCITY | długość nuty (kropka = o połowę dłuższa, „173 t” = długość w tikach, nagrana) i dynamika 1–127 |
+| GRID | siatka kursora: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 |
+| BAR, VIEW | jak w RECORD; do wstawiania palcem najwygodniejszy jest VIEW 1 bar |
+
+Klawisze w ROLL: ← → pole siatki (Shift: takt), ↑ ↓ półton (Shift: oktawa), Home i End początek i koniec, Enter wstawia
+albo usuwa, Insert wstawia, Delete usuwa nutę, `[` `]` i `+` `−` pola. Cały pattern czyści MENU → Clear pattern.
+Przy zatrzymanym utworze wybrana i wstawiona nuta brzmi. Kolejne obroty jednego pola i jedno pociągnięcie po VELOC. to jeden krok UNDO.
+
+- Nie ma jeszcze: zaznaczania wielu nut, pola QUANTIZE, nagrywania krokowego, punch od taktu do taktu, widoków STEPS, LIST i JOB.
 
 ### Ekran PARTS
 
