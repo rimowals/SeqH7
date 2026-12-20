@@ -17,6 +17,7 @@
 #include "mock_song.h"
 #include "sounds.h"
 #include "parts.h"
+#include "pattern.h"
 #include "demo_pattern.h"
 
 #define BAR (4u * SEQ_PPQN)
@@ -1231,12 +1232,23 @@ static void test_pattern_screen(void)
     tap(750, 370); SAYS("Recorded: 1 note, Bass in Intro");
     run(5); CHECK(pattern_of(0, 0)->count == n + 1, "%u notes", pattern_of(0, 0)->count);
 
-    /* another section waits; nothing played; a deleted pattern ends it */
+    /* another section plays: REC goes there; nothing played; a deleted pattern ends it */
+    seq_status_t before;
+    seq_engine_status(&before);
     key(0x1F, 0x01); key(0x51, 0); key(0x28, 0); poll(10);
-    cmd(CTL_RECORD, 0); run(30); CHECK(strncmp(app_message(), "REC: waits for ", 15) == 0, "%s", app_message());
-    cmd(CTL_RECORD, 0); SAYS("REC off");
+    uint8_t rs, rp;
+    sections_selected(&rs, &rp);
+    seq_status_t now;
+    seq_engine_status(&now);
+    CHECK(before.running && now.section != rs, "another section plays");
+    cmd(CTL_RECORD, 0); run(5); CHECK(strstr(app_message(), ", it plays at the next switch") != 0, "%s", app_message());
+    run(2 * BAR); seq_engine_status(&now);
+    CHECK(now.running && now.section == rs && pattern_recording(), "it records there: %u %u", now.section, rs);
+    note(50, 90); run(90); note(50, 0); run(30);
+    cmd(CTL_RECORD, 0); run(5); CHECK(strncmp(app_message(), "Recorded: 1 note, ", 18) == 0, "%s", app_message());
+    key(0x1D, 0x01); run(5);
     key(0x1F, 0x01); key(0x52, 0); key(0x28, 0); poll(10);
-    cmd(CTL_RECORD, 0); run(200); cmd(CTL_RECORD, 0); SAYS("REC off: nothing was played");
+    cmd(CTL_RECORD, 0); run(2 * BAR); cmd(CTL_RECORD, 0); SAYS("REC off: nothing was played");
     cmd(CTL_RECORD, 0); run(50); key(0x4C, 0); run(30);
     CHECK(pattern_of(0, 0) == 0, "cleared"); check_screen("79-cleared"); resync();
     tap(750, 450);

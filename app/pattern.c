@@ -375,7 +375,10 @@ void pattern_record(void)
     chosen(&s, &p);
     if (!arm(s, p)) return;
     seq_engine_status(&st);
-    if (st.running && st.section != s) app_say("REC: waits for %s", seq_section_name(app_song(), s));
+    if (st.running && st.section != s) {        /* it would wait for ever if that section loops */
+        seq_engine_request_section(s);
+        app_say("REC: %s, it plays at the next switch", place(s, p));
+    }
     else if (st.running)               app_say("REC: %s", place(s, p));
     else if (count_in)                 app_say("REC: %s, PLAY counts in %s", place(s, p), count_name[count_in]);
     else                               app_say("REC: %s, PLAY starts", place(s, p));
@@ -400,7 +403,8 @@ void pattern_poll(uint8_t live_part)
         if (s != rec.section || p != rec.part) {            /* another pattern was chosen: go on there */
             pattern_finish();
             off();
-            (void)arm(s, p);
+            seq_engine_status(&st);
+            if (arm(s, p) && st.running && st.section != s) seq_engine_request_section(s);
         }
     }
     seq_engine_live_part(rec.state != REC_OFF ? rec.part : live_part);
