@@ -965,6 +965,42 @@ static void z_lane_name(int arg)
     gfx_text(4, UI_LANE_Y + UI_LANE_H - 18, 16, C_DIM, GFX_LEFT, 0, "0–127");
 }
 
+/* JOB: 12 tiles, what the chosen one does, EXECUTE */
+const char *const ui_job_name[UI_JOBS] = {
+    "QUANTIZE", "HUMANIZE", "TRANSPOSE", "VELOCITY", "GATE TIME", "COPY", "INSERT", "DELETE", "SHIFT", "CLEAR", "CRESCENDO", "EXTRACT"
+};
+
+static void z_job(int i)
+{
+    int x = 4 + 176 * (i % 4), y = 112 + 48 * (i / 4);
+    bool on = i == m->job;
+    gfx_rect(x, y, 172, 44, on ? C_CYAN : C_PANEL2);
+    gfx_text(x + 86, y + 14, 16, on ? C_BLACK : C_WHITE, GFX_CENTER, 0, ui_job_name[i]);
+}
+
+static void z_job_info(int arg)
+{
+    (void)arg;
+    gfx_rect(4, 260, 700, 84, C_PANEL1);
+    gfx_text(16, 270, 24, C_WHITE, GFX_LEFT, 0, ui_job_name[m->job]);
+    gfx_text(692, 274, 16, C_DIM, GFX_RIGHT, 0, m->job_scope);
+    gfx_text(16, 312, 16, C_WHITE, GFX_LEFT, 84, m->job_help);
+}
+
+static void z_job_count(int arg)
+{
+    (void)arg;
+    gfx_rect(4, 352, 348, 48, C_PANEL1);
+    gfx_text(16, 368, 16, C_DIM, GFX_LEFT, 41, m->job_count);
+}
+
+static void z_execute(int arg)
+{
+    (void)arg;
+    gfx_rect(356, 352, 348, 48, C_WHITE);
+    gfx_text(530, 364, 24, C_BLACK, GFX_CENTER, 0, "EXECUTE");
+}
+
 /* STEPS: the velocity of the first note of each step, and how many there are */
 static struct { uint8_t velocity, count; } hits[UI_STEP_ROWS][UI_STEPS];
 
@@ -1055,7 +1091,7 @@ static void z_pattern_view(int i)
         gfx_text(750, y + 12, 24, lit ? C_BLACK : C_RED, GFX_CENTER, 0, "REC");
         return;
     }
-    bool on = i == m->pat_view, ready = i == UI_PV_ROLL || i == UI_PV_STEPS || i == UI_PV_RECORD;
+    bool on = i == m->pat_view, ready = i != UI_PV_LIST;
     gfx_rect(708, y, 84, 44, on ? C_WHITE : ready ? C_PANEL2 : C_PANEL1);
     gfx_text(750, y + 14, 16, on ? C_BLACK : ready ? C_WHITE : C_EMPTY, GFX_CENTER, 0, ui_pattern_view_name[i]);
 }
@@ -1099,6 +1135,8 @@ static void z_ribbon(int arg)
     bool init = m->screen == UI_SCREEN_INIT, parts = init || m->screen == UI_SCREEN_PARTS;
     if (!m->confirm.title && (m->menu || ((table || layer || parts || pattern) && !m->controller))) {
         const char *k = m->menu ? (m->keyboard ? "arrows: choose | Enter: do it | Esc, M: close" : m->menu_title ? "tap: set it | BACK: close" : "tap a command | BACK: close")
+                      : pattern && m->job >= 0 ? (m->keyboard ? "arrows: job | Enter: EXECUTE | [ ]: field | + -: change | Ctrl+Z: undo"
+                                                                : "tap a job | fields: drag or hold | EXECUTE does it | UNDO takes it back")
                       : pattern && m->pat_steps && m->pat_cursor ? (m->keyboard ? "Left, Right: step | Up, Down: drum | Enter: on, off | [ ]: field | + -: change | R: record"
                                                                 : "tap a step: on, off | drag it: velocity | hold: accent | names: play")
                       : pattern && m->pat_cursor ? (m->keyboard ? "arrows: cursor | Enter: note on, off | Delete | [ ]: field | + -: change | R: record"
@@ -1212,7 +1250,7 @@ static const zone_arg_t confirm_zones[] = {
     { { 92, 264, 264, 88, z_confirm_button }, 0 }, { { 444, 264, 264, 88, z_confirm_button }, 1 },
 };
 
-enum { L_PLAY = 0, L_FILES, L_CONFIRM, L_SECTIONS, L_SECTION, L_PARTS, L_INIT, L_PATTERN, L_STEPS, L_MENU };
+enum { L_PLAY = 0, L_FILES, L_CONFIRM, L_SECTIONS, L_SECTION, L_PARTS, L_INIT, L_PATTERN, L_STEPS, L_JOB, L_MENU };
 static int layout;
 
 /* SECTIONS: 8 fields, the corner, then the table or the 32 parts of a section */
@@ -1227,6 +1265,7 @@ static int layout;
 #define N_PATTERN (9 + UI_PV_COUNT + UI_ROLL_ROWS + 3 * UI_ROLL_COLUMNS + 1)
 /* STEPS: the row, the views, 16 fields, 10 names, 10 rows of small fields */
 #define N_STEPS   (9 + UI_PV_COUNT + UI_STEPS + 2 * UI_STEP_ROWS)
+#define N_JOB     (9 + UI_PV_COUNT + UI_JOBS + 3)
 
 static zone_t sections_zone(int i, int *arg)
 {
@@ -1235,6 +1274,18 @@ static zone_t sections_zone(int i, int *arg)
     if (i < 9) {
         x = col(i); y = 56; h = 52; draw = i == 8 ? z_corner : z_param;
         if (i == 8) { w = 92; i = 0; }
+    } else if (layout == L_JOB) {
+        i -= 9;
+        if (i < UI_PV_COUNT) {
+            x = 708; y = 112 + 48 * i; w = 92; h = i == UI_PV_REC ? 50 : 48; draw = z_pattern_view;
+        } else if ((i -= UI_PV_COUNT) < UI_JOBS) {
+            x = 4 + 176 * (i % 4); y = 112 + 48 * (i / 4); w = 176; h = 48; draw = z_job;
+        } else {
+            i -= UI_JOBS;
+            x = i == 2 ? 356 : 4; y = i == 0 ? 260 : 352; w = i == 0 ? 704 : 352; h = i == 0 ? 84 : 52;
+            draw = i == 0 ? z_job_info : i == 1 ? z_job_count : z_execute;
+            i = 0;
+        }
     } else if (layout == L_STEPS) {
         i -= 9;
         if (i < UI_PV_COUNT) {
@@ -1306,7 +1357,7 @@ static zone_t sections_zone(int i, int *arg)
 static int zone_count(void)
 {
     int own = layout == L_FILES ? (int)(sizeof files_zones / sizeof files_zones[0])
-            : layout == L_SECTIONS ? N_TABLE : layout == L_SECTION ? N_LAYER : layout == L_PARTS ? N_PARTS_SCREEN : layout == L_INIT ? N_INIT : layout == L_PATTERN ? N_PATTERN : layout == L_STEPS ? N_STEPS : layout == L_MENU ? UI_MENU_MAX
+            : layout == L_SECTIONS ? N_TABLE : layout == L_SECTION ? N_LAYER : layout == L_PARTS ? N_PARTS_SCREEN : layout == L_INIT ? N_INIT : layout == L_PATTERN ? N_PATTERN : layout == L_STEPS ? N_STEPS : layout == L_JOB ? N_JOB : layout == L_MENU ? UI_MENU_MAX
             : (int)(sizeof confirm_zones / sizeof confirm_zones[0]);
     return layout == L_PLAY ? Z_COUNT : N_TOP + own + 1 + 9;
 }
@@ -1319,7 +1370,7 @@ static zone_t zone(int i, int *arg)
         int own = zone_count() - N_TOP - 10;
         if (i < N_TOP) return single[i];
         i -= N_TOP;
-        if (i < own && (layout == L_SECTIONS || layout == L_SECTION || layout == L_PARTS || layout == L_INIT || layout == L_PATTERN || layout == L_STEPS)) return sections_zone(i, arg);
+        if (i < own && (layout == L_SECTIONS || layout == L_SECTION || layout == L_PARTS || layout == L_INIT || layout == L_PATTERN || layout == L_STEPS || layout == L_JOB)) return sections_zone(i, arg);
         if (i < own && layout == L_MENU) {
             *arg = i;
             z = (zone_t){ (int16_t)(i % 2 ? 356 : 4), (int16_t)(56 + 58 * (i / 2)), 352, 58, z_menu_item };
@@ -1368,7 +1419,7 @@ ui_target_t ui_hit(int x, int y, int *arg)
         { z_layer_bank, UI_PART_BANK }, { z_section_op, UI_SECTION_OP }, { z_menu_item, UI_MENU_ITEM },
         { z_part_cell, UI_PART_CELL }, { z_part_op, UI_PART_OP }, { z_part_view, UI_PART_VIEW },
         { z_sound_group, UI_SOUND_GROUP }, { z_sound, UI_SOUND }, { z_init_op, UI_INIT_OP },
-        { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_LANE }, { z_step, UI_STEP }, { z_voice, UI_KEY }, { z_step_row, UI_STEP_ROW }, { z_ruler, UI_RULER },
+        { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_LANE }, { z_step, UI_STEP }, { z_job, UI_JOB }, { z_execute, UI_EXECUTE }, { z_voice, UI_KEY }, { z_step_row, UI_STEP_ROW }, { z_ruler, UI_RULER },
     };
     if (x < 4) x = 4;                               /* the margins belong to columns 1 and 9 */
     if (x > 795) x = 795;
@@ -1418,7 +1469,7 @@ void ui_draw(const ui_model_t *model)
 
     int l = m->confirm.title ? L_CONFIRM : m->menu ? L_MENU : m->screen == UI_SCREEN_FILES ? L_FILES
           : m->screen == UI_SCREEN_SECTIONS ? L_SECTIONS : m->screen == UI_SCREEN_SECTION ? L_SECTION
-          : m->screen == UI_SCREEN_PARTS ? L_PARTS : m->screen == UI_SCREEN_INIT ? L_INIT : m->screen == UI_SCREEN_PATTERN ? m->pat_steps ? L_STEPS : L_PATTERN : L_PLAY;
+          : m->screen == UI_SCREEN_PARTS ? L_PARTS : m->screen == UI_SCREEN_INIT ? L_INIT : m->screen == UI_SCREEN_PATTERN ? m->job >= 0 ? L_JOB : m->pat_steps ? L_STEPS : L_PATTERN : L_PLAY;
     if (l == L_PATTERN) find_seen();
     if (l == L_STEPS) find_hits();
     if (l == L_SECTIONS || l == L_SECTION) {

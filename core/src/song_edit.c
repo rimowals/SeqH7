@@ -40,6 +40,7 @@ static uint8_t  unused[SLOTS], unused_count;    /* the longest unused first */
 static uint8_t  map[SEQ_MAX_SECTIONS], part_map[SEQ_MAX_PARTS];
 static bool     join;
 static const seq_clip_t *keep[EDIT_KEEP];
+static const seq_clip_t *batch[SEQ_MAX_PARTS];  /* for the next version */
 static uint32_t clip_at, clip_room;             /* the place edit_clip_space() gave */
 
 size_t edit_memory_size(void) { return (sizeof(memory_t) + 31u) & ~(size_t)31u; }
@@ -485,6 +486,19 @@ const seq_clip_t *edit_empty_clip(uint8_t bars)
 
 void edit_keep_clip(uint8_t slot, const seq_clip_t *clip) { if (slot < EDIT_KEEP) keep[slot] = clip; }
 
+void edit_batch_begin(void)                             { for (uint8_t i = 0; i < SEQ_MAX_PARTS; i++) batch[i] = NULL; }
+void edit_batch(uint8_t part, const seq_clip_t *clip)   { if (part < SEQ_MAX_PARTS) batch[part] = clip; }
+
+bool edit_batch_done(uint8_t s, const char *what, const char *name)
+{
+    version_t *v = begin();
+    if (v == NULL || s >= v->song.section_count) { edit_batch_begin(); return false; }
+    for (uint8_t p = 0; p < v->song.part_count; p++) if (batch[p] != NULL) v->sections[s].pattern[p] = batch[p];
+    bool ok = commit(v, what, name);
+    edit_batch_begin();
+    return ok;
+}
+
 static void mark(uint8_t *used, const seq_clip_t *c)
 {
     if (c >= mem->clips && c < mem->clips + CLIPS) used[(c - mem->clips) / 8] |= (uint8_t)(1u << ((c - mem->clips) % 8));
@@ -505,6 +519,7 @@ static void free_clips(void)
     for (uint8_t i = 0; i < count; i++) mark_version(used, &mem->slot[history[i]]);
     for (uint8_t i = 0; i < 4u && i < unused_count; i++) mark_version(used, &mem->slot[unused[unused_count - 1u - i]]);
     for (uint8_t i = 0; i < EDIT_KEEP; i++) mark(used, keep[i]);
+    for (uint8_t i = 0; i < SEQ_MAX_PARTS; i++) mark(used, batch[i]);
     for (uint32_t i = 0; i < CLIPS; i++) if ((used[i / 8u] >> (i % 8u) & 1u) == 0u) mem->clips[i].events = NULL;
 }
 

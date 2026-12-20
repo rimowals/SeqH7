@@ -39,6 +39,12 @@ void pattern_toggle(void);                      /* a note there: delete it; none
 void pattern_insert(void);
 void pattern_delete(void);
 
+/* The view JOB: what is done to a range of bars */
+bool pattern_jobs(void);                        /* it is open */
+void pattern_job(int i);                        /* choose one of job_kind_t */
+void pattern_job_move(int dx, int dy);
+void pattern_execute(void);
+
 /* The view STEPS */
 void pattern_step(int i);                       /* 0..15: make or delete what the voice plays there */
 void pattern_step_accent(int i);

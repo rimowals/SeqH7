@@ -41,6 +41,8 @@ const char *ui_pan_text(char *b, size_t n, int value);      /* 0..127 as L64, 0,
 #define UI_ROLL_Y 132
 #define UI_ROLL_H 16
 #define UI_ROLL_WIDTH (UI_ROLL_W * UI_ROLL_COLUMNS)
+#define UI_JOBS 12
+extern const char *const ui_job_name[UI_JOBS];
 #define UI_STEPS 16                 /* STEPS: two lines of 8 fields, then 10 voices */
 #define UI_STEP_ROWS 10
 #define UI_STEP_X 92                /* the small fields of the voices */
@@ -96,6 +98,9 @@ typedef struct {
     int           pat_cell;         /* 0..15: plays now, -1 = not on this page */
     uint32_t      pat_held;         /* bit per row: the key is held */
     int           pat_column;       /* the chosen field */
+    int           job;              /* JOB: the chosen one, -1 = another view */
+    const char   *job_help;
+    char          job_scope[64], job_count[64];
     int           pat_steps;        /* STEPS: fields in use (each pat_cur_len long), 0 = ROLL */
     int           pat_voices, pat_voice_row;        /* rows in use, the one of the cursor */
     uint8_t       pat_voice[UI_STEP_ROWS];
@@ -164,6 +169,8 @@ typedef enum {
     UI_KEY,                         /* arg: row 0..11 */
     UI_ROLL,                        /* arg: column 0..15 */
     UI_LANE,                        /* arg: column 0..15 */
+    UI_JOB,                         /* arg: job_kind_t */
+    UI_EXECUTE,
     UI_STEP,                        /* arg: 0..15 */
     UI_STEP_ROW,                    /* arg: 0..9 */
     UI_RULER,                       /* arg: column 0..15 */

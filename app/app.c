@@ -835,6 +835,17 @@ static void pattern_keys(const struct ctl_cmd *cmd)
 {
     int v = cmd->value;
     uint8_t s, p;
+    if (pattern_jobs()) {
+        switch (cmd->action) {
+        case CTL_UP:     pattern_job_move(0, -1); return;
+        case CTL_DOWN:   pattern_job_move(0, 1); return;
+        case CTL_LEFT:   pattern_job_move(-1, 0); return;
+        case CTL_RIGHT:  pattern_job_move(1, 0); return;
+        case CTL_ENTER:  pattern_execute(); return;
+        case CTL_DELETE: case CTL_INSERT: case CTL_FIRST: case CTL_LAST: return;
+        default:         break;
+        }
+    }
     if (pattern_edits()) {                  /* ROLL: the cursor; Shift: an octave, a bar */
         int far = v >= 1000 || v <= -1000 ? 12 : 1;
         switch (cmd->action) {
@@ -977,7 +988,7 @@ void app_command(const struct ctl_cmd *cmd)
     case CTL_MUTE_TOGGLE:   mute_part((uint8_t)(part_bank * CTL_BANK_SIZE + (unsigned)cmd->value)); break;
     case CTL_RECORD:        record(); break;
     case CTL_FADER:
-        if (on_pattern() && ask == ASK_NOTHING && !menu_open) pattern_fader(cmd->index, cmd->value);
+        if (on_pattern() && !pattern_jobs() && ask == ASK_NOTHING && !menu_open) pattern_fader(cmd->index, cmd->value);
         break;
     case CTL_PART_SELECT: {
         uint8_t s, p;
@@ -1070,6 +1081,8 @@ static void on_tap(ui_target_t target, int arg)
     case UI_RULER:        pattern_page(arg < UI_ROLL_COLUMNS / 2 ? -1 : 1); break;
     case UI_ROLL:         touch_point(&x, &y); pattern_tap(x, y); break;
     case UI_STEP:         pattern_step(arg); break;
+    case UI_JOB:          pattern_job(arg); break;
+    case UI_EXECUTE:      pattern_execute(); break;
     case UI_STEP_ROW:     touch_point(&x, &y); pattern_step_row(arg, x); break;
     case UI_LANE:
         touch_point(&x, &y);

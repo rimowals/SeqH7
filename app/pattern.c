@@ -6,6 +6,7 @@
 #include "song_edit.h"
 #include "seq_engine.h"
 #include "seq_record.h"
+#include "clip_job.h"
 #include "board.h"
 #include <stdio.h>
 #include <string.h>
@@ -21,15 +22,18 @@
 typedef enum {
     F_MODE = 0, F_COUNT, F_QUANT, F_LENGTH, F_BAR, F_VIEW, F_VELOCITY, F_CLICK, F_PART, F_SECTION, F_LATER,
     F_NOTE, F_POSITION, F_GATE, F_STRENGTH, F_GRID, F_PAINT,
-    F_VOICE, F_VOICE_NOTE, F_ACCENT, F_FADER
+    F_VOICE, F_VOICE_NOTE, F_ACCENT, F_FADER,
+    F_JOB, F_JOB_FROM, F_JOB_TO, F_JOB_PARTS, F_JOB_NOTES, F_JOB_VALUE, F_JOB_STRENGTH, F_JOB_TARGET, F_UNUSED
 } field_t;
-static const struct { field_t f; const char *label; } rows[3][8] = {
+static const struct { field_t f; const char *label; } rows[4][8] = {
     {   { F_NOTE, "NOTE" }, { F_POSITION, "POSITION" }, { F_GATE, "LENGTH" }, { F_STRENGTH, "VELOCITY" },
         { F_LATER, "QUANTIZE" }, { F_GRID, "GRID" }, { F_BAR, "BAR" }, { F_VIEW, "VIEW" } },
     {   { F_MODE, "MODE" }, { F_COUNT, "COUNT-IN" }, { F_QUANT, "IN QUANT." }, { F_LENGTH, "LENGTH" },
         { F_BAR, "BAR" }, { F_VIEW, "VIEW" }, { F_VELOCITY, "VELOCITY" }, { F_CLICK, "CLICK" } },
     {   { F_VOICE, "DRUM" }, { F_VOICE_NOTE, "NOTE" }, { F_STRENGTH, "VELOCITY" }, { F_ACCENT, "ACCENT" },
         { F_LATER, "QUANTIZE" }, { F_GRID, "GRID" }, { F_BAR, "BAR" }, { F_LATER, "SWING" } },
+    {   { F_JOB, "JOB" }, { F_JOB_FROM, "FROM" }, { F_JOB_TO, "TO" }, { F_JOB_PARTS, "PARTS" },
+        { F_JOB_NOTES, "DRUMS" }, { F_JOB_VALUE, "VALUE" }, { F_JOB_STRENGTH, "STRENGTH" }, { F_JOB_TARGET, "TARGET" } },
 };
 
 static const struct { const char *name; uint16_t ticks; } grids[] = {
@@ -56,7 +60,7 @@ static bool rec_click = true;
 
 /* the view */
 static int      view = UI_PV_ROLL, notes_view = UI_PV_ROLL;     /* RECORD keeps the notes as they were */
-static int      column[3];                      /* the chosen field of each row */
+static int      column[4];                      /* the chosen field of each row */
 static uint8_t  shown_section = SEQ_NONE, shown_part = SEQ_NONE;
 static int      page, top = 71;                 /* top = the note of the upper row */
 static uint32_t looked_at;                      /* a page was turned by hand */
@@ -67,6 +71,10 @@ static uint8_t  key_note[UI_ROLL_ROWS];
 /* the cursor */
 static uint32_t cur_tick;
 static int      cur_note = 60, grid_sel = 4;    /* of grids[], never "off" */
+
+/* JOB: bars from 0; last, bar -1 = the end of the pattern, the bar after the range; note -1 = all */
+static struct { int kind, first, last, note, bar; bool all; uint8_t part; uint32_t seed; } job = { .last = -1, .note = -1, .bar = -1 };
+static uint8_t  job_notes[128];
 
 /* STEPS */
 static const uint8_t usual[10] = { 36, 38, 37, 42, 46, 50, 45, 49, 51, 39 };
@@ -158,6 +166,7 @@ static void follow_choice(void);
 static void find_voices(void);
 static const char *voice_name(int note);
 static void clear_step(void);
+static bool job_uses(field_t f);
 
 static bool is_note(const seq_event_t *e) { return (e->status & 0xF0u) == 0x90u && e->d2 != 0u; }
 
@@ -366,7 +375,10 @@ void pattern_record(void)
     chosen(&s, &p);
     if (!arm(s, p)) return;
     seq_engine_status(&st);
-    if (st.running && st.section != s) app_say("REC: waits for %s", seq_section_name(app_song(), s));
+    if (st.running && st.section != s) {        /* it would wait for ever if that section loops */
+        seq_engine_request_section(s);
+        app_say("REC: %s, it plays at the next switch", place(s, p));
+    }
     else if (st.running)               app_say("REC: %s", place(s, p));
     else if (count_in)                 app_say("REC: %s, PLAY counts in %s", place(s, p), count_name[count_in]);
     else                               app_say("REC: %s, PLAY starts", place(s, p));
@@ -391,7 +403,8 @@ void pattern_poll(uint8_t live_part)
         if (s != rec.section || p != rec.part) {            /* another pattern was chosen: go on there */
             pattern_finish();
             off();
-            (void)arm(s, p);
+            seq_engine_status(&st);
+            if (arm(s, p) && st.running && st.section != s) seq_engine_request_section(s);
         }
     }
     seq_engine_live_part(rec.state != REC_OFF ? rec.part : live_part);
@@ -452,10 +465,12 @@ static void follow_choice(void)                 /* another pattern: the view and
     if (s == shown_section && p == shown_part) return;
     if (p != shown_part && p < app_song()->part_count) {            /* drums are best in STEPS */
         notes_view = drums(p) ? UI_PV_STEPS : UI_PV_ROLL;
-        if (view != UI_PV_RECORD) view = notes_view;
+        if (pattern_edits()) view = notes_view;
     }
     shown_section = s;
     shown_part = p;
+    job.first = 0;
+    job.last = job.note = job.bar = -1;
     page = 0;
     looked = false;
     voice_top = 0;
@@ -613,7 +628,7 @@ static void delete_note(void)
     if (change_note(clip(), i, 0, "note in", false)) app_say("Deleted: %s at %s", ui_note_name(cur_note), where(tick));
 }
 
-bool pattern_edits(void) { return view != UI_PV_RECORD; }
+bool pattern_edits(void) { return view == UI_PV_ROLL || view == UI_PV_STEPS; }
 
 void pattern_toggle(void)
 {
@@ -965,19 +980,398 @@ void pattern_fader(int i, int v)
     app_say("VELOCITY: %d, %s at %s", v, voice_name(cur_note), where(from));
 }
 
+/* ---- JOB: the same change to a range of bars ------------------------------------- */
+
+/* VALUE and STRENGTH mean something else in each job: label, range, what it begins with.
+ * Percents go in steps of 5. NULL = not used. */
+static struct {
+    const char *value_label, *strength_label;
+    int16_t     value_min, value_max, strength_min, strength_max;
+    int16_t     value, strength;
+    const char *help;
+} jobs[JOB_COUNT] = {
+    [JOB_QUANTIZE]  = { "VALUE", "STRENGTH", 1, 6, 0, 20, 4, 20, "moves the notes to the grid VALUE, with STRENGTH under 100% only a part of the way" },
+    [JOB_HUMANIZE]  = { "TIMING", "VELOCITY", 0, 60, 0, 40, 10, 10, "moves each note by up to TIMING ticks and VELOCITY, each time in another way" },
+    [JOB_TRANSPOSE] = { "VALUE", 0, -48, 48, 0, 0, 12, 0, "moves the notes by VALUE semitones; with PARTS: all it leaves the drums alone" },
+    [JOB_VELOCITY]  = { "VALUE", "SCALE", -100, 100, 1, 40, 10, 20, "velocity x SCALE + VALUE" },
+    [JOB_GATE]      = { "LENGTH", "SCALE", 0, GATES, 1, 40, 0, 16, "the length of the notes: LENGTH, or as it is, x SCALE" },
+    [JOB_COPY]      = { "TIMES", 0, 1, 16, 0, 0, 1, 0, "puts a copy of the bars at TARGET, in place of what is there; the pattern may grow" },
+    [JOB_INSERT]    = { 0, 0, 0, 0, 0, 0, 0, 0, "puts as many empty bars before FROM; the pattern grows" },
+    [JOB_DELETE]    = { 0, 0, 0, 0, 0, 0, 0, 0, "takes the bars out; what comes after them moves forward, the pattern gets shorter" },
+    [JOB_SHIFT]     = { "STEPS", "UNIT", -32, 32, 0, 5, 1, 2, "moves everything by STEPS of UNIT; what leaves the bars comes in on the other side" },
+    [JOB_CLEAR]     = { "WHAT", 0, 0, 2, 0, 0, 0, 0, "empties the bars, the pattern stays as long as it is" },
+    [JOB_CRESCENDO] = { "START", "END", 1, 40, 1, 40, 10, 22, "velocity x START at the beginning of the range, changing to x END at its end" },
+    [JOB_EXTRACT]   = { "MODE", 0, 0, 1, 0, 0, 0, 0, "takes the notes into the pattern of the part TARGET, for example one drum" },
+};
+static const char *const unit_name[6] = { "1 tick", "1/32", "1/16", "1/8", "1/4", "1 bar" };
+static const char *const clear_name[3] = { "everything", "notes", "controllers" };
+static const char *const extract_name[2] = { "move", "copy" };
+
+static uint32_t unit_ticks(int i)
+{
+    static const uint16_t t[5] = { 1u, SEQ_PPQN / 8u, SEQ_PPQN / 4u, SEQ_PPQN / 2u, SEQ_PPQN };
+    return i < 5 ? t[i] : bar();
+}
+
+bool pattern_jobs(void) { return view == UI_PV_JOB; }
+
+static bool for_all(void) { return job.all && job.kind != JOB_EXTRACT; }
+
+static bool job_part(uint8_t part)              /* is this part changed? */
+{
+    uint8_t s, p;
+    chosen(&s, &p);
+    if (!for_all()) return part == p;
+    return part < app_song()->part_count && !(job.kind == JOB_TRANSPOSE && drums(part));
+}
+
+static int job_bars(void)                       /* of the longest pattern */
+{
+    uint8_t s, p;
+    int n = 1;
+    chosen(&s, &p);
+    for (uint8_t i = 0; i < app_song()->part_count; i++) {
+        const seq_clip_t *c = clip_at(s, i);
+        if (c && job_part(i) && bars_of(c) > n) n = bars_of(c);
+    }
+    return n;
+}
+
+static void job_check(void)                     /* the pattern may have become shorter */
+{
+    uint8_t s, p;
+    int n = job_bars();
+    chosen(&s, &p);
+    if (job.last >= n || job.last < 0) job.last = n - 1;
+    if (job.first > job.last) job.first = job.last;
+    if (job.part >= app_song()->part_count || job.part == p) job.part = p == 0u ? 1u : 0u;
+}
+
+static int job_target(void)                     /* the bar COPY goes to */
+{
+    return job.bar >= 0 ? job.bar : job.last + 1 < (int)SEQ_MAX_BARS ? job.last + 1 : (int)SEQ_MAX_BARS - 1;
+}
+
+static int find_job_notes(void)                 /* for DRUMS: those in the pattern */
+{
+    bool used[128] = { false };
+    const seq_clip_t *c = clip();
+    int n = 0;
+    for (uint32_t i = 0; c && i < c->count; i++) if (is_note(&c->events[i])) used[c->events[i].d1 & 127u] = true;
+    if (job.note >= 0) used[job.note] = true;
+    for (int i = 0; i < 128; i++) if (used[i]) job_notes[n++] = (uint8_t)i;
+    return n;
+}
+
+static clip_job_t job_setup(void)
+{
+    int v = jobs[job.kind].value, g = jobs[job.kind].strength;
+    clip_job_t j = { (job_kind_t)job.kind, (uint32_t)job.first * bar(), ((uint32_t)job.last + 1u) * bar(), job.note, v, 5 * g,
+                     (uint32_t)job_target() * bar(), job.seed };
+    switch (job.kind) {
+    case JOB_QUANTIZE:  j.value = grids[v].ticks; break;
+    case JOB_HUMANIZE:  j.strength = g; break;
+    case JOB_GATE:      j.value = v ? gates[v - 1].ticks : 0; break;
+    case JOB_SHIFT:     j.value = v * (int32_t)unit_ticks(g); break;
+    case JOB_CRESCENDO: j.value = 5 * v; break;
+    default:            break;
+    }
+    return j;
+}
+
+void pattern_job(int i)
+{
+    if (i < 0 || i >= JOB_COUNT) return;
+    job.kind = i;
+    job_check();
+}
+
+void pattern_job_move(int dx, int dy)
+{
+    int x = job.kind % 4 + dx, y = job.kind / 4 + dy;
+    if (x >= 0 && x < 4 && y >= 0 && y < JOB_COUNT / 4) pattern_job(y * 4 + x);
+}
+
+static bool extract(const clip_job_t *j, const seq_clip_t *c, uint8_t s, job_result_t *r)
+{
+    const seq_clip_t *into = clip_at(s, job.part);
+    if (job.part >= app_song()->part_count) { app_say("EXTRACT: there is no other part"); return false; }
+    if (into && (j->to < c->length ? j->to : c->length) > into->length) {
+        app_say("EXTRACT: the pattern of %s is shorter", seq_part_name(app_song(), job.part));
+        return false;
+    }
+    seq_event_t *out = edit_clip_space(c->count + (into ? into->count : 0u));
+    if (out == 0) { app_say("EXTRACT: %s", edit_error()); return false; }
+    *r = clip_job_merge(j, c, into, out);
+    const seq_clip_t *made = edit_clip_done(r->count, r->length);
+    if (made == 0) { app_say("EXTRACT: %s", edit_error()); return false; }
+    edit_batch(job.part, made);
+    if (j->value) return true;                  /* copy */
+    clip_job_t clear = *j;
+    clear.kind = JOB_CLEAR;
+    clear.value = 1;
+    out = edit_clip_space(c->count);
+    job_result_t rest = { 0u, c->length, 0u, 0u };
+    if (out) rest = clip_job_run(&clear, c, out);
+    made = out ? edit_clip_done(rest.count, rest.length) : 0;
+    if (made == 0) { app_say("EXTRACT: %s", edit_error()); return false; }
+    uint8_t p;
+    chosen(&s, &p);
+    edit_batch(p, made);
+    return true;
+}
+
+static bool job_one(const clip_job_t *j, const seq_clip_t *c, uint8_t part, job_result_t *r)
+{
+    const char *name = ui_job_name[job.kind];
+    uint32_t range = (j->to < c->length ? j->to : c->length) - j->from, longest = SEQ_MAX_BARS * bar();
+    if ((job.kind == JOB_INSERT && c->length + (j->to - j->from) > longest)
+        || (job.kind == JOB_COPY && j->target + range * (uint32_t)j->value > longest)) {
+        app_say("%s: %s would be longer than %u bars", name, seq_part_name(app_song(), part), SEQ_MAX_BARS);
+        return false;
+    }
+    if (job.kind == JOB_DELETE && range >= c->length) {
+        app_say("DELETE: nothing would be left of %s, use CLEAR", seq_part_name(app_song(), part));
+        return false;
+    }
+    seq_event_t *out = edit_clip_space(clip_job_room(j, c));
+    if (out == 0) { app_say("%s: %s", name, edit_error()); return false; }
+    *r = clip_job_run(j, c, out);
+    if (r->changed == 0u && r->length == c->length) return true;
+    const seq_clip_t *made = edit_clip_done(r->count, r->length);
+    if (made == 0) { app_say("%s: %s", name, edit_error()); return false; }
+    edit_batch(part, made);
+    return true;
+}
+
+void pattern_execute(void)
+{
+    uint8_t s, p;
+    uint32_t changed = 0u, left = 0u;
+    bool any = false, there = false;
+    const char *name = ui_job_name[job.kind];
+    follow_choice();
+    job_check();
+    if (!may_edit()) return;
+    chosen(&s, &p);
+    clip_job_t j = job_setup();
+    edit_batch_begin();
+    for (uint8_t i = 0; i < app_song()->part_count; i++) {
+        const seq_clip_t *c = clip_at(s, i);
+        job_result_t r = { 0u, 0u, 0u, 0u };
+        if (c == 0 || !job_part(i)) continue;
+        there = true;
+        if (j.from >= c->length) continue;
+        j.seed++;
+        if (!(job.kind == JOB_EXTRACT ? extract(&j, c, s, &r) : job_one(&j, c, i, &r))) { edit_batch_begin(); return; }
+        if (r.changed != 0u || (job.kind != JOB_EXTRACT && r.length != c->length)) any = true;
+        changed += r.changed;
+        left += r.left;
+    }
+    if (!there) { app_say("%s: there is no pattern here", name); return; }
+    if (!any) {
+        edit_batch_begin();
+        if (left) app_say("%s: the notes would be too high or too low", name);
+        else      app_say("%s: nothing to change there", name);
+        return;
+    }
+    char what[16];
+    snprintf(what, sizeof what, "%s", name);
+    if (!edit_batch_done(s, what, for_all() ? seq_section_name(app_song(), s) : place(s, p))) { app_say("%s: %s", name, edit_error()); return; }
+    last.field = -1;
+    job.seed += 100u;
+    app_edited();
+    job_check();
+    if (job.kind == JOB_INSERT || job.kind == JOB_DELETE) app_say("%s: %d bar%s, %s", name, (int)((j.to - j.from) / bar()), j.to - j.from > bar() ? "s" : "", for_all() ? "all parts" : place(s, p));
+    else if (left)  app_say("%s: %lu changed, %lu would be too high or too low", name, (unsigned long)changed, (unsigned long)left);
+    else            app_say("%s: %lu change%s, %s", name, (unsigned long)changed, changed == 1u ? "" : "s", for_all() ? "all parts" : place(s, p));
+}
+
+/* the fields */
+static int job_values(field_t f)
+{
+    switch (f) {
+    case F_JOB:          return JOB_COUNT;
+    case F_JOB_FROM:
+    case F_JOB_TO:       return job_bars();
+    case F_JOB_PARTS:    return 2;
+    case F_JOB_NOTES:    return find_job_notes() + 1;
+    case F_JOB_VALUE:    return jobs[job.kind].value_max - jobs[job.kind].value_min + 1;
+    case F_JOB_STRENGTH: return jobs[job.kind].strength_max - jobs[job.kind].strength_min + 1;
+    case F_JOB_TARGET:   return job.kind == JOB_EXTRACT ? app_song()->part_count : (int)SEQ_MAX_BARS;
+    default:             return 0;
+    }
+}
+
+static int job_value(field_t f)
+{
+    job_check();
+    switch (f) {
+    case F_JOB:          return job.kind;
+    case F_JOB_FROM:     return job.first;
+    case F_JOB_TO:       return job.last;
+    case F_JOB_PARTS:    return job.all;
+    case F_JOB_NOTES: {
+        int n = find_job_notes();
+        for (int i = 0; i < n; i++) if (job_notes[i] == job.note) return i + 1;
+        return 0;
+    }
+    case F_JOB_VALUE:    return jobs[job.kind].value - jobs[job.kind].value_min;
+    case F_JOB_STRENGTH: return jobs[job.kind].strength - jobs[job.kind].strength_min;
+    case F_JOB_TARGET:   return job.kind == JOB_EXTRACT ? job.part : job_target();
+    default:             return 0;
+    }
+}
+
+static void set_job_value(field_t f, int v)
+{
+    uint8_t s, p;
+    chosen(&s, &p);
+    switch (f) {
+    case F_JOB:          pattern_job(v); break;
+    case F_JOB_FROM:     job.first = v; if (job.last < v) job.last = v; break;
+    case F_JOB_TO:       job.last = v; if (job.first > v) job.first = v; break;
+    case F_JOB_PARTS:    job.all = v != 0; break;
+    case F_JOB_NOTES:    (void)find_job_notes(); job.note = v ? job_notes[v - 1] : -1; break;
+    case F_JOB_VALUE:    jobs[job.kind].value = (int16_t)(v + jobs[job.kind].value_min); break;
+    case F_JOB_STRENGTH: jobs[job.kind].strength = (int16_t)(v + jobs[job.kind].strength_min); break;
+    case F_JOB_TARGET:
+        if (job.kind != JOB_EXTRACT) { job.bar = v; break; }
+        if (v == p) v += v > job.part ? 1 : -1;             /* not to itself */
+        if (v >= 0 && v < app_song()->part_count) job.part = (uint8_t)v;
+        break;
+    default: break;
+    }
+    job_check();
+}
+
+static const char *job_text(field_t f, int i)   /* value i of the field */
+{
+    static char t[SEQ_MAX_BARS + 64u][16];       /* numbers, also for a list */
+    char *b = t[(unsigned)i % (sizeof t / sizeof t[0])];
+    const size_t n = sizeof t[0];
+    int v = i + jobs[job.kind].value_min, g = i + jobs[job.kind].strength_min;
+    switch (f) {
+    case F_JOB:       return ui_job_name[i];
+    case F_JOB_PARTS: return i ? "all" : "this one";
+    case F_JOB_NOTES: (void)find_job_notes(); return i ? voice_name(job_notes[i - 1]) : "all";
+    case F_JOB_FROM:
+    case F_JOB_TO:    snprintf(b, n, "%d", i + 1); return b;
+    case F_JOB_TARGET:
+        if (job.kind == JOB_EXTRACT) return seq_part_name(app_song(), (uint8_t)i);
+        snprintf(b, n, "bar %d", i + 1);
+        return b;
+    case F_JOB_VALUE:
+        switch (job.kind) {
+        case JOB_QUANTIZE:  return grids[v].name;
+        case JOB_GATE:      return v ? gates[v - 1].name : "as it is";
+        case JOB_CLEAR:     return clear_name[v];
+        case JOB_EXTRACT:   return extract_name[v];
+        case JOB_HUMANIZE:  snprintf(b, n, "±%d t", v); return b;
+        case JOB_COPY:      snprintf(b, n, "%dx", v); return b;
+        case JOB_CRESCENDO: snprintf(b, n, "%d%%", 5 * v); return b;
+        default:            snprintf(b, n, "%+d", v); return b;
+        }
+    case F_JOB_STRENGTH:
+        if (job.kind == JOB_SHIFT)         return unit_name[g];
+        if (job.kind == JOB_HUMANIZE)      snprintf(b, n, "±%d", g);
+        else                               snprintf(b, n, "%d%%", 5 * g);
+        return b;
+    default: return "";
+    }
+}
+
+static int job_choices(field_t f)               /* those that have a list */
+{
+    bool list = f == F_JOB || f == F_JOB_PARTS || f == F_JOB_NOTES
+        || (f == F_JOB_TARGET && job.kind == JOB_EXTRACT) || (f == F_JOB_STRENGTH && job.kind == JOB_SHIFT)
+        || (f == F_JOB_VALUE && (job.kind == JOB_QUANTIZE || job.kind == JOB_GATE || job.kind == JOB_CLEAR || job.kind == JOB_EXTRACT));
+    return list ? job_values(f) : 0;
+}
+
+static bool job_uses(field_t f)
+{
+    switch (f) {
+    case F_JOB_PARTS:    return job.kind != JOB_EXTRACT;
+    case F_JOB_NOTES:    return job.kind != JOB_INSERT && job.kind != JOB_DELETE;
+    case F_JOB_VALUE:    return jobs[job.kind].value_label != 0;
+    case F_JOB_STRENGTH: return jobs[job.kind].strength_label != 0;
+    case F_JOB_TARGET:   return job.kind == JOB_COPY || job.kind == JOB_EXTRACT;
+    default:             return true;
+    }
+}
+
+static const char *job_label(field_t f)
+{
+    uint8_t s, p;
+    chosen(&s, &p);
+    if (f == F_JOB_VALUE && jobs[job.kind].value_label)       return jobs[job.kind].value_label;
+    if (f == F_JOB_STRENGTH && jobs[job.kind].strength_label) return jobs[job.kind].strength_label;
+    if (f == F_JOB_NOTES && !drums(p))                        return "NOTES";
+    return 0;
+}
+
+static void job_model(ui_model_t *m)
+{
+    static struct { uint32_t serial, notes, patterns; uint8_t s, p; clip_job_t j; bool all; } had, now;
+    uint8_t s, p;
+    m->job = -1;
+    if (!pattern_jobs()) return;
+    job_check();
+    chosen(&s, &p);
+    m->job = job.kind;
+    m->job_help = jobs[job.kind].help;
+    char *b = m->job_scope;
+    size_t n = sizeof m->job_scope;
+    int len = snprintf(b, n, "%.24s, bar%s %d", for_all() ? "all parts" : place(s, p), job.first == job.last ? "" : "s", job.first + 1);
+    if (job.first != job.last && len > 0 && (size_t)len < n) (void)snprintf(b + len, n - (size_t)len, "–%d", job.last + 1);
+
+    memset(&now, 0, sizeof now);
+    now.serial = serial;
+    now.s = s;
+    now.p = p;
+    now.j = job_setup();
+    now.all = for_all();
+    if (had.serial != now.serial || had.s != s || had.p != p || had.all != now.all || had.j.kind != now.j.kind
+        || had.j.from != now.j.from || had.j.to != now.j.to || had.j.note != now.j.note) {
+        for (uint8_t i = 0; i < app_song()->part_count; i++) {
+            const seq_clip_t *c = clip_at(s, i);
+            if (c == 0 || !job_part(i)) continue;
+            now.patterns++;
+            now.notes += clip_job_notes(&now.j, c);
+        }
+        had = now;
+    }
+    if (had.patterns == 0u)  snprintf(m->job_count, sizeof m->job_count, "there is no pattern here");
+    else if (had.patterns > 1u) snprintf(m->job_count, sizeof m->job_count, "%lu notes in %lu patterns", (unsigned long)had.notes, (unsigned long)had.patterns);
+    else                     snprintf(m->job_count, sizeof m->job_count, "%lu note%s in the range", (unsigned long)had.notes, had.notes == 1u ? "" : "s");
+}
+
 /* ---- values ---------------------------------------------------------------------- */
 
-static int row(void) { return view == UI_PV_RECORD ? 1 : view == UI_PV_STEPS ? 2 : 0; }
-static field_t field(int c) { return rows[row()][c].f; }
+static int row(void) { return view == UI_PV_RECORD ? 1 : view == UI_PV_STEPS ? 2 : view == UI_PV_JOB ? 3 : 0; }
+static field_t field(int c) { field_t f = rows[row()][c].f; return job_uses(f) ? f : F_UNUSED; }
+static bool dead(field_t f) { return f == F_LATER || f == F_UNUSED; }
+static bool of_job(field_t f) { return f >= F_JOB && f <= F_JOB_TARGET; }
+
+static const char *label(int c)
+{
+    uint8_t s, p;
+    chosen(&s, &p);
+    if (field(c) == F_VOICE && !drums(p)) return "VOICE";
+    field_t f = rows[row()][c].f;
+    const char *t = of_job(f) ? job_label(f) : 0;
+    return t ? t : rows[row()][c].label;
+}
 
 void pattern_view(int v)
 {
     if (v == UI_PV_REC) { pattern_record(); return; }
-    if (v == UI_PV_LIST || v == UI_PV_JOB) { app_say("%s: Coming soon", ui_pattern_view_name[v]); return; }
+    if (v == UI_PV_LIST) { app_say("%s: Coming soon", ui_pattern_view_name[v]); return; }
     follow_choice();
     uint32_t from = (uint32_t)page * span();
     view = v;
-    if (v == UI_PV_RECORD || v == notes_view) return;
+    if (v == UI_PV_RECORD || v == UI_PV_JOB || v == notes_view) return;
     notes_view = v;
     set_page((int)(from / span()));
     show_cursor();                              /* it stays on the same note */
@@ -1031,6 +1425,7 @@ static void set_length(int bars)
 static int value(field_t f)
 {
     uint8_t s, p;
+    if (of_job(f)) return job_value(f);
     chosen(&s, &p);
     switch (f) {
     case F_MODE:     return mode;
@@ -1063,6 +1458,7 @@ static int value(field_t f)
 
 static int values(field_t f)
 {
+    if (of_job(f)) return job_values(f);
     switch (f) {
     case F_MODE:     return 2;
     case F_COUNT:    return 3;
@@ -1092,6 +1488,7 @@ static void set_value(field_t f, int v)
     chosen(&s, &p);
     if (v < 0) v = 0;
     if (v >= n) v = n - 1;
+    if (of_job(f)) { set_job_value(f, v); return; }
     switch (f) {
     case F_MODE:
         mode = v;
@@ -1148,16 +1545,17 @@ static void set_value(field_t f, int v)
 
 void pattern_param(int c)
 {
-    if (field(c) == F_LATER) { app_say("%s: Coming soon", rows[row()][c].label); return; }
+    if (field(c) == F_LATER) { app_say("%s: Coming soon", label(c)); return; }
+    if (dead(field(c)))      { app_say("%s: not used by %s", label(c), ui_job_name[job.kind]); return; }
     column[row()] = c;
-    if (pattern_choices(c)) app_say("%s: hold to choose from a list, or drag up or down", rows[row()][c].label);
-    else                    app_say("%s: drag up or down to change it", rows[row()][c].label);
+    if (pattern_choices(c)) app_say("%s: hold to choose from a list, or drag up or down", label(c));
+    else                    app_say("%s: drag up or down to change it", label(c));
 }
 
 void pattern_next_param(int dir)
 {
     int c = column[row()];
-    do c = (c + 8 + dir) % 8; while (field(c) == F_LATER);
+    do c = (c + 8 + dir) % 8; while (dead(field(c)));
     column[row()] = c;
 }
 
@@ -1165,7 +1563,7 @@ void pattern_change(int c, int steps, value_source_t from)
 {
     if (c < 0) c = column[row()];
     field_t f = field(c);
-    if (f == F_LATER) { pattern_param(c); return; }
+    if (dead(f)) { pattern_param(c); return; }
     column[row()] = c;
     int n = values(f), div = from == VALUE_KEY || n > 16 ? 1 : from == VALUE_KNOB ? 4 : 3;      /* lists go slower */
     if (turn.field != (int)f || turn.from != from || (turn.sum > 0) != (steps > 0)) turn.sum = 0;
@@ -1183,7 +1581,9 @@ void pattern_change(int c, int steps, value_source_t from)
 int pattern_choices(int c)
 {
     field_t f = field(c);
-    return f == F_NOTE || f == F_VOICE_NOTE || f == F_ACCENT || f == F_POSITION || f == F_STRENGTH || f == F_VELOCITY || f == F_LENGTH || f == F_BAR || f == F_LATER ? 0 : values(f);
+    if (dead(f))   return 0;
+    if (of_job(f)) return job_choices(f);
+    return f == F_NOTE || f == F_VOICE_NOTE || f == F_ACCENT || f == F_POSITION || f == F_STRENGTH || f == F_VELOCITY || f == F_LENGTH || f == F_BAR ? 0 : values(f);
 }
 
 void pattern_choice(int c, int i, ui_menu_item_t *item)
@@ -1191,6 +1591,7 @@ void pattern_choice(int c, int i, ui_menu_item_t *item)
     field_t f = field(c);
     memset(item, 0, sizeof *item);
     item->now = i == value(f);
+    if (of_job(f)) { item->name = job_text(f, i); return; }
     switch (f) {
     case F_MODE:  item->name = mode_name[i]; break;
     case F_COUNT: item->name = count_name[i]; break;
@@ -1218,7 +1619,7 @@ void pattern_choose(int c, int i)
     set_value(field(c), i);
 }
 
-const char *pattern_choice_title(int c) { return rows[row()][c].label; }
+const char *pattern_choice_title(int c) { return label(c); }
 
 /* ---- the screen --------------------------------------------------------------------- */
 
@@ -1226,6 +1627,7 @@ static void text(char *b, size_t n, field_t f)
 {
     const seq_clip_t *c = clip();
     uint8_t s, p;
+    if (of_job(f)) { snprintf(b, n, "%s", job_text(f, value(f))); return; }
     chosen(&s, &p);
     switch (f) {
     case F_MODE:     snprintf(b, n, "%s", mode_name[mode]); break;
@@ -1304,10 +1706,11 @@ void pattern_model(ui_model_t *m)
     m->pat_sel = m->pat_cursor ? under() : -1;
     m->pat_column = column[row()];
     for (int i = 0; i < 8; i++) {
-        m->pat_label[i] = field(i) == F_VOICE && !drums(p) ? "VOICE" : rows[row()][i].label;
+        m->pat_label[i] = label(i);
         text(m->pat_value[i], sizeof m->pat_value[i], field(i));
-        m->pat_later[i] = field(i) == F_LATER;
+        m->pat_later[i] = dead(field(i));
     }
+    job_model(m);
     m->rec = rec.state == REC_OFF ? 0 : rec.state == REC_ON && here ? 2 : 1;
     m->rec_blink = (now / BLINK_MS & 1u) != 0u;
 }
