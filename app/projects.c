@@ -9,7 +9,7 @@
 #define EXT_BAK  ".bak"
 #define EXT_TMP  ".tmp"
 #define LAST     "last.txt"
-#define MAX_FILES (3 * PROJECTS_MAX + 16)
+#define MAX_FILES (3 * PROJECTS_MAX + 256)     /* other files too: lists of sounds */
 
 typedef struct {
     project_pool_t pool[2];

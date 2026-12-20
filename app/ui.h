@@ -61,7 +61,7 @@ typedef struct {
     uint8_t       part;             /* the chosen one, may be a free place */
     int           part_param;       /* ui_part_param_t */
     /* INIT: what is shown of the opened list of sounds.h */
-    int           sound_group, sound_page;
+    int           sound_group, sound_group_page, sound_page;
     int           sound;            /* the one the part has, -1 = none or from another list */
     const char   *project;          /* name of the open project */
     bool          saved;            /* it is a file on the card */
@@ -127,6 +127,10 @@ typedef enum {
 extern const char *const ui_file_action_name[UI_FILE_ACTIONS];
 extern const char *const ui_view_name[6];
 extern const char *const ui_part_view_name[4];
+
+/* The same with the groups of sounds. */
+#define UI_GROUP_CELLS 18
+#define UI_GROUP_ROWS(n) ((n) > UI_GROUP_CELLS ? UI_GROUP_CELLS - 1 : UI_GROUP_CELLS)
 
 /* Sounds on a page of a group with n; the 12th place turns the page when there are more. */
 #define UI_SOUND_CELLS 12

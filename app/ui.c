@@ -735,6 +735,13 @@ static void z_part_view(int i)
 static void z_sound_group(int i)
 {
     int x = 4 + 88 * (i % 3), y = 112 + 48 * (i / 3);
+    int rows = UI_GROUP_ROWS(sounds_groups());
+    if (i >= rows) {
+        gfx_frame(x, y, 84, 44, 2, C_DIM);
+        gfx_text(x + 42, y + 14, 16, C_WHITE, GFX_CENTER, 0, "More…");
+        return;
+    }
+    i += m->sound_group_page * rows;
     if (i >= sounds_groups()) return;
     bool on = i == m->sound_group;
     bool has = m->sound >= 0 && sounds_at(m->sound)->group == i;        /* the part's sound is there */
@@ -760,9 +767,10 @@ static void z_sound(int i)
     if (k >= n) return;
     const sound_t *s = sounds_at(first + k);
     bool on = first + k == m->sound;
-    int bank = s->send & SEQ_SOUND_MSB && s->msb ? s->msb : s->lsb;
+    int bank = s->msb ? s->msb : s->lsb;
     gfx_rect(x, y, 216, 44, on ? C_CYAN : C_PANEL2);
-    if (bank) snprintf(b, sizeof b, "%u·%d", s->program + 1u, bank);
+    if (s->msb && s->lsb) snprintf(b, sizeof b, "%u·%u/%u", s->program + 1u, s->msb, s->lsb);
+    else if (bank)        snprintf(b, sizeof b, "%u·%d", s->program + 1u, bank);
     else      snprintf(b, sizeof b, "%u", s->program + 1u);
     gfx_text(x + 10, y + 14, 16, on ? C_BLACK : C_WHITE, GFX_LEFT, 24 - gfx_len(b), s->name);
     gfx_text(x + 208, y + 14, 16, on ? C_BLACK : C_DIM, GFX_RIGHT, 0, b);
@@ -943,7 +951,7 @@ static int layout;
 /* PARTS: the same row, 8 parts, information, 4 buttons, 4 views */
 #define N_PARTS_SCREEN (9 + 8 + 1 + 4 + 4)
 /* INIT: the same row, the groups, a page of sounds, 4 views, 2 buttons */
-#define N_INIT    (9 + SOUNDS_GROUPS + UI_SOUND_CELLS + 4 + 2)
+#define N_INIT    (9 + UI_GROUP_CELLS + UI_SOUND_CELLS + 4 + 2)
 
 static zone_t sections_zone(int i, int *arg)
 {
@@ -960,9 +968,9 @@ static zone_t sections_zone(int i, int *arg)
         else             { i -= 13; x = 708; y = 112 + 48 * i; w = 92; h = 48; draw = z_part_view; }
     } else if (layout == L_INIT) {
         i -= 9;
-        if (i < SOUNDS_GROUPS) {
+        if (i < UI_GROUP_CELLS) {
             x = 4 + 88 * (i % 3); y = 112 + 48 * (i / 3); h = 48; draw = z_sound_group;
-        } else if ((i -= SOUNDS_GROUPS) < UI_SOUND_CELLS) {
+        } else if ((i -= UI_GROUP_CELLS) < UI_SOUND_CELLS) {
             x = 268 + 220 * (i % 2); y = 112 + 48 * (i / 2); w = 220; h = 48; draw = z_sound;
         } else if ((i -= UI_SOUND_CELLS) < 4) {
             x = 708; y = 112 + 48 * i; w = 92; h = 48; draw = z_part_view;

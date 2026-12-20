@@ -1,9 +1,10 @@
 /*
  * sounds.h - lists of sounds (GM, GS, XG, SD1000) to choose an instrument from.
  *
- * The lists are Cakewalk .ins definitions read by core/src/ins.c. For now the
- * ones built into the program; files from the card can be added to the same
- * database. An instrument called "X Drums" is the drum kits of "X".
+ * The lists are Cakewalk .ins definitions read by core/src/ins.c: the ones
+ * built into the program and all *.ins files in the folder on the card. An
+ * instrument called "X Drums" is the drum kits of "X"; one from the card
+ * replaces a built-in one with the same name.
  */
 #ifndef SOUNDS_H
 #define SOUNDS_H
@@ -13,7 +14,7 @@
 #include <stddef.h>
 #include "seq_model.h"
 
-#define SOUNDS_GROUPS 18                        /* at most, the last one is for drum kits */
+#define SOUNDS_GROUPS 128                       /* at most, the last one is for drum kits */
 
 typedef struct {
     const char *name;
@@ -26,6 +27,14 @@ extern const char *const ins_data[];            /* ins_data.c: lines of the buil
 
 size_t sounds_memory_size(void);
 void   sounds_init(void *mem);                  /* NULL: no lists */
+
+/* Reads the files on the card again; when there are none, the lists stay as
+ * they were. Returns how many lists came from the card. trouble: what went
+ * wrong, "" = nothing. No list is open afterwards. */
+int    sounds_load_card(char *trouble, size_t size);
+
+/* Copies whole UTF-8 characters, as many as fit; the rest of dst is zeros. */
+void   sounds_copy_name(char *dst, size_t size, const char *src);
 
 int         sounds_lists(void);
 const char *sounds_list_name(int list);

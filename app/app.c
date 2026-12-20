@@ -381,6 +381,17 @@ static void read_list(const char *select)
     free_mb = storage_free_mb();
 }
 
+static char lists_trouble[120];
+
+/* The .ins files on the card: lists of sounds for INIT. */
+static int read_lists(void)
+{
+    int n = sounds_load_card(lists_trouble, sizeof lists_trouble);
+    menu_open = false;                      /* it may show names of the old lists */
+    parts_new_lists();
+    return n;
+}
+
 static bool card_ready(const char *what)
 {
     if (card == STORAGE_READY) return true;
@@ -549,7 +560,10 @@ static void check_card(uint32_t now)
     if (s != STORAGE_READY && ask != ASK_NOTHING) ask = ASK_NOTHING;
     if (s == STORAGE_READY) {
         notice = 0;
-        say("Card ready");
+        int n = read_lists();
+        if (lists_trouble[0]) failed("Lists", lists_trouble);
+        else if (n)           say("Card ready: %d list%s of sounds", n, n == 1 ? "" : "s");
+        else                  say("Card ready");
         read_list(project);
     } else if (s == STORAGE_ERROR) {
         failed("Card", "cannot be read, FAT32 or exFAT needed");
@@ -1157,7 +1171,11 @@ static void setup_card(void)
     file_sel = 0;
     card = storage_state();
     card_at = board_millis();
-    if (card == STORAGE_READY) read_list("");
+    lists_trouble[0] = 0;
+    if (card == STORAGE_READY) {
+        read_list("");
+        (void)read_lists();
+    }
 }
 
 void app_init_song(const seq_song_t *s)
@@ -1178,7 +1196,8 @@ void app_init(void)
     if (s == 0) {
         setup(demo_song());
         seq_engine_request_start();         /* play at power-up */
-        if (last) failed(name, error);
+        if (last)                  failed(name, error);
+        else if (lists_trouble[0]) failed("Lists", lists_trouble);
         return;
     }
     projects_use();
@@ -1187,7 +1206,8 @@ void app_init(void)
     saved = true;
     file_sel = projects_find(project);
     if (file_sel < 0) file_sel = 0;
-    say("Opened: %s", project);
+    if (lists_trouble[0]) failed("Lists", lists_trouble);
+    else                  say("Opened: %s", project);
 }
 
 static void leds(uint32_t now)
