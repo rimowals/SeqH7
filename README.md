@@ -8,13 +8,14 @@ Nazwa robocza, łatwo ją zmienić.
 SeqH7/
   core/          rdzeń sekwencera, czyste C99, bez HAL (testowany na PC)
     inc/         seq_config.h, seq_model.h, seq_engine.h, midi_out.h, seq_port.h, demo_pattern.h,
-                 song_edit.h (zmiany w utworze z cofaniem, także podczas grania)
+                 song_edit.h (zmiany w utworze z cofaniem, także podczas grania),
+                 seq_record.h (nagrywanie nut do patternu), midi_in.h (bajty MIDI IN → komunikaty)
     src/         seq_model.c, seq_engine.c, midi_out.c, demo_pattern.c (demo utworu),
                  project.c (format pliku projektu .sq7), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
-                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); gfx.c = prostokąty i tekst;
+                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); gfx.c = prostokąty i tekst;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
-  port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain), board.h na LED-ach i USER,
+  port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain) i MIDI IN, board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
                  usb_host.c = host USB na CN18 (TinyUSB: hub, MIDI, klawiatura HID), tusb_config.h,
                  audio_h7s78.c = klik metronomu na kodeku WM8904 (I2S6, gniazdo słuchawkowe),
@@ -101,7 +102,7 @@ Kod SeqH7 jest podpięty do projektu Appli jako foldery linkowane `SeqH7/core`, 
 cd test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/seq_engine.c ../core/src/seq_model.c \
     ../core/src/midi_out.c ../core/src/demo_pattern.c ../core/src/ctl_map.c \\
-    ../core/src/project.c ../core/src/song_edit.c host_test.c -o host_test
+    ../core/src/project.c ../core/src/song_edit.c ../core/src/seq_record.c ../core/src/midi_in.c host_test.c -o host_test
 ./host_test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/ins.c ins_test.c -o ins_test
 ./ins_test
@@ -139,14 +140,14 @@ sim/main.c         <- Windows: wątek zamiast TIM2, port MIDI zamiast UART7, okn
 **Obsługa:** klawisze są te same co na płytce (tabela niżej); Backspace czyści monitor, przycisk USER naciska się myszą.
 Mysz na ekranie LCD działa jak jeden palec (kilka palców naraz sprawdza tylko `ui_test`).
 Menu *MIDI OUT* wybiera port (OUT-A i OUT-B idą na ten sam port Windowsa). nanoKONTROL podłączony do PC jest
-wykrywany po nazwie i działa jak na płytce. Opóźnienie kliku z karty dźwiękowej PC to ok. 46 ms.
+wykrywany po nazwie i działa jak na płytce. Menu *MIDI IN* wybiera klawiaturę, z której nagrywa się nuty. Opóźnienie kliku z karty dźwiękowej PC to ok. 46 ms.
 
-Opcje: `--port N` (-1 = bez MIDI), `--in NAZWA` (inne wejście MIDI niż nanoKONTROL), `--nk1` / `--nk2` (pokaż kontroler
+Opcje: `--port N` (-1 = bez MIDI), `--in NAZWA` (inne wejście MIDI niż nanoKONTROL), `--keys NAZWA` (klawiatura do nagrywania), `--nk1` / `--nk2` (pokaż kontroler
 jako podłączony), `--mock N` (utwór testowy jak na makietach, N sekcji),
 `--card FOLDER` (folder udający kartę SD, domyślnie `sdcard` obok programu), `--no-card` (puste gniazdo).
 Zmiana nazwy tego folderu w czasie pracy działa jak wyjęcie karty.
 
-LED-y: LD1 gra, LD2 każda miara, LD3 miga 2 s po zgubieniu bajtów MIDI albo błędzie karty, LD4 każdy takt (szybko miga, gdy sekcja
+LED-y: LD1 gra, LD2 każda miara, LD3 świeci w czasie nagrywania, a miga 2 s po zgubieniu bajtów MIDI albo błędzie karty, LD4 każdy takt (szybko miga, gdy sekcja
 czeka; świeci stale w czasie fill-inu).
 „spóźnienie tiku max” to jitter Windowsa (setki µs są normalne; na płytce < 1 µs).
 
@@ -167,7 +168,7 @@ więc hub nie musi mieć zasilacza, o ile urządzenia biorą razem < ~1 A.
 Do huba z wtykiem USB-A potrzebna przejściówka USB-C (wtyk) → USB-A (gniazdo), typu OTG.
 CN17 (FS) jest tylko urządzeniem – nie do klawiatury.
 
-Litery w prawym górnym rogu ekranu: K = klawiatura, N = nanoKONTROL (wypełnione = podłączone), I = MIDI IN
+Litery w prawym górnym rogu ekranu: K = klawiatura, N = nanoKONTROL (wypełnione = podłączone), I = MIDI IN (jest klawiatura USB-MIDI albo przyszła już jakaś nuta)
 (jeszcze nie ma), S = karta SD (czerwone = karty nie da się odczytać). Odłączenie urządzenia niczego nie zatrzymuje.
 
 ### Ekran PLAY
@@ -177,7 +178,7 @@ takcie, END = na końcu sekcji), metronom (CLICK), urządzenia. Pod nią: co gra
 miar takty) i FILL; dalej 8 sekcji banku i wszystkie 32 partie: nazwa, aktywność MIDI, pasek pętli (tyle pól, ile taktów
 ma pattern). Kolory: zielony = gra, bursztynowy = czeka, fioletowy = fill, błękitny = wybór i bank kontrolera.
 Każda akcja daje komunikat na 2 s. Fill nie ma numeru w rzędzie sekcji; litera F oznacza sekcję, która ma fill.
-UNDO i MENU działają na każdym ekranie; PATTERN i SONG przyjdą w następnych etapach („Coming soon”).
+UNDO i MENU działają na każdym ekranie; SONG przyjdzie w następnych etapach („Coming soon”).
 
 ### Ekran SECTIONS
 
@@ -202,6 +203,44 @@ usunąć sekcji, która gra albo czeka. Zmiany zapisuje dopiero SAVE.
 - **UNDO** cofa 32 ostatnie zmiany utworu i pisze, co cofnęło; przytrzymane ponawia. Szybka seria zmian tej samej
   wartości (przerwy poniżej 1 s) to jeden krok. Otwarcie projektu czyści historię; tempo, mute i pliki jej nie mają.
 - NAME, TRANSP., INIT sekcji, wpisywanie liczb i edycja nut: „Coming soon”.
+
+### Ekran PATTERN i nagrywanie
+
+Pokazuje nuty jednego patternu: partia i sekcja są w prawym górnym polu. Na ekran wchodzi się zakładką PATTERN albo
+z SECTIONS: drugie dotknięcie pola z patternem (Enter). Z PLAY otwiera się sekcja, która właśnie gra.
+
+**Skąd biorą się nuty:** klawiatura USB-MIDI w hubie na CN18 (z urządzeń Korga tylko nuty, pitch bend i aftertouch, bo CC
+sterują ekranem), gniazdo MIDI IN shielda (Arduino D0) albo klawisze po lewej stronie ekranu. Słychać je zawsze na wybranej partii, także bez nagrywania:
+na PARTS i INIT jest to partia wybrana tam. Kanał, na którym nadaje klawiatura, nie ma znaczenia.
+
+**Nagrywanie:**
+
+1. Wybierz sekcję i partię. Przyciski R 1–8 na nanoKONTROL2 wybierają partię z każdego ekranu.
+2. REC (klawisz R, przycisk REC na nanoKONTROL): czerwona ramka miga, nagrywanie jest gotowe.
+3. PLAY: odliczanie, potem sekcja gra od początku, a nuty wpadają do patternu. Pattern gra w pętli, więc w następnym
+   przejściu słychać już nagrane nuty i można dograć kolejne. Nowe nuty pojawiają się na ekranie co miarę.
+4. REC kończy nagrywanie, a muzyka gra dalej; STOP kończy jedno i drugie. UNDO cofa całe nagranie naraz.
+
+W czasie grania REC zaczyna od razu. Jeśli gra inna sekcja, czeka, aż wejdzie ta z ekranu („REC: waits for Verse”).
+Zmiana partii w trakcie zapisuje nagranie i nagrywa dalej w nowej. Na pustym polu REC tworzy nowy pattern.
+
+| Pole | Znaczenie |
+| --- | --- |
+| MODE | Overdub: nuty dochodzą do starych. Replace: stare nuty milkną i znikają w pierwszym przejściu, tylko tam, gdzie muzyka już przeszła |
+| COUNT-IN | 0, 1 albo 2 takty odliczania; metronom gra wtedy zawsze |
+| IN QUANT. | kwantyzacja nagrywanych nut: off, 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32; długości nut się nie zmieniają |
+| LENGTH | długość patternu, 1–64 takty; przy pustym polu długość nowego. Skrócenie ucina nuty, kręcenie z powrotem je oddaje |
+| BAR, VIEW | strona i liczba taktów na ekranie; w czasie grania strona idzie za muzyką |
+| VELOCITY | as played albo stała dynamika 1–127 |
+| CLICK | metronom: rec only (tylko w czasie nagrywania), always, off |
+
+- Nagrywane są też kontrolery, pitch bend i aftertouch. Bank i Program Change nie: brzmienie wybiera się w INIT.
+- Nuta zagrana do 1/16 przed pierwszym taktem trafia na jego początek.
+- Dotyk: przesunięcie po nutach w pionie = wysokość, w poziomie = strona; prawe górne pole = następna partia,
+  przytrzymane = poprzednia.
+- Klawisze: ← → strona, ↑ ↓ wysokość, PgUp i PgDn partia, `[` `]` pole, `+` `−` wartość, Enter lista, Delete czyści pattern.
+- MODE, COUNT-IN, IN QUANT., VELOCITY i „rec only” nie są zapisywane w projekcie.
+- Nie ma jeszcze: zmiany pojedynczych nut, nagrywania krokowego, punch od taktu do taktu, widoków STEPS, LIST i JOB.
 
 ### Ekran PARTS
 
@@ -311,6 +350,7 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | 1–8 | mute partii 1–8 w banku |
 | 9 / 0, PgUp / PgDn | poprzedni / następny bank partii (Home / End = pierwszy / ostatni) |
 | ↑ ↓, + − | tempo ±1 BPM (Shift ±10, Ctrl ±0,01); ↑ ↓ na FILES: wybór pliku |
+| R | nagrywanie: przygotuj / zakończ (ekran PATTERN) |
 | T | zmiana sekcji: takt / koniec sekcji |
 | K / L | metronom wł./wył. / wyjścia |
 | Ctrl+Z / Ctrl+Y | cofnij / ponów zmianę utworu |
@@ -341,11 +381,14 @@ Insert = nowa partia, Delete = usuń partię, `[` `]` i + − jak na SECTIONS.
 | następny bank partii | dolny 9 | TRACK ◀ ▶ (poprzedni / następny) |
 | poprzednia / następna sekcja | REW / FF | REW / FF |
 | start, stop | PLAY, STOP (przy zatrzymanym: wszystkie nuty off) | tak samo |
+| nagrywanie: przygotuj / zakończ | REC | REC |
+| wybór partii do edycji i nagrywania | – | R1–R8 |
 | tryb zmiany | LOOP (przy puszczeniu) | CYCLE |
 | metronom wł./wył. | LOOP przytrzymany 0,6 s | MARKER SET (przy puszczeniu) |
 | tempo | pokrętło 9 (±1 BPM na krok), suwak 9 tylko przy zatrzymanym | SET + pokrętło 8 |
 | SECTIONS: pola NAME–HOTKEY | pokrętła 1–8 | pokrętła 1–8 |
 | PARTS: pola NAME–INPUT | pokrętła 1–8 | pokrętła 1–8 |
+| PATTERN: rząd pól | pokrętła 1–8 | pokrętła 1–8 |
 
 Pokrętła działają różnicą położenia, więc pierwszy ruch po podłączeniu tylko ustala punkt odniesienia.
 Model jest wybierany po PID USB (0x0117 = nanoKONTROL2, inny PID Korga = pierwszy model). Mapy zakładają fabryczną
