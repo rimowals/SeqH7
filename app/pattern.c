@@ -20,13 +20,16 @@
 /* what the 8 fields show */
 typedef enum {
     F_MODE = 0, F_COUNT, F_QUANT, F_LENGTH, F_BAR, F_VIEW, F_VELOCITY, F_CLICK, F_PART, F_SECTION, F_LATER,
-    F_NOTE, F_POSITION, F_GATE, F_STRENGTH, F_GRID, F_PAINT
+    F_NOTE, F_POSITION, F_GATE, F_STRENGTH, F_GRID, F_PAINT,
+    F_VOICE, F_VOICE_NOTE, F_ACCENT, F_FADER
 } field_t;
-static const struct { field_t f; const char *label; } rows[2][8] = {
+static const struct { field_t f; const char *label; } rows[3][8] = {
     {   { F_NOTE, "NOTE" }, { F_POSITION, "POSITION" }, { F_GATE, "LENGTH" }, { F_STRENGTH, "VELOCITY" },
         { F_LATER, "QUANTIZE" }, { F_GRID, "GRID" }, { F_BAR, "BAR" }, { F_VIEW, "VIEW" } },
     {   { F_MODE, "MODE" }, { F_COUNT, "COUNT-IN" }, { F_QUANT, "IN QUANT." }, { F_LENGTH, "LENGTH" },
         { F_BAR, "BAR" }, { F_VIEW, "VIEW" }, { F_VELOCITY, "VELOCITY" }, { F_CLICK, "CLICK" } },
+    {   { F_VOICE, "DRUM" }, { F_VOICE_NOTE, "NOTE" }, { F_STRENGTH, "VELOCITY" }, { F_ACCENT, "ACCENT" },
+        { F_LATER, "QUANTIZE" }, { F_GRID, "GRID" }, { F_BAR, "BAR" }, { F_LATER, "SWING" } },
 };
 
 static const struct { const char *name; uint16_t ticks; } grids[] = {
@@ -52,7 +55,8 @@ static int  new_bars = 4;                       /* length of a pattern that is n
 static bool rec_click = true;
 
 /* the view */
-static int      view = UI_PV_ROLL, column[2] = { 0, 0 };      /* the chosen field of both rows */
+static int      view = UI_PV_ROLL, notes_view = UI_PV_ROLL;     /* RECORD keeps the notes as they were */
+static int      column[3];                      /* the chosen field of each row */
 static uint8_t  shown_section = SEQ_NONE, shown_part = SEQ_NONE;
 static int      page, top = 71;                 /* top = the note of the upper row */
 static uint32_t looked_at;                      /* a page was turned by hand */
@@ -63,6 +67,19 @@ static uint8_t  key_note[UI_ROLL_ROWS];
 /* the cursor */
 static uint32_t cur_tick;
 static int      cur_note = 60, grid_sel = 4;    /* of grids[], never "off" */
+
+/* STEPS */
+static const uint8_t usual[10] = { 36, 38, 37, 42, 46, 50, 45, 49, 51, 39 };
+static const char *const gm_drum[] = {          /* General MIDI, from note 35 */
+    "Kick 2", "Kick", "Rim", "Snare", "Clap", "Snare 2", "Tom 6", "HH clos.", "Tom 5", "HH ped.", "Tom 2", "HH open",
+    "Tom 4", "Tom 3", "Crash", "Tom 1", "Ride", "China", "Ride bell", "Tambour.", "Splash", "Cowbell", "Crash 2",
+    "Vibrasl.", "Ride 2", "Bongo hi", "Bongo lo", "Conga mt", "Conga hi", "Conga lo", "Timb. hi", "Timb. lo",
+    "Agogo hi", "Agogo lo", "Cabasa", "Maracas", "Whistle", "Whistl. 2", "Guiro", "Guiro 2", "Claves", "Block hi",
+    "Block lo", "Cuica mt", "Cuica", "Tri. mute", "Triangle",
+};
+static uint8_t  voice[128];
+static int      voices, voice_top;              /* how many, the one in the upper row */
+static int      accent = 120;
 static uint32_t new_gate = SEQ_PPQN / 4u;       /* the next note */
 static int      new_velocity = KEY_VELOCITY;
 static int      heard = -1;
@@ -112,7 +129,21 @@ static uint32_t bar(void) { return seq_song_bar_ticks(app_song()); }
 static uint32_t length_of(const seq_clip_t *c) { return c ? c->length : (uint32_t)new_bars * bar(); }
 static int bars_of(const seq_clip_t *c) { return (int)((length_of(c) + bar() - 1u) / bar()); }
 
-static uint32_t span(void) { return zoom == 0 ? bar() / 2u : bar() << (zoom - 1); }
+static uint32_t grid(void) { return grids[grid_sel].ticks; }
+static bool steps_on(void) { return notes_view == UI_PV_STEPS; }
+static bool drums(uint8_t p) { return p < app_song()->part_count && app_song()->parts[p].channel == 9u; }
+
+/* As many as make whole bars, or an even part of one: 16 in 4/4, 12 for triplets or 3/4. */
+static int steps_shown(void)
+{
+    uint32_t in_bar = bar() / grid();
+    if (bar() % grid() != 0u || in_bar == 0u) return UI_STEPS;
+    if (in_bar <= UI_STEPS) return (int)(UI_STEPS / in_bar * in_bar);
+    for (uint32_t k = 2u; k <= in_bar; k++) if (in_bar % k == 0u && in_bar / k <= UI_STEPS) return (int)(in_bar / k);
+    return UI_STEPS;
+}
+
+static uint32_t span(void) { return steps_on() ? (uint32_t)steps_shown() * grid() : zoom == 0 ? bar() / 2u : bar() << (zoom - 1); }
 static int pages(void) { return (int)((length_of(clip()) + span() - 1u) / span()); }
 
 static const char *place(uint8_t s, uint8_t p)          /* "Bass in Verse" */
@@ -123,6 +154,10 @@ static const char *place(uint8_t s, uint8_t p)          /* "Bass in Verse" */
 }
 
 static void hear(int note, int v);
+static void follow_choice(void);
+static void find_voices(void);
+static const char *voice_name(int note);
+static void clear_step(void);
 
 static bool is_note(const seq_event_t *e) { return (e->status & 0xF0u) == 0x90u && e->d2 != 0u; }
 
@@ -142,8 +177,7 @@ static void find_notes(void)
         if (e->d1 > high) high = e->d1;
     }
     if (high < 0) {
-        bool drums = p < app_song()->part_count && app_song()->parts[p].channel == 9u;
-        top = drums ? 47 : 71;
+        top = drums(p) ? 47 : 71;
         return;
     }
     if (high - low < UI_ROLL_ROWS) {
@@ -200,8 +234,16 @@ void pattern_key(int row, bool down)
     if (down) {
         chosen(&s, &p);
         if (p >= app_song()->part_count) app_say("Part %u is empty", p + 1u);
-        key_note[row] = (uint8_t)(top - row);
+        if (steps_on()) {
+            follow_choice();
+            find_voices();
+            if (row >= UI_STEP_ROWS || voice_top + row >= voices) { key_note[row] = SEQ_NONE; return; }
+            cur_note = voice[voice_top + row];
+            look(page);
+        }
+        key_note[row] = (uint8_t)(steps_on() ? cur_note : top - row);
     }
+    if (key_note[row] == SEQ_NONE) return;
     seq_engine_input(0u, down ? 0x90u : 0x80u, key_note[row], down ? KEY_VELOCITY : 0u);
 }
 
@@ -269,6 +311,7 @@ static void take_events(void)
     while (seq_engine_captured(&c)) {
         rec_event(&c);
         if ((c.status & 0xF0u) != 0x90u) continue;          /* what is played stays in sight */
+        if (steps_on()) { cur_note = c.d1; continue; }
         if (c.d1 > top)                          pattern_scroll(c.d1 - top);
         else if (c.d1 < top - UI_ROLL_ROWS + 1)  pattern_scroll(c.d1 - top + UI_ROLL_ROWS - 1);
     }
@@ -402,17 +445,20 @@ void pattern_reset(void)
 
 /* ---- the cursor and changes to single notes ------------------------------------- */
 
-static uint32_t grid(void) { return grids[grid_sel].ticks; }
-
 static void follow_choice(void)                 /* another pattern: the view and the cursor begin anew */
 {
     uint8_t s, p;
     chosen(&s, &p);
     if (s == shown_section && p == shown_part) return;
+    if (p != shown_part && p < app_song()->part_count) {            /* drums are best in STEPS */
+        notes_view = drums(p) ? UI_PV_STEPS : UI_PV_ROLL;
+        if (view != UI_PV_RECORD) view = notes_view;
+    }
     shown_section = s;
     shown_part = p;
     page = 0;
     looked = false;
+    voice_top = 0;
     find_notes();
     cur_tick = 0u;
     cur_note = top - UI_ROLL_ROWS + 1;          /* C of the empty rows */
@@ -447,6 +493,7 @@ static int under(void)                          /* the note that begins in the f
 
 static void show_cursor(void)
 {
+    if (steps_on()) find_voices();
     if (cur_note > top)                         pattern_scroll(cur_note - top);
     else if (cur_note < top - UI_ROLL_ROWS + 1) pattern_scroll(cur_note - top + UI_ROLL_ROWS - 1);
     look((int)(cell() / span()));
@@ -552,7 +599,7 @@ static void insert_note(void)
     if (!may_edit()) return;
     last.field = -1;
     if (!change_note(clip(), -1, &e, "note in", part)) return;
-    app_say("%s at %s", ui_note_name(cur_note), where(e.tick));
+    app_say("%s at %s", steps_on() ? voice_name(cur_note) : ui_note_name(cur_note), where(e.tick));
     hear(cur_note, new_velocity);
 }
 
@@ -566,12 +613,14 @@ static void delete_note(void)
     if (change_note(clip(), i, 0, "note in", false)) app_say("Deleted: %s at %s", ui_note_name(cur_note), where(tick));
 }
 
-bool pattern_edits(void) { return view == UI_PV_ROLL; }
+bool pattern_edits(void) { return view != UI_PV_RECORD; }
 
 void pattern_toggle(void)
 {
     follow_choice();
-    if (under() >= 0) delete_note(); else insert_note();
+    if (under() < 0)     insert_note();
+    else if (steps_on()) clear_step();
+    else                 delete_note();
     show_cursor();
 }
 
@@ -585,7 +634,7 @@ void pattern_insert(void)
 void pattern_delete(void)
 {
     follow_choice();
-    delete_note();
+    if (steps_on() && under() >= 0) clear_step(); else delete_note();
     show_cursor();
 }
 
@@ -600,6 +649,11 @@ static void cursor_to(int64_t tick, int note)
 void pattern_cursor(int steps, int bars, int notes)
 {
     follow_choice();
+    if (steps_on() && notes != 0) {             /* up and down: the voices as they are on the screen */
+        pattern_voices(-notes);
+        hear(cur_note, new_velocity);
+        return;
+    }
     cursor_to((int64_t)cell() + (int64_t)steps * grid() + (int64_t)bars * bar(), cur_note + notes);
 }
 
@@ -711,7 +765,8 @@ static void set_note(field_t f, int v)
 {
     const seq_clip_t *c = clip();
     /* turning on: always change what it began with, so a note that goes past others leaves them alone */
-    bool on = last.field == (int)f && last.made == c && last.version == app_song() && (uint32_t)(board_millis() - last.at) < JOIN_MS;
+    bool on = last.field == (int)f && last.made == c && last.version == app_song() && (uint32_t)(board_millis() - last.at) < JOIN_MS
+           && cell() == last.event.tick / grid() * grid() && cur_note == last.event.d1;
     int i = under();
     if (f == F_GATE) new_gate = gates[v].ticks;
     if (f == F_STRENGTH) new_velocity = v + 1;
@@ -743,16 +798,189 @@ static void set_note(field_t f, int v)
     if (f == F_NOTE || f == F_STRENGTH) hear(e.d1, e.d2);
 }
 
+/* ---- STEPS: 16 fields of the grid for one voice, below them 10 voices ------------ */
+
+static int voice_of(int note)                   /* its place in the list */
+{
+    for (int i = 0; i < voices; i++) if (voice[i] == note) return i;
+    return 0;
+}
+
+/* Drums: the usual ten, then what else is in the pattern. Other parts: every note, high to low. */
+static void find_voices(void)
+{
+    uint8_t s, p;
+    chosen(&s, &p);
+    const seq_clip_t *c = clip();
+    voices = 0;
+    if (!drums(p)) {
+        for (int i = 127; i >= 0; i--) voice[voices++] = (uint8_t)i;
+    } else {
+        bool used[128] = { false };
+        for (uint32_t i = 0; c && i < c->count; i++) if (is_note(&c->events[i])) used[c->events[i].d1 & 127u] = true;
+        used[cur_note] = true;
+        for (unsigned i = 0; i < sizeof usual; i++) { voice[voices++] = usual[i]; used[usual[i]] = false; }
+        for (int i = 0; i < 128; i++) if (used[i]) voice[voices++] = (uint8_t)i;
+    }
+    int at = voice_of(cur_note);                /* the cursor stays in sight */
+    if (voice_top > at) voice_top = at;
+    if (voice_top < at - UI_STEP_ROWS + 1) voice_top = at - UI_STEP_ROWS + 1;
+    if (voice_top > voices - UI_STEP_ROWS) voice_top = voices - UI_STEP_ROWS;
+    if (voice_top < 0) voice_top = 0;
+}
+
+static const char *voice_name(int note)         /* "Snare", on other parts and for other notes "D2" */
+{
+    static char names[128][6];
+    uint8_t s, p;
+    chosen(&s, &p);
+    if (drums(p) && note >= 35 && note < 35 + (int)(sizeof gm_drum / sizeof gm_drum[0])) return gm_drum[note - 35];
+    snprintf(names[note & 127], sizeof names[0], "%s", ui_note_name(note & 127));
+    return names[note & 127];
+}
+
+static void choose_voice(int i)
+{
+    i = i < 0 ? 0 : i >= voices ? voices - 1 : i;
+    cur_note = voice[i];
+    find_voices();
+    look(page);
+}
+
+void pattern_voices(int down)
+{
+    follow_choice();
+    find_voices();
+    choose_voice(voice_of(cur_note) + down);
+}
+
+static bool to_step(int i)
+{
+    follow_choice();
+    uint32_t at = (uint32_t)page * span() + (uint32_t)i * grid();
+    if (i >= steps_shown() || at >= length_of(clip())) { app_say("The pattern ends here: LENGTH is in RECORD"); return false; }
+    cur_tick = at;
+    look(page);
+    return true;
+}
+
+/* every note of the voice that begins in the step */
+static void clear_step(void)
+{
+    const seq_clip_t *c = clip();
+    uint32_t from = cell(), n = 0u;
+    if (!may_edit()) return;
+    last.field = -1;
+    seq_event_t *out = edit_clip_space(c->count);
+    if (out == 0) { app_say("PATTERN: %s", edit_error()); return; }
+    for (uint32_t i = 0; i < c->count; i++) {
+        const seq_event_t *e = &c->events[i];
+        if (is_note(e) && e->d1 == cur_note && e->tick >= from && e->tick < from + grid()) continue;
+        out[n++] = *e;
+    }
+    if (keep(n, c->length, "step in", false)) app_say("Deleted: %s at %s", voice_name(cur_note), where(from));
+}
+
+void pattern_step(int i)
+{
+    if (!to_step(i)) return;
+    if (under() >= 0) clear_step(); else insert_note();
+}
+
+void pattern_step_accent(int i)
+{
+    if (!to_step(i)) return;
+    int k = under(), usual_velocity = new_velocity;
+    if (k < 0) {
+        new_velocity = accent;
+        insert_note();
+        new_velocity = usual_velocity;
+        return;
+    }
+    if (!may_edit()) return;
+    seq_event_t e = clip()->events[k];
+    e.d2 = (uint8_t)(e.d2 == accent ? new_velocity : accent);
+    last.field = -1;
+    if (!change_note(clip(), k, &e, "step in", false)) return;
+    app_say("%s: %s, velocity %u", e.d2 == accent ? "Accent" : "No accent", voice_name(cur_note), e.d2);
+    hear(cur_note, e.d2);
+}
+
+bool pattern_step_drag(int i, int steps)
+{
+    follow_choice();
+    uint32_t was = cur_tick, at = (uint32_t)page * span() + (uint32_t)i * grid();
+    if (i >= steps_shown() || at >= length_of(clip())) return false;
+    cur_tick = at;
+    int k = under();
+    if (k < 0) { cur_tick = was; return false; }
+    int v = clip()->events[k].d2 - 1 + 4 * steps;
+    int next = new_velocity;                    /* only this one: the next hits stay as they were */
+    set_note(F_STRENGTH, v < 0 ? 0 : v > 126 ? 126 : v);
+    new_velocity = next;
+    look(page);
+    return true;
+}
+
+/* the small fields: the first touch is the cursor, the second one changes the step */
+void pattern_step_row(int r, int x)
+{
+    follow_choice();
+    find_voices();
+    if (voice_top + r >= voices) return;
+    int i = (x - UI_STEP_X) / UI_STEP_W, note = voice[voice_top + r];
+    uint32_t was = cell();
+    bool same = note == cur_note;
+    if (i < 0 || !to_step(i)) return;
+    cur_note = note;
+    if (!same || cell() != was) return;
+    if (under() >= 0) clear_step(); else insert_note();
+}
+
+/* Faders 1..8: the velocity of 8 steps, in STEPS those of the cursor's line, in ROLL from the cursor on. */
+void pattern_fader(int i, int v)
+{
+    follow_choice();
+    const seq_clip_t *c = clip();
+    uint32_t from = cell(), n = 0u;
+    if (steps_on()) from -= (from / grid() % (uint32_t)steps_shown()) % 8u * grid();
+    from += (uint32_t)i * grid();
+    if (v < 1) v = 1;
+    for (uint32_t k = 0; c && k < c->count; k++) {
+        const seq_event_t *e = &c->events[k];
+        if (is_note(e) && e->d1 == cur_note && e->tick >= from && e->tick < from + grid() && e->d2 != v) n++;
+    }
+    if (n == 0u || !may_edit()) return;
+    bool join = last.field == F_FADER && last.made == c && last.version == app_song() && (uint32_t)(board_millis() - last.at) < JOIN_MS;
+    seq_event_t *out = edit_clip_space(c->count);
+    if (out == 0) { app_say("PATTERN: %s", edit_error()); return; }
+    memcpy(out, c->events, c->count * sizeof *out);
+    for (uint32_t k = 0; k < c->count; k++) {
+        if (is_note(&out[k]) && out[k].d1 == cur_note && out[k].tick >= from && out[k].tick < from + grid()) out[k].d2 = (uint8_t)v;
+    }
+    last.field = -1;
+    if (!keep(c->count, c->length, "velocity in", join)) return;
+    last.field = F_FADER;
+    look(page);
+    app_say("VELOCITY: %d, %s at %s", v, voice_name(cur_note), where(from));
+}
+
 /* ---- values ---------------------------------------------------------------------- */
 
-static int row(void) { return view == UI_PV_RECORD ? 1 : 0; }
+static int row(void) { return view == UI_PV_RECORD ? 1 : view == UI_PV_STEPS ? 2 : 0; }
 static field_t field(int c) { return rows[row()][c].f; }
 
 void pattern_view(int v)
 {
     if (v == UI_PV_REC) { pattern_record(); return; }
-    if (v != UI_PV_ROLL && v != UI_PV_RECORD) { app_say("%s: Coming soon", ui_pattern_view_name[v]); return; }
+    if (v == UI_PV_LIST || v == UI_PV_JOB) { app_say("%s: Coming soon", ui_pattern_view_name[v]); return; }
+    follow_choice();
+    uint32_t from = (uint32_t)page * span();
     view = v;
+    if (v == UI_PV_RECORD || v == notes_view) return;
+    notes_view = v;
+    set_page((int)(from / span()));
+    show_cursor();                              /* it stays on the same note */
 }
 
 static int click_mode(void)
@@ -819,6 +1047,9 @@ static int value(field_t f)
     case F_GATE:     return gate_at_most(gate_now());
     case F_STRENGTH: { int i = under(); return (i < 0 ? new_velocity : clip()->events[i].d2) - 1; }
     case F_GRID:     return grid_sel - 1;
+    case F_VOICE:    find_voices(); return voice_of(cur_note);
+    case F_VOICE_NOTE: return cur_note;
+    case F_ACCENT:   return accent - 1;
     case F_SECTION: {
         uint8_t order[SEQ_MAX_SECTIONS];
         seq_section_order(app_song(), order);
@@ -845,7 +1076,9 @@ static int values(field_t f)
     case F_NOTE:     return 128;
     case F_POSITION: return (int)((length_of(clip()) + grid() - 1u) / grid());
     case F_GATE:     return GATES;
-    case F_STRENGTH: return 127;
+    case F_STRENGTH: case F_ACCENT: return 127;
+    case F_VOICE:    find_voices(); return voices;
+    case F_VOICE_NOTE: return 128;
     case F_GRID:     return GRIDS - 1;
     case F_SECTION:  return app_song()->section_count;
     default:         return 0;
@@ -878,6 +1111,7 @@ static void set_value(field_t f, int v)
         app_say("CLICK: %s", v == 0 ? "only while recording" : click_name[v]);
         break;
     case F_VIEW: {
+        if (steps_on()) { app_say("VIEW is for ROLL, in STEPS choose GRID"); break; }
         uint32_t from = (uint32_t)page * span();
         zoom = v;
         look((int)(from / span()));
@@ -889,7 +1123,17 @@ static void set_value(field_t f, int v)
     case F_NOTE: case F_POSITION: case F_GATE: case F_STRENGTH:
         set_note(f, v);
         break;
-    case F_GRID:     grid_sel = v + 1; break;
+    case F_GRID:
+        grid_sel = v + 1;
+        if (steps_on()) show_cursor();
+        break;
+    case F_VOICE:    choose_voice(v); hear(cur_note, new_velocity); break;
+    case F_VOICE_NOTE:
+        cur_note = v;
+        find_voices();
+        hear(cur_note, new_velocity);
+        break;
+    case F_ACCENT:   accent = v + 1; app_say("ACCENT: %d, hold a step to accent it", accent); break;
     case F_SECTION: {
         uint8_t order[SEQ_MAX_SECTIONS];
         seq_section_order(app_song(), order);
@@ -939,7 +1183,7 @@ void pattern_change(int c, int steps, value_source_t from)
 int pattern_choices(int c)
 {
     field_t f = field(c);
-    return f == F_NOTE || f == F_POSITION || f == F_STRENGTH || f == F_VELOCITY || f == F_LENGTH || f == F_BAR || f == F_LATER ? 0 : values(f);
+    return f == F_NOTE || f == F_VOICE_NOTE || f == F_ACCENT || f == F_POSITION || f == F_STRENGTH || f == F_VELOCITY || f == F_LENGTH || f == F_BAR || f == F_LATER ? 0 : values(f);
 }
 
 void pattern_choice(int c, int i, ui_menu_item_t *item)
@@ -954,6 +1198,7 @@ void pattern_choice(int c, int i, ui_menu_item_t *item)
     case F_CLICK: item->name = click_name[i]; break;
     case F_VIEW:  item->name = view_name[i]; break;
     case F_GATE:  item->name = gates[i].name; item->now = gates[i].ticks == gate_now(); break;
+    case F_VOICE: item->name = voice_name(voice[i]); break;
     case F_GRID:  item->name = grids[i + 1].name; break;
     case F_PART:  item->name = seq_part_name(app_song(), (uint8_t)i); break;
     case F_SECTION: {
@@ -988,10 +1233,13 @@ static void text(char *b, size_t n, field_t f)
     case F_QUANT:    snprintf(b, n, "%s", grids[quant].name); break;
     case F_VELOCITY: if (velocity) snprintf(b, n, "%d", velocity); else snprintf(b, n, "as played"); break;
     case F_CLICK:    snprintf(b, n, "%s", click_name[click_mode()]); break;
-    case F_VIEW:     snprintf(b, n, "%s", view_name[zoom]); break;
+    case F_VIEW:     if (steps_on()) snprintf(b, n, "%d steps", steps_shown()); else snprintf(b, n, "%s", view_name[zoom]); break;
     case F_LENGTH:   snprintf(b, n, "%d bar", bars_of(c)); break;
     case F_PART:     snprintf(b, n, "%s", p < app_song()->part_count ? seq_part_name(app_song(), p) : "—"); break;
     case F_SECTION:  snprintf(b, n, "%s", seq_section_name(app_song(), s)); break;
+    case F_VOICE:    snprintf(b, n, "%s", voice_name(cur_note)); break;
+    case F_ACCENT:   snprintf(b, n, "%d", accent); break;
+    case F_VOICE_NOTE:
     case F_NOTE:     snprintf(b, n, "%s", ui_note_name(cur_note)); break;
     case F_POSITION: { int i = under(); snprintf(b, n, "%s", where(i < 0 ? cell() : c->events[i].tick)); break; }
     case F_GATE: {
@@ -1004,7 +1252,7 @@ static void text(char *b, size_t n, field_t f)
     case F_STRENGTH: snprintf(b, n, "%d", value(f) + 1); break;
     case F_GRID:     snprintf(b, n, "%s", grids[grid_sel].name); break;
     case F_BAR: {
-        int from = (int)((uint32_t)page * span() / bar()) + 1, n_bars = bars_of(c), to = from + (zoom ? (1 << (zoom - 1)) : 1) - 1;
+        int from = (int)((uint32_t)page * span() / bar()) + 1, n_bars = bars_of(c), to = (int)((((uint32_t)page + 1u) * span() + bar() - 1u) / bar());
         if (to > n_bars) to = n_bars;
         if (from == to) snprintf(b, n, "%d of %d", from, n_bars);
         else            snprintf(b, n, "%d–%d of %d", from, to, n_bars);
@@ -1037,7 +1285,18 @@ void pattern_model(ui_model_t *m)
     m->pat_serial = serial;
     m->pat_cell = here && at >= m->pat_from && at < m->pat_from + m->pat_span ? (int)((uint64_t)(at - m->pat_from) * UI_ROLL_COLUMNS / m->pat_span) : -1;
     m->pat_held = 0u;
-    for (int r = 0; r < UI_ROLL_ROWS; r++) if (seq_engine_key_held((uint8_t)(top - r))) m->pat_held |= 1u << r;
+    m->pat_steps = steps_on() ? steps_shown() : 0;
+    if (steps_on()) {
+        find_voices();
+        m->pat_cell = m->pat_cell < 0 ? -1 : (int)((at - m->pat_from) / grid());
+        m->pat_voices = voices - voice_top < UI_STEP_ROWS ? voices - voice_top : UI_STEP_ROWS;
+        m->pat_voice_row = voice_of(cur_note) - voice_top;
+        for (int r = 0; r < m->pat_voices; r++) {
+            m->pat_voice[r] = voice[voice_top + r];
+            m->pat_voice_name[r] = voice_name(m->pat_voice[r]);
+            if (seq_engine_key_held(m->pat_voice[r])) m->pat_held |= 1u << r;
+        }
+    } else for (int r = 0; r < UI_ROLL_ROWS; r++) if (seq_engine_key_held((uint8_t)(top - r))) m->pat_held |= 1u << r;
     m->pat_cursor = pattern_edits() && p < app_song()->part_count;
     m->pat_cur_tick = cell();
     m->pat_cur_len = grid();
@@ -1045,7 +1304,7 @@ void pattern_model(ui_model_t *m)
     m->pat_sel = m->pat_cursor ? under() : -1;
     m->pat_column = column[row()];
     for (int i = 0; i < 8; i++) {
-        m->pat_label[i] = rows[row()][i].label;
+        m->pat_label[i] = field(i) == F_VOICE && !drums(p) ? "VOICE" : rows[row()][i].label;
         text(m->pat_value[i], sizeof m->pat_value[i], field(i));
         m->pat_later[i] = field(i) == F_LATER;
     }

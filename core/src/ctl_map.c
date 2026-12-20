@@ -38,7 +38,7 @@
  * Knobs 1..8 (CC 14..21, on nanoKONTROL2 16..23) change the row of values on
  * the screens where things are edited.
  *
- * Faders 1..8 wait for a later stage.
+ * Faders 1..8 (CC 2..6, 8, 9, 12, on nanoKONTROL2 0..7): velocities on PATTERN.
  */
 #include "ctl_map.h"
 
@@ -211,12 +211,21 @@ static bool held_button(bool down, uint32_t now_ms)
     return click;
 }
 
+static bool fader(unsigned i, uint8_t v, ctl_cmd_t *cmd)
+{
+    (void)set(cmd, CTL_FADER, v);
+    cmd->index = (uint8_t)i;
+    return true;
+}
+
 static bool from_nanokontrol(uint8_t d1, uint8_t d2, uint32_t now_ms, ctl_cmd_t *cmd)
 {
     bool down = d2 >= 64u;
 
     if (d1 == 22u) return turn(TEMPO_KNOB, d2, true, cmd);
     if (d1 >= 14u && d1 <= 21u) return turn(d1 - 14u, d2, false, cmd);
+    static const uint8_t faders[8] = { 2, 3, 4, 5, 6, 8, 9, 12 };
+    for (unsigned i = 0; i < 8u; i++) if (d1 == faders[i]) return fader(i, d2, cmd);
     if (d1 == 13u) return set(cmd, CTL_TEMPO_FADER, d2);
     if (d1 == 49u) return held_button(down, now_ms) && set(cmd, CTL_SWITCH_MODE, 0);   /* held: ctl_midi_hold() */
     if (!down) return false;
@@ -244,6 +253,7 @@ static bool from_nanokontrol2(uint8_t d1, uint8_t d2, uint32_t now_ms, ctl_cmd_t
         return turn(7u, d2, held, cmd);
     }
     if (d1 >= 16u && d1 <= 22u) return turn(d1 - 16u, d2, false, cmd);
+    if (d1 <= 7u) return fader(d1, d2, cmd);
     if (d1 == 60u) return held_button(down, now_ms) && set(cmd, CTL_CLICK_TOGGLE, 0);
     if (!down) return false;
     if (d1 >= 32u && d1 <= 39u) return set(cmd, CTL_SECTION, d1 - 32u);
@@ -295,6 +305,7 @@ const char *ctl_action_name(ctl_action_t a)
     case CTL_TEMPO_DELTA:   return "TEMPO +/-";
     case CTL_VALUE_DELTA:   return "VALUE +/-";
     case CTL_KNOB:          return "KNOB";
+    case CTL_FADER:         return "FADER";
     case CTL_TEMPO_FADER:   return "TEMPO";
     case CTL_SECTION:       return "SECTION";
     case CTL_SECTION_PREV:  return "SECTION <";

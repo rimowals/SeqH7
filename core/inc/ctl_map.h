@@ -24,6 +24,7 @@ typedef enum {
     CTL_TEMPO_DELTA,      /* value: BPM x100, signed                          */
     CTL_VALUE_DELTA,      /* + and - keys: tempo on PLAY, else the chosen value */
     CTL_KNOB,             /* knob 1..8 was turned: value = steps, index 0..7  */
+    CTL_FADER,            /* fader 1..8: value 0..127, index 0..7             */
     CTL_TEMPO_FADER,      /* value: 0..127 = whole range; only while stopped  */
     CTL_SECTION,          /* value: button 0..7 in the current section bank   */
     CTL_SECTION_PREV,

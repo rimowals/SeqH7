@@ -976,6 +976,9 @@ void app_command(const struct ctl_cmd *cmd)
     case CTL_CANCEL:        cancel_request(); break;
     case CTL_MUTE_TOGGLE:   mute_part((uint8_t)(part_bank * CTL_BANK_SIZE + (unsigned)cmd->value)); break;
     case CTL_RECORD:        record(); break;
+    case CTL_FADER:
+        if (on_pattern() && ask == ASK_NOTHING && !menu_open) pattern_fader(cmd->index, cmd->value);
+        break;
     case CTL_PART_SELECT: {
         uint8_t s, p;
         sections_selected(&s, &p);
@@ -1066,6 +1069,8 @@ static void on_tap(ui_target_t target, int arg)
     case UI_PATTERN_VIEW: pattern_view(arg); break;
     case UI_RULER:        pattern_page(arg < UI_ROLL_COLUMNS / 2 ? -1 : 1); break;
     case UI_ROLL:         touch_point(&x, &y); pattern_tap(x, y); break;
+    case UI_STEP:         pattern_step(arg); break;
+    case UI_STEP_ROW:     touch_point(&x, &y); pattern_step_row(arg, x); break;
     case UI_LANE:
         touch_point(&x, &y);
         if (pattern_edits()) pattern_paint(x, y, true);
@@ -1098,6 +1103,7 @@ static bool on_hold(ui_target_t target, int arg)
 {
     switch (target) {
     case UI_CLICK:        cycle_click_output(); return true;
+    case UI_STEP:         pattern_step_accent(arg); return true;
     case UI_SECTION_BANK: step_section_bank(-1); return true;
     case UI_SECTION:
         sections_select(seq_slot_section(song, (uint8_t)(section_bank * CTL_BANK_SIZE + (unsigned)arg)));
@@ -1141,12 +1147,13 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
         return true;
     case TOUCH_SWIPE_Y:
         if (target == UI_ROLL || target == UI_LANE) { pattern_scroll(-6 * steps); return true; }
+        if (target == UI_STEP || target == UI_STEP_ROW) { pattern_voices(10 * steps); return true; }
         if (target == UI_SOUND) { parts_sound_page(steps); return true; }
         if (target != UI_CELL) return false;
         sections_page(steps);
         return true;
     case TOUCH_SWIPE_X:
-        if (target == UI_ROLL || target == UI_LANE || target == UI_RULER) { pattern_page(steps); return true; }
+        if (target == UI_ROLL || target == UI_LANE || target == UI_RULER || target == UI_STEP || target == UI_STEP_ROW) { pattern_page(steps); return true; }
         if (target != UI_CELL && target != UI_PART_CELL) return false;
         set_part_bank(part_bank + steps);
         return true;
@@ -1157,6 +1164,7 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
             else                   sections_change(arg, steps, VALUE_DRAG);
             return true;
         }
+        if (target == UI_STEP) return pattern_step_drag(arg, steps);
         if (target != UI_TEMPO) return false;
         nudge_tempo(steps * 100);
         return true;
