@@ -100,6 +100,7 @@ typedef struct {
     int           pat_column;       /* the chosen field */
     int           job;              /* JOB: the chosen one, -1 = another view */
     const char   *job_help;
+    int           job_flash;        /* EXECUTE just now: 1 done, 2 not done */
     char          job_scope[64], job_count[64];
     int           pat_steps;        /* STEPS: fields in use (each pat_cur_len long), 0 = ROLL */
     int           pat_voices, pat_voice_row;        /* rows in use, the one of the cursor */

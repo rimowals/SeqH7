@@ -1571,6 +1571,8 @@ static void test_job_screen(void)
     /* every job as it is at the beginning, and back */
     const seq_clip_t *was = pattern_of(0, 0);
     tap(530, 376); run(5); SAYS("QUANTIZE: nothing to change there");
+    check_screen("b4-not-done"); resync();
+    run(500); check_screen("b5-again"); resync();
     static const char *says[12] = { 0, 0, "TRANSPOSE: 16 changes, Bass in Intro", 0, "GATE TIME: 16 changes, Bass in Intro", "COPY: 16 changes, Bass in Intro",
         "INSERT: 4 bars, Bass in Intro", "DELETE: nothing would be left of Bass, use CLEAR", "SHIFT: 16 changes, Bass in Intro", "CLEAR: 16 changes, Bass in Intro", 0,
         "EXTRACT: 16 changes, Bass in Intro" };
@@ -1581,6 +1583,7 @@ static void test_job_screen(void)
         run(2500); check_screen(name); resync();
         tap(530, 376); run(5);
         if (says[i]) SAYS(says[i]);
+        if (i == 2) { check_screen("b6-done"); resync(); }
         if (i == 5) CHECK(pattern_of(0, 0)->length == 8 * BAR && pattern_of(0, 0)->count == 32, "twice as long");
         if (i == 7) continue;
         CHECK(pattern_of(0, 0) != was, "job %d did something", i);

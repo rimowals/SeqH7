@@ -16,6 +16,7 @@
 #define LOOK_EDIT_MS 8000u          /* the same in ROLL, where notes are changed */
 #define HEAR_MS     250u            /* a note that was chosen or made sounds so long */
 #define BLINK_MS    250u
+#define FLASH_MS    400u
 #define KEY_VELOCITY 100u           /* keys on the screen */
 
 /* what the 8 fields show */
@@ -75,6 +76,8 @@ static int      cur_note = 60, grid_sel = 4;    /* of grids[], never "off" */
 /* JOB: bars from 0; last, bar -1 = the end of the pattern, the bar after the range; note -1 = all */
 static struct { int kind, first, last, note, bar; bool all; uint8_t part; uint32_t seed; } job = { .last = -1, .note = -1, .bar = -1 };
 static uint8_t  job_notes[128];
+static int      job_flash;                     /* 1 done, 2 not done, for FLASH_MS */
+static uint32_t job_flash_at;
 
 /* STEPS */
 static const uint8_t usual[10] = { 36, 38, 37, 42, 46, 50, 45, 49, 51, 39 };
@@ -1144,7 +1147,7 @@ static bool job_one(const clip_job_t *j, const seq_clip_t *c, uint8_t part, job_
     return true;
 }
 
-void pattern_execute(void)
+static bool job_execute(void)
 {
     uint8_t s, p;
     uint32_t changed = 0u, left = 0u;
@@ -1152,7 +1155,7 @@ void pattern_execute(void)
     const char *name = ui_job_name[job.kind];
     follow_choice();
     job_check();
-    if (!may_edit()) return;
+    if (!may_edit()) return false;
     chosen(&s, &p);
     clip_job_t j = job_setup();
     edit_batch_begin();
@@ -1163,21 +1166,21 @@ void pattern_execute(void)
         there = true;
         if (j.from >= c->length) continue;
         j.seed++;
-        if (!(job.kind == JOB_EXTRACT ? extract(&j, c, s, &r) : job_one(&j, c, i, &r))) { edit_batch_begin(); return; }
+        if (!(job.kind == JOB_EXTRACT ? extract(&j, c, s, &r) : job_one(&j, c, i, &r))) { edit_batch_begin(); return false; }
         if (r.changed != 0u || (job.kind != JOB_EXTRACT && r.length != c->length)) any = true;
         changed += r.changed;
         left += r.left;
     }
-    if (!there) { app_say("%s: there is no pattern here", name); return; }
+    if (!there) { app_say("%s: there is no pattern here", name); return false; }
     if (!any) {
         edit_batch_begin();
         if (left) app_say("%s: the notes would be too high or too low", name);
         else      app_say("%s: nothing to change there", name);
-        return;
+        return false;
     }
     char what[16];
     snprintf(what, sizeof what, "%s", name);
-    if (!edit_batch_done(s, what, for_all() ? seq_section_name(app_song(), s) : place(s, p))) { app_say("%s: %s", name, edit_error()); return; }
+    if (!edit_batch_done(s, what, for_all() ? seq_section_name(app_song(), s) : place(s, p))) { app_say("%s: %s", name, edit_error()); return false; }
     last.field = -1;
     job.seed += 100u;
     app_edited();
@@ -1185,6 +1188,13 @@ void pattern_execute(void)
     if (job.kind == JOB_INSERT || job.kind == JOB_DELETE) app_say("%s: %d bar%s, %s", name, (int)((j.to - j.from) / bar()), j.to - j.from > bar() ? "s" : "", for_all() ? "all parts" : place(s, p));
     else if (left)  app_say("%s: %lu changed, %lu would be too high or too low", name, (unsigned long)changed, (unsigned long)left);
     else            app_say("%s: %lu change%s, %s", name, (unsigned long)changed, changed == 1u ? "" : "s", for_all() ? "all parts" : place(s, p));
+    return true;
+}
+
+void pattern_execute(void)          /* EXECUTE blinks: DONE, or NOT DONE */
+{
+    job_flash = job_execute() ? 1 : 2;
+    job_flash_at = board_millis();
 }
 
 /* the fields */
@@ -1320,6 +1330,8 @@ static void job_model(ui_model_t *m)
     job_check();
     chosen(&s, &p);
     m->job = job.kind;
+    if (job_flash && (uint32_t)(board_millis() - job_flash_at) >= FLASH_MS) job_flash = 0;
+    m->job_flash = job_flash;
     m->job_help = jobs[job.kind].help;
     char *b = m->job_scope;
     size_t n = sizeof m->job_scope;
