@@ -16,6 +16,7 @@
 #include "ctl_map.h"
 #include "seq_record.h"
 #include "midi_in.h"
+#include "clip_job.h"
 #include "project.h"
 #include "song_edit.h"
 
@@ -1071,8 +1072,110 @@ static void test_record(void)
     free(r);
 }
 
+/* ---- jobs ---- */
+
+#define JBAR (4u * SEQ_PPQN)
+static seq_event_t job_in[4000], job_out[20000];
+static seq_clip_t  job_clip = { job_in, 0, 0 };
+static job_result_t job_do(job_kind_t k, uint32_t from, uint32_t to, int note, int32_t v, int32_t g, uint32_t target)
+{
+    clip_job_t j = { k, from, to, note, v, g, target, 1u };
+    job_result_t r = clip_job_run(&j, &job_clip, job_out);
+    CHECK(r.count <= clip_job_room(&j, &job_clip), "job %d: %u events in a room for %u", k, (unsigned)r.count, (unsigned)clip_job_room(&j, &job_clip));
+    for (uint32_t i = 0; i < r.count; i++) {
+        const seq_event_t *e = &job_out[i];
+        bool is = (e->status & 0xF0) == 0x90;
+        if (e->tick >= r.length || (i && e->tick < job_out[i - 1].tick) || (is && (e->gate == 0 || e->gate > r.length || e->d2 == 0 || e->d2 > 127)) || e->d1 > 127) {
+            CHECK(0, "job %d: event %u is wrong", k, (unsigned)i);
+            break;
+        }
+    }
+    return r;
+}
+
+static void test_jobs(void)
+{
+    static const seq_event_t some[] = {
+        { 0, 100, 0x90, 60, 100 }, { 115, 100, 0x90, 62, 80 }, { 480, 0, 0xB0, 1, 64 }, { 490, 200, 0x90, 60, 100 }, { 1910, 100, 0x90, 64, 50 },
+        { JBAR, 100, 0x90, 60, 100 }, { JBAR + 960, 100, 0x90, 126, 90 },
+    };
+    memcpy(job_in, some, sizeof some);
+    job_clip.count = 7;
+    job_clip.length = 2u * JBAR;
+    job_result_t r = job_do(JOB_QUANTIZE, 0, 2 * JBAR, -1, 120, 100, 0);
+    CHECK(r.count == 7 && r.changed == 3 && job_out[1].tick == 120 && job_out[3].tick == 480 && job_out[4].tick == JBAR, "quantize: %u, %u", (unsigned)r.count, (unsigned)r.changed);
+    r = job_do(JOB_QUANTIZE, 0, 2 * JBAR, -1, 120, 50, 0);
+    CHECK(job_out[1].tick == 117 && job_out[3].tick == 485 && r.length == 2 * JBAR, "half of the way: %u", (unsigned)job_out[3].tick);
+    r = job_do(JOB_TRANSPOSE, 0, 2 * JBAR, -1, 12, 0, 0);
+    CHECK(job_out[0].d1 == 72 && job_out[2].d1 == 1 && job_out[6].d1 == 126 && r.left == 1 && r.changed == 5, "transpose");
+    r = job_do(JOB_TRANSPOSE, 0, JBAR, 60, -1, 0, 0);
+    CHECK(r.changed == 2 && job_out[0].d1 == 59 && job_out[1].d1 == 62 && job_out[5].d1 == 60, "one note in one bar");
+    r = job_do(JOB_VELOCITY, 0, JBAR, -1, 10, 50, 0);
+    CHECK(job_out[0].d2 == 60 && job_out[5].d2 == 100, "velocity %u", job_out[0].d2);
+    r = job_do(JOB_GATE, 0, JBAR, -1, 0, 50, 0);
+    CHECK(job_out[3].gate == 100 && job_out[5].gate == 100, "gate");
+    r = job_do(JOB_COPY, 0, JBAR, -1, 2, 0, JBAR);
+    CHECK(r.length == 3 * JBAR && r.count == 15 && job_out[5].tick == JBAR && job_out[5].d1 == 60 && job_out[14].tick == 2 * JBAR + 1910, "copy: %u", (unsigned)r.count);
+    r = job_do(JOB_INSERT, JBAR, 2 * JBAR, -1, 0, 0, 0);
+    CHECK(r.length == 3 * JBAR && r.count == 7 && job_out[5].tick == 2 * JBAR, "insert");
+    r = job_do(JOB_DELETE, 0, JBAR, -1, 0, 0, 0);
+    CHECK(r.length == JBAR && r.count == 2 && job_out[0].tick == 0 && job_out[1].tick == 960, "delete");
+    r = job_do(JOB_SHIFT, 0, JBAR, -1, 20, 0, 0);
+    CHECK(job_out[0].tick == 10 && job_out[0].d1 == 64 && job_out[1].tick == 20 && job_out[5].tick == JBAR, "shift goes round");
+    r = job_do(JOB_SHIFT, 0, JBAR, -1, -115, 0, 0);
+    CHECK(job_out[0].tick == 0 && job_out[0].d1 == 62, "shift back");
+    r = job_do(JOB_CLEAR, 0, JBAR, -1, 1, 0, 0); CHECK(r.count == 3 && job_out[0].status == 0xB0, "clear notes");
+    r = job_do(JOB_CLEAR, 0, JBAR, -1, 2, 0, 0); CHECK(r.count == 6, "clear controllers");
+    r = job_do(JOB_CLEAR, 0, 2 * JBAR, -1, 0, 0, 0); CHECK(r.count == 0 && r.length == 2 * JBAR, "clear all");
+    r = job_do(JOB_CRESCENDO, 0, 2 * JBAR, -1, 50, 100, 0);
+    CHECK(job_out[0].d2 == 50 && job_out[5].d2 == 75, "crescendo %u %u", job_out[0].d2, job_out[5].d2);
+    clip_job_t j = { JOB_EXTRACT, 0, 2 * JBAR, 60, 0, 0, 0, 0 };
+    r = clip_job_merge(&j, &job_clip, NULL, job_out);
+    CHECK(r.count == 3 && r.changed == 3 && r.length == 2 * JBAR && clip_job_notes(&j, &job_clip) == 3, "extract");
+
+    /* two notes of a pitch that meet at one tick become one, the louder */
+    job_in[0] = (seq_event_t){ 0, 50, 0x90, 60, 70 };
+    job_in[1] = (seq_event_t){ 20, 90, 0x90, 60, 110 };
+    job_in[2] = (seq_event_t){ 30, 90, 0x90, 61, 90 };
+    job_clip.count = 3;
+    r = job_do(JOB_QUANTIZE, 0, JBAR, -1, 120, 100, 0);
+    CHECK(r.count == 2 && job_out[0].d1 == 60 && job_out[0].d2 == 110 && job_out[1].d1 == 61, "notes that meet: %u", (unsigned)r.count);
+
+    /* many events in any order of size: nothing is lost, what is at one tick keeps its order */
+    unsigned seed = 5;
+    for (int round = 0; round < 300; round++) {
+#define RND(n) (seed = seed * 1103515245u + 12345u, (seed >> 16) % (n))
+        uint32_t n = round < 290 ? RND(60) : 4000u, t = 0;
+        for (uint32_t i = 0; i < n; i++) {
+            t += RND(n < 100 ? 300 : 4);
+            if (t >= 4 * JBAR) t = 4 * JBAR - 1;
+            bool note = RND(4) != 0;
+            job_in[i] = (seq_event_t){ t, note ? 1 + RND(500) : 0, (uint8_t)(note ? 0x90 : 0xB0), (uint8_t)(note ? RND(128) : 1), (uint8_t)(note ? 1 + RND(127) : i & 127) };
+        }
+        job_clip.count = (uint16_t)n;
+        job_clip.length = 4 * JBAR;
+        uint32_t from = RND(4) * JBAR, to = from + (1 + RND(3)) * JBAR;
+        for (int k = 0; k < JOB_EXTRACT; k++) {
+            static const uint16_t grids[] = { 480, 240, 160, 120, 80, 60 };
+            int32_t v = k == JOB_QUANTIZE ? grids[RND(6)] : k == JOB_COPY ? 1 + (int32_t)RND(3) : k == JOB_SHIFT ? (int32_t)RND(4000) - 2000 : k == JOB_CLEAR ? (int32_t)RND(3) : (int32_t)RND(60);
+            (void)job_do((job_kind_t)k, from, to, RND(5) ? -1 : 60, v, 1 + (int32_t)RND(150), RND(6) * JBAR);
+        }
+        r = job_do(JOB_SHIFT, 0, 4 * JBAR, -1, (int32_t)RND(8000), 0, 0);
+        uint32_t cc = 0, had = 0;
+        for (uint32_t i = 0; i < n; i++) if (job_in[i].status == 0xB0) had++;
+        for (uint32_t i = 0; i < r.count; i++) {
+            if (job_out[i].status != 0xB0) continue;
+            cc++;
+            if (i && job_out[i - 1].status == 0xB0 && job_out[i - 1].tick == job_out[i].tick && n < 100 && job_out[i - 1].d2 > job_out[i].d2) CHECK(0, "order in round %d", round);
+        }
+        CHECK(cc == had, "controllers: %u of %u", (unsigned)cc, (unsigned)had);
+    }
+}
+
+
 int main(void)
 {
+    test_jobs();
     test_midi_parser();
     test_record();
     test_tempo();

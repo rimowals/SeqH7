@@ -62,6 +62,12 @@ seq_event_t      *edit_clip_space(uint32_t events);
 const seq_clip_t *edit_clip_done(uint32_t events, uint32_t length);
 void              edit_keep_clip(uint8_t slot, const seq_clip_t *clip);
 
+/* New patterns for several parts of a section in one step: edit_batch() for each
+ * (edit_clip_space() leaves them alone), then edit_batch_done(). */
+void edit_batch_begin(void);                /* forgets what was not used */
+void edit_batch(uint8_t part, const seq_clip_t *clip);
+bool edit_batch_done(uint8_t section, const char *what, const char *name);
+
 /* Parts. `values` gives all but the name and the mute. */
 bool    edit_set_part(uint8_t part, const seq_part_t *values, const char *what);
 bool    edit_set_part_name(uint8_t part, const char *name);
