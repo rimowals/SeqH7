@@ -317,7 +317,26 @@ UNDO. Działa też w czasie grania, ale nie w czasie nagrywania.
 - Klawisze: strzałki wybierają kafel, `[ ]` i `+ −` pola, Enter wykonuje.
 - Po EXECUTE przycisk mruga przez 0,4 s: DONE (zmieniono) albo NOT DONE (nic nie zmieniono, powód w komunikacie).
 
-- Nie ma jeszcze: zaznaczania wielu nut, nagrywania krokowego, punch od taktu do taktu, widoku LIST.
+**Lista zdarzeń** (widok LIST): wszystkie zdarzenia patternu z dokładnymi wartościami, jedno w wierszu (11 na ekranie):
+nuty, CC, program, pitch bend, pressure i poly aftertouch. Wybrane zdarzenie jest podświetlone, zielony znak przy
+wierszu pokazuje, co właśnie zagrało; w czasie grania lista idzie za muzyką, chyba że ktoś ją przewinął.
+
+- Pola: TYPE, POSITION, NOTE / CONTROL / PROGRAM / BEND, VELOCITY / VALUE, LENGTH (tylko nuty), QUANTIZE, FILTER, STEP.
+  Nazwy pól 3 i 4 zależą od rodzaju zdarzenia; pole, którego zdarzenie nie ma, jest wygaszone.
+- TYPE zmienia rodzaj zdarzenia, a wartości, które znaczą to samo, zostają (nuta E2 120 → CC 40 = 120).
+  Powrót do nuty przywraca jej dynamikę i długość. Na pustej liście TYPE mówi, co zrobi INSERT.
+- POSITION i LENGTH zmieniają się o STEP: 1 tick, 10 ticks, 1/32, 1/16T, 1/16 (domyślnie), 1/8, 1/4 albo takt.
+  LENGTH pokazuje tiki (480 na ćwierćnutę).
+- FILTER pokazuje tylko jeden rodzaj: notes, no notes, CC, program, P.bend, pressure (z poly AT).
+- INSERT wstawia kopię wybranego zdarzenia o STEP później, DELETE je usuwa. Na dotyk: przytrzymaj wiersz,
+  w MENU są „Insert event” i „Delete event”. Program change i CC w tym samym miejscu co nuty stoją przed nimi.
+- Klawisze: ↑ ↓ zdarzenie (Shift: strona), ← → pierwsze zdarzenie poprzedniego / następnego taktu, Home / End,
+  Insert, Delete; `[ ]` i `+ −` pola, Enter lista wartości. Przesunięcie palcem w górę lub w dół przewija listę.
+- Kursor jest wspólny z ROLL i STEPS: nuta wybrana w LIST jest pod kursorem w ROLL i odwrotnie.
+- Kręcenie jednym pokrętłem przez sekundę to jeden krok UNDO; po UNDO wybrane jest najbliższe zdarzenie.
+- Suwaki w LIST nic nie robią. Nie ma jeszcze SysEx (silnik go jeszcze nie przechowuje) ani nazw programów.
+
+- Nie ma jeszcze: zaznaczania wielu nut, nagrywania krokowego, punch od taktu do taktu.
 
 ### Ekran PARTS
 
@@ -405,6 +424,7 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | PARTS: partia | wybór; „+ NEW” = nowa partia | menu |
 | PARTS: przesunięcie palcem po partiach | w lewo / w prawo = bank partii | – |
 | PARTS: pole u góry | staje się aktywne (MUTE przełącza); przeciąganie zmienia wartość | lista do wyboru |
+| PATTERN, LIST: wiersz | wybór zdarzenia; przesunięcie palcem przewija listę | wybór i menu (Insert / Delete event) |
 | UNDO | cofnij | ponów |
 | MENU | otwórz / zamknij menu | – |
 | BACK | zamknij pytanie, menu albo warstwę, potem wróć do PLAY | – |

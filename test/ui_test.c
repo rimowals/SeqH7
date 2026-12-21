@@ -1665,6 +1665,82 @@ static void test_play_fx_screen(void)
     tap(750, 450);
 }
 
+static ui_model_t list_m;
+static const ui_model_t *list_now(void) { memset(&list_m, 0, sizeof list_m); pattern_model(&list_m); return &list_m; }
+static const char *list_where(void) { const ui_model_t *m = list_now(); return m->pat_list_sel < 0 ? "" : m->pat_list_rows[m->pat_list_sel].where; }
+
+static void test_list_screen(void)
+{
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(20);
+    tap(224, 450); run(5); sections_choose_pattern(0, 0); run(5);
+    tap(750, 130); run(5);                                          /* ROLL, then LIST */
+    tap(750, 226); run(5);
+    const ui_model_t *m = list_now();
+    CHECK(m->pat_list && m->pat_list_total == 16 && m->pat_list_count == UI_LIST_ROWS && m->pat_list_sel == 0, "16 notes, the first chosen");
+    CHECK(strcmp(m->pat_list_rows[0].type, "note") == 0 && strcmp(m->pat_list_rows[0].value, "E2") == 0
+          && strcmp(m->pat_list_rows[0].velocity, "120") == 0 && strcmp(m->pat_list_rows[0].length, "240") == 0, "a row");
+    CHECK(strcmp(m->pat_label[2], "NOTE") == 0 && strcmp(m->pat_label[3], "VELOCITY") == 0, "labels of a note");
+
+    key(0x51, 0); CHECK(strcmp(list_where(), "1.2.000") == 0, "down: %s", list_where());
+    const seq_clip_t *was = pattern_of(0, 0);
+    field_to(3, 5); field_to(3, 1);
+    CHECK(pattern_of(0, 0)->events[1].d2 == 126u, "velocity %u", pattern_of(0, 0)->events[1].d2);
+    key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 0) == was, "turns of a knob = one undo step");
+
+    field_to(1, 1); CHECK(pattern_of(0, 0)->events[1].tick == SEQ_PPQN + SEQ_PPQN / 4u, "POSITION moves by STEP 1/16");
+    CHECK(strcmp(list_where(), "1.2.120") == 0, "it stays chosen: %s", list_where());
+    key(0x1D, 0x01); run(5);
+
+    field_to(0, 4);                                                 /* TYPE: a CC with the values of the note */
+    const seq_event_t *e = &pattern_of(0, 0)->events[1];
+    CHECK(e->status == 0xB0u && e->d1 == 40u && e->d2 == 120u && e->gate == 0u, "CC %02X %u %u", e->status, e->d1, e->d2);
+    m = list_now();
+    CHECK(strcmp(m->pat_label[2], "CONTROL") == 0 && strcmp(m->pat_label[3], "VALUE") == 0 && m->pat_later[4], "labels of a CC");
+    CHECK(strcmp(m->pat_list_rows[1].type, "CC 40") == 0, "type %s", m->pat_list_rows[1].type);
+    pattern_param(4); SAYS("LENGTH: a CC has none");
+    field_to(0, -4); e = &pattern_of(0, 0)->events[1];
+    CHECK(e->status == 0x90u && e->d2 == 120u && e->gate == SEQ_PPQN / 2u, "back to the note as it was");
+    key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 0) == was, "one undo step");
+
+    field_to(0, 4); field_to(1, -4);                                /* a CC on the position of a note: before it */
+    CHECK(pattern_of(0, 0)->events[0].status == 0xB0u && pattern_of(0, 0)->events[1].tick == 0u, "the CC first");
+    key(0x1D, 0x01); run(5); key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 0) == was, "two fields, two undo steps");
+    key(0x4A, 0); key(0x51, 0);
+
+    key(0x49, 0); SAYS("Inserted: E2 at 1.2.120");
+    CHECK(pattern_of(0, 0)->count == 17u && strcmp(list_where(), "1.2.120") == 0, "a copy, STEP later");
+    key(0x4C, 0); SAYS("Deleted: E2 at 1.2.120");
+    CHECK(pattern_of(0, 0)->count == 16u && strcmp(list_where(), "1.3.000") == 0, "the next one is chosen");
+
+    key(0x4D, 0); m = list_now();
+    CHECK(m->pat_list_first == 5 && m->pat_list_sel == UI_LIST_ROWS - 1 && strcmp(list_where(), "4.4.000") == 0, "End");
+    key(0x50, 0); CHECK(strcmp(list_where(), "3.1.000") == 0, "left: a bar back, %s", list_where());
+    key(0x4A, 0); CHECK(list_now()->pat_list_first == 0 && strcmp(list_where(), "1.1.000") == 0, "Home");
+    tap(100, UI_LIST_Y + UI_LIST_H * 3 + 10); CHECK(strcmp(list_where(), "1.4.000") == 0, "a row is tapped");
+    check_screen("l0-list"); resync();
+
+    tap(750, 130); run(5); m = list_now();                          /* the cursor of ROLL is on that note */
+    CHECK(!m->pat_list && m->pat_cur_tick == 3u * SEQ_PPQN && m->pat_sel == 3, "ROLL: the same note");
+    key(0x4F, 0); tap(750, 226); run(5); CHECK(strcmp(list_where(), "2.1.000") == 0, "and back: %s", list_where());
+
+    hold(100, UI_LIST_Y + 10, 650); up(); run(5);                   /* hold a row: the menu, Insert event */
+    tap(100, 80); run(5); SAYS("Inserted: E2 at 1.1.120");
+    key(0x1D, 0x01); run(5);
+
+    field_list(6, 3); m = list_now();                               /* FILTER: CC */
+    CHECK(m->pat_list_total == 0 && strcmp(m->pat_list_note, "Nothing of this kind: FILTER shows the others") == 0, "no CC");
+    pattern_param(1); SAYS("POSITION: there is no event, INSERT makes one");
+    field_list(6, 0);
+    sections_choose_pattern(0, 12); run(5);
+    CHECK(strcmp(list_now()->pat_list_note, "This part is empty: INSERT makes it, with a note") == 0, "an empty part");
+    CHECK(list_now()->pat_list, "LIST stays for another part");
+    sections_choose_pattern(0, 0); run(5); tap(750, 130); run(5);
+    tap(750, 450);
+}
+
 
 int main(int argc, char **argv)
 {
@@ -1684,6 +1760,7 @@ int main(int argc, char **argv)
     test_steps();
     test_job_screen();
     test_play_fx_screen();
+    test_list_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

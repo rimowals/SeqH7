@@ -25,9 +25,10 @@ typedef enum {
     F_NOTE, F_POSITION, F_GATE, F_STRENGTH, F_GRID, F_PAINT,
     F_VOICE, F_VOICE_NOTE, F_ACCENT, F_FADER,
     F_JOB, F_JOB_FROM, F_JOB_TO, F_JOB_PARTS, F_JOB_NOTES, F_JOB_VALUE, F_JOB_STRENGTH, F_JOB_TARGET, F_UNUSED,
-    F_PLAY_QUANT, F_SWING
+    F_PLAY_QUANT, F_SWING,
+    F_TYPE, F_EV_POS, F_EV_D1, F_EV_D2, F_EV_GATE, F_FILTER, F_STEP
 } field_t;
-static const struct { field_t f; const char *label; } rows[4][8] = {
+static const struct { field_t f; const char *label; } rows[5][8] = {
     {   { F_NOTE, "NOTE" }, { F_POSITION, "POSITION" }, { F_GATE, "LENGTH" }, { F_STRENGTH, "VELOCITY" },
         { F_PLAY_QUANT, "QUANTIZE" }, { F_GRID, "GRID" }, { F_BAR, "BAR" }, { F_VIEW, "VIEW" } },
     {   { F_MODE, "MODE" }, { F_COUNT, "COUNT-IN" }, { F_QUANT, "IN QUANT." }, { F_LENGTH, "LENGTH" },
@@ -36,6 +37,8 @@ static const struct { field_t f; const char *label; } rows[4][8] = {
         { F_PLAY_QUANT, "QUANTIZE" }, { F_GRID, "GRID" }, { F_BAR, "BAR" }, { F_SWING, "SWING" } },
     {   { F_JOB, "JOB" }, { F_JOB_FROM, "FROM" }, { F_JOB_TO, "TO" }, { F_JOB_PARTS, "PARTS" },
         { F_JOB_NOTES, "DRUMS" }, { F_JOB_VALUE, "VALUE" }, { F_JOB_STRENGTH, "STRENGTH" }, { F_JOB_TARGET, "TARGET" } },
+    {   { F_TYPE, "TYPE" }, { F_EV_POS, "POSITION" }, { F_EV_D1, "NOTE" }, { F_EV_D2, "VELOCITY" },
+        { F_EV_GATE, "LENGTH" }, { F_PLAY_QUANT, "QUANTIZE" }, { F_FILTER, "FILTER" }, { F_STEP, "STEP" } },
 };
 
 static const struct { const char *name; uint16_t ticks; } grids[] = {
@@ -62,7 +65,7 @@ static bool rec_click = true;
 
 /* the view */
 static int      view = UI_PV_ROLL, notes_view = UI_PV_ROLL;     /* RECORD keeps the notes as they were */
-static int      column[4];                      /* the chosen field of each row */
+static int      column[5];                      /* the chosen field of each row */
 static uint8_t  shown_section = SEQ_NONE, shown_part = SEQ_NONE;
 static int      page, top = 71;                 /* top = the note of the upper row */
 static uint32_t looked_at;                      /* a page was turned by hand */
@@ -97,6 +100,19 @@ static int      new_velocity = KEY_VELOCITY;
 static int      heard = -1;
 static uint32_t heard_at;
 
+/* LIST: the chosen event is found again by what it is (list_find); the rows begin at list_top */
+enum { K_NOTE = 0, K_CC, K_PROGRAM, K_BEND, K_PRESSURE, K_POLY, KINDS };
+static const char *const kind_name[KINDS] = { "note", "CC", "program", "P.bend", "pressure", "poly AT" };
+static const uint8_t kind_status[KINDS] = { 0x90u, 0xB0u, 0xC0u, 0xE0u, 0xD0u, 0xA0u };
+static const char *const filter_name[7] = { "all", "notes", "no notes", "CC", "program", "P.bend", "pressure" };
+static const struct { const char *name; uint16_t ticks; } list_steps[] = {        /* 0 = a bar */
+    { "1 tick", 1u }, { "10 ticks", 10u }, { "1/32", SEQ_PPQN / 8u }, { "1/16T", SEQ_PPQN / 6u },
+    { "1/16", SEQ_PPQN / 4u }, { "1/8", SEQ_PPQN / 2u }, { "1/4", SEQ_PPQN }, { "1 bar", 0u },
+};
+#define LIST_STEPS (int)(sizeof list_steps / sizeof list_steps[0])
+static int         list_filter, list_step = 4, list_top, list_kind;    /* list_kind: what INSERT makes in an empty list */
+static seq_event_t list_ev = { 0u, SEQ_PPQN / 4u, 0x90u, 60u, KEY_VELOCITY };
+
 /* the last change: a knob that turns on changes what it began with, in one undo step */
 static struct {
     int field;
@@ -104,7 +120,7 @@ static struct {
     const seq_song_t *version;
     uint32_t at;
     int index;                                  /* the note in `source`, and as it is now */
-    seq_event_t event;
+    seq_event_t event, first;                   /* first: as it was in `source` */
 } last = { .field = -1 };
 static struct { int field, sum; value_source_t from; } turn;
 
@@ -171,6 +187,9 @@ static void find_voices(void);
 static const char *voice_name(int note);
 static void clear_step(void);
 static bool job_uses(field_t f);
+static bool lists_on(void);
+static void list_insert(void);
+static void list_delete(void);
 
 static bool is_note(const seq_event_t *e) { return (e->status & 0xF0u) == 0x90u && e->d2 != 0u; }
 
@@ -467,7 +486,7 @@ static void follow_choice(void)                 /* another pattern: the view and
     uint8_t s, p;
     chosen(&s, &p);
     if (s == shown_section && p == shown_part) return;
-    if (p != shown_part && p < app_song()->part_count) {            /* drums are best in STEPS */
+    if (p != shown_part && p < app_song()->part_count && notes_view != UI_PV_LIST) {      /* drums are best in STEPS */
         notes_view = drums(p) ? UI_PV_STEPS : UI_PV_ROLL;
         if (pattern_edits()) view = notes_view;
     }
@@ -478,6 +497,9 @@ static void follow_choice(void)                 /* another pattern: the view and
     page = 0;
     looked = false;
     voice_top = 0;
+    list_top = 0;
+    list_ev.tick = 0u;
+    list_ev.status = 0u;                        /* none: LIST chooses the first event */
     find_notes();
     cur_tick = 0u;
     cur_note = top - UI_ROLL_ROWS + 1;          /* C of the empty rows */
@@ -564,18 +586,23 @@ static bool keep(uint32_t events, uint32_t length, const char *what, bool join)
 }
 
 /* The pattern `from` without event `drop` (-1 = none) and with `add` (NULL = none). A note takes the
- * place of one that begins where it does and ends one that still sounds. */
+ * place of one that begins where it does and ends one that still sounds. `add` stays where `drop`
+ * was when it has the same position; otherwise it comes after the events there, but before their
+ * notes when it is not a note itself (a program change before the notes it is for). */
 static bool change_note(const seq_clip_t *from, int drop, const seq_event_t *add, const char *what, bool join)
 {
     uint32_t count = from ? from->count : 0u, n = 0u, length = length_of(from);
-    bool put_in = add == 0;
+    bool put_in = add == 0, note = add && is_note(add), same = add && drop >= 0 && from->events[drop].tick == add->tick;
     seq_event_t *out = edit_clip_space(count + 1u);
     if (out == 0) { app_say("PATTERN: %s", edit_error()); return false; }
     for (uint32_t i = 0; i < count; i++) {
         seq_event_t e = from->events[i];
+        if (!put_in && (same ? (int)i == drop : e.tick > add->tick || (e.tick == add->tick && !note && is_note(&e)))) {
+            out[n++] = *add;
+            put_in = true;
+        }
         if ((int)i == drop) continue;
-        if (!put_in && e.tick > add->tick) { out[n++] = *add; put_in = true; }
-        if (add && is_note(&e) && e.d1 == add->d1) {
+        if (note && is_note(&e) && e.d1 == add->d1) {
             if (e.tick == add->tick) continue;
             if (e.tick < add->tick && e.tick + e.gate > add->tick) e.gate = add->tick - e.tick;
         }
@@ -646,6 +673,7 @@ void pattern_toggle(void)
 void pattern_insert(void)
 {
     follow_choice();
+    if (lists_on())        { list_insert(); return; }
     if (under() >= 0) app_say("There is a note here"); else insert_note();
     show_cursor();
 }
@@ -653,6 +681,7 @@ void pattern_insert(void)
 void pattern_delete(void)
 {
     follow_choice();
+    if (lists_on())        { list_delete(); return; }
     if (steps_on() && under() >= 0) clear_step(); else delete_note();
     show_cursor();
 }
@@ -960,6 +989,7 @@ void pattern_step_row(int r, int x)
 void pattern_fader(int i, int v)
 {
     follow_choice();
+    if (lists_on()) return;                     /* no steps there */
     const seq_clip_t *c = clip();
     uint32_t from = cell(), n = 0u;
     if (steps_on()) from -= (from / grid() % (uint32_t)steps_shown()) % 8u * grid();
@@ -982,6 +1012,455 @@ void pattern_fader(int i, int v)
     last.field = F_FADER;
     look(page);
     app_say("VELOCITY: %d, %s at %s", v, voice_name(cur_note), where(from));
+}
+
+/* ---- LIST: every event with its exact values ---------------------------------------- */
+
+static bool lists_on(void) { return notes_view == UI_PV_LIST; }
+bool pattern_lists(void) { return view == UI_PV_LIST; }
+
+static int kind_of(const seq_event_t *e)        /* -1 = not shown: note-offs, system messages */
+{
+    for (int k = 0; k < KINDS; k++) if ((e->status & 0xF0u) == kind_status[k]) return k == K_NOTE && e->d2 == 0u ? -1 : k;
+    return -1;
+}
+
+static bool listed(const seq_event_t *e)
+{
+    static const int8_t want[7] = { -1, K_NOTE, -2, K_CC, K_PROGRAM, K_BEND, K_PRESSURE };
+    int k = kind_of(e), w = want[list_filter];
+    if (k < 0) return false;
+    if (w == -1) return true;
+    if (w == -2) return k != K_NOTE;
+    return k == w || (w == K_PRESSURE && k == K_POLY);
+}
+
+static int bend_of(const seq_event_t *e) { return (int)((e->d2 & 127u) << 7 | (e->d1 & 127u)) - 8192; }
+static void set_bend(seq_event_t *e, int v)
+{
+    v = v < -8192 ? 0 : v > 8191 ? 16383 : v + 8192;
+    e->d1 = (uint8_t)(v & 127);
+    e->d2 = (uint8_t)(v >> 7);
+}
+
+static uint32_t list_step_ticks(void) { return list_steps[list_step].ticks ? list_steps[list_step].ticks : bar(); }
+
+/* The chosen event; when it is not there any more (undo, FILTER), the nearest one, of the same kind
+ * if there are more at one place. -1 = none. */
+static int list_find(void)
+{
+    const seq_clip_t *c = clip();
+    int best = -1;
+    uint64_t away = UINT64_MAX;
+    for (uint32_t i = 0; c && i < c->count; i++) {
+        const seq_event_t *e = &c->events[i];
+        if (!listed(e)) continue;
+        if (e->tick == list_ev.tick && e->status == list_ev.status && e->d1 == list_ev.d1) return (int)i;
+        uint64_t d = 2u * (uint64_t)(e->tick > list_ev.tick ? e->tick - list_ev.tick : list_ev.tick - e->tick) + (e->status != list_ev.status);
+        if (d < away) { away = d; best = (int)i; }
+    }
+    return best;
+}
+
+static int list_total(void)
+{
+    const seq_clip_t *c = clip();
+    int n = 0;
+    for (uint32_t i = 0; c && i < c->count; i++) if (listed(&c->events[i])) n++;
+    return n;
+}
+
+static int list_rank(int i)                     /* its row in the whole list */
+{
+    const seq_clip_t *c = clip();
+    int n = 0;
+    for (int k = 0; c && k < i; k++) if (listed(&c->events[k])) n++;
+    return n;
+}
+
+static int list_nth(int row)                    /* the event of the row, -1 = none */
+{
+    const seq_clip_t *c = clip();
+    for (uint32_t i = 0; c && i < c->count; i++) if (listed(&c->events[i]) && row-- == 0) return (int)i;
+    return -1;
+}
+
+static void list_scroll_to(int row)             /* that row is in sight */
+{
+    if (row < list_top) list_top = row;
+    if (row >= list_top + UI_LIST_ROWS) list_top = row - UI_LIST_ROWS + 1;
+}
+
+static void list_clamp(void)
+{
+    int most = list_total() - UI_LIST_ROWS;
+    if (list_top > most) list_top = most;
+    if (list_top < 0) list_top = 0;
+}
+
+/* The cursor of ROLL and STEPS goes with it: a note is the same one there. */
+static void list_choose(int i, bool sound)
+{
+    const seq_event_t *e = &clip()->events[i];
+    list_ev = *e;
+    cur_tick = e->tick;
+    if (kind_of(e) == K_NOTE || kind_of(e) == K_POLY) cur_note = e->d1 & 127u;
+    list_scroll_to(list_rank(i));
+    looked = true;
+    looked_at = board_millis();
+    if (sound && kind_of(e) == K_NOTE) hear(e->d1, e->d2);
+}
+
+/* the chosen event at the cursor of ROLL or STEPS */
+static void list_from_cursor(void)
+{
+    const seq_clip_t *c = clip();
+    int i = under(), next = -1;
+    for (uint32_t k = 0; i < 0 && c && k < c->count; k++) {
+        if (!listed(&c->events[k])) continue;
+        if (c->events[k].tick >= cell()) { i = (int)k; break; }
+        next = (int)k;
+    }
+    if (i < 0) i = next;
+    if (i >= 0 && listed(&c->events[i])) list_choose(i, false);
+}
+
+void pattern_list_move(int by)
+{
+    follow_choice();
+    int n = list_total(), i = list_find();
+    if (n == 0 || i < 0) return;
+    int r = list_rank(i) + by;
+    list_choose(list_nth(r < 0 ? 0 : r >= n ? n - 1 : r), true);
+}
+
+void pattern_list_bar(int dir)                  /* the first event of the next or the last bar */
+{
+    follow_choice();
+    const seq_clip_t *c = clip();
+    int i = list_find();
+    if (i < 0) return;
+    int64_t b = (int64_t)(c->events[i].tick / bar()) + dir;
+    uint32_t from = b < 0 ? 0u : (uint32_t)b * bar();
+    for (uint32_t k = 0; k < c->count; k++) {
+        if (!listed(&c->events[k]) || c->events[k].tick < from) continue;
+        if (dir > 0 && (int)k <= i) continue;
+        list_choose((int)k, true);
+        return;
+    }
+}
+
+void pattern_list_end(int dir)
+{
+    follow_choice();
+    int n = list_total();
+    if (n) list_choose(list_nth(dir < 0 ? 0 : n - 1), true);
+}
+
+void pattern_list_scroll(int by)
+{
+    follow_choice();
+    list_top += by;
+    list_clamp();
+    looked = true;
+    looked_at = board_millis();
+}
+
+bool pattern_list_tap(int row)
+{
+    follow_choice();
+    int i = list_nth(list_top + row);
+    if (i < 0) return false;
+    list_choose(i, true);
+    return true;
+}
+
+static seq_event_t new_event(int kind, uint32_t tick)
+{
+    seq_event_t e = { tick, 0u, kind_status[kind], 0u, 0u };
+    switch (kind) {
+    case K_NOTE:     e.gate = new_gate; e.d1 = (uint8_t)cur_note; e.d2 = (uint8_t)new_velocity; break;
+    case K_CC:       e.d1 = 7u; e.d2 = 100u; break;
+    case K_BEND:     set_bend(&e, 0); break;
+    case K_PRESSURE: e.d1 = 64u; break;
+    case K_POLY:     e.d1 = (uint8_t)cur_note; e.d2 = 64u; break;
+    default:         break;
+    }
+    return e;
+}
+
+/* What TYPE makes of an event: the values that mean the same stay. */
+static seq_event_t convert(const seq_event_t *from, int kind)
+{
+    int was = kind_of(from);
+    bool two = was == K_NOTE || was == K_CC || was == K_POLY;               /* has a second value */
+    uint8_t one = was == K_BEND ? 64u : from->d1 & 127u, other = two ? from->d2 & 127u : 64u;
+    seq_event_t e = new_event(kind, from->tick);
+    if (kind == was) return *from;
+    switch (kind) {
+    case K_NOTE:     if (was != K_BEND) e.d1 = one; if (two && other) e.d2 = other; break;
+    case K_CC:       e.d1 = was == K_BEND ? 1u : one; e.d2 = other; break;
+    case K_PROGRAM:  e.d1 = one; break;
+    case K_PRESSURE: e.d1 = two ? other : one; break;
+    case K_POLY:     if (was != K_BEND) e.d1 = one; e.d2 = two ? other : one; break;
+    default:         break;
+    }
+    return e;
+}
+
+static const char *event_name(const seq_event_t *e)     /* "C3", "CC 7", "program 33" */
+{
+    static char t[24];
+    switch (kind_of(e)) {
+    case K_NOTE:    return voice_name(e->d1);
+    case K_CC:      snprintf(t, sizeof t, "CC %u", e->d1); return t;
+    case K_PROGRAM: snprintf(t, sizeof t, "program %u", e->d1 + 1u); return t;
+    case K_POLY:    snprintf(t, sizeof t, "poly AT %s", ui_note_name(e->d1 & 127u)); return t;
+    default:        return kind_name[kind_of(e) < 0 ? 0 : kind_of(e)];
+    }
+}
+
+static void list_insert(void)                   /* a copy of the chosen event, STEP later */
+{
+    uint8_t s, p;
+    chosen(&s, &p);
+    bool part = p >= app_song()->part_count;
+    if (part && (rec.state == REC_ON || !make_part())) return;
+    const seq_clip_t *c = clip();
+    uint32_t length = length_of(c);
+    int i = list_find();
+    seq_event_t e = i >= 0 ? c->events[i] : new_event(list_kind, cur_tick < length ? cur_tick : 0u);
+    if (i >= 0 && e.tick + list_step_ticks() < length) e.tick += list_step_ticks();
+    if (e.gate > length) e.gate = length;
+    if (!may_edit()) return;
+    last.field = -1;
+    if (!change_note(c, -1, &e, "event in", part)) return;
+    list_ev = e;
+    if (list_find() >= 0) list_choose(list_find(), true);
+    app_say("Inserted: %s at %s", event_name(&e), where(e.tick));
+}
+
+static void list_delete(void)
+{
+    int i = list_find();
+    if (i < 0) { app_say("There is no event here"); return; }
+    if (!may_edit()) return;
+    const seq_clip_t *c = clip();
+    seq_event_t e = c->events[i];
+    int r = list_rank(i), next = list_nth(r + 1) >= 0 ? list_nth(r + 1) : list_nth(r - 1);
+    last.field = -1;
+    if (next >= 0) list_ev = c->events[next];
+    if (!change_note(c, i, 0, "event in", false)) return;
+    app_say("Deleted: %s at %s", event_name(&e), where(e.tick));
+}
+
+/* The fields of the chosen event. As in set_note(): turning on changes what it began with. */
+static void set_event(field_t f, int v)
+{
+    const seq_clip_t *c = clip();
+    int i = list_find();
+    if (f == F_TYPE && i < 0) { list_kind = v; app_say("TYPE: INSERT makes a %s", kind_name[v]); return; }
+    if (i < 0) return;
+    const seq_event_t *now = &c->events[i];
+    bool on = last.field == (int)f && last.made == c && last.version == app_song() && (uint32_t)(board_millis() - last.at) < JOIN_MS
+           && memcmp(now, &last.event, sizeof *now) == 0;
+    if (!may_edit()) return;
+    if (!on) {
+        last.source = c;
+        last.index = i;
+        last.event = last.first = *now;
+    }
+    uint32_t length = length_of(c), step = list_step_ticks();
+    seq_event_t e = last.event;
+    switch (f) {
+    case F_TYPE:     e = convert(&last.first, v); e.tick = last.event.tick; break;
+    case F_EV_POS:   e.tick = (uint32_t)v * step + e.tick % step; break;
+    case F_EV_D1:    if (kind_of(&e) == K_BEND) set_bend(&e, v * 64 - 8192); else e.d1 = (uint8_t)v; break;
+    case F_EV_D2:    e.d2 = (uint8_t)(kind_of(&e) == K_NOTE ? v + 1 : v); break;
+    case F_EV_GATE:  e.gate = (uint32_t)v * step + e.gate % step; if (e.gate == 0u) e.gate = step; if (e.gate > length) e.gate = length; break;
+    default:         break;
+    }
+    if (e.tick >= length) return;
+    if (kind_of(&e) == K_NOTE) {
+        if (e.gate == 0u) e.gate = new_gate < length ? new_gate : length;
+    } else e.gate = 0u;
+    edit_keep_clip(1u, last.source);
+    last.field = -1;
+    if (!change_note(last.source, last.index, &e, "event in", on)) return;
+    last.field = (int)f;
+    last.event = e;
+    list_ev = e;
+    if (list_find() >= 0) list_choose(list_find(), f == F_EV_D1 || f == F_EV_D2 || f == F_TYPE);
+}
+
+static int list_value(field_t f)
+{
+    const seq_clip_t *c = clip();
+    int i = list_find();
+    const seq_event_t *e = i >= 0 ? &c->events[i] : 0;
+    switch (f) {
+    case F_TYPE:    return e ? kind_of(e) : list_kind;
+    case F_FILTER:  return list_filter;
+    case F_STEP:    return list_step;
+    default:        break;
+    }
+    if (e == 0) return 0;
+    switch (f) {
+    case F_EV_POS:  return (int)(e->tick / list_step_ticks());
+    case F_EV_D1:   return kind_of(e) == K_BEND ? (bend_of(e) + 8192 + 32) / 64 : e->d1 & 127;
+    case F_EV_D2:   return kind_of(e) == K_NOTE ? e->d2 - 1 : e->d2 & 127;
+    case F_EV_GATE: return (int)(e->gate / list_step_ticks());
+    default:        return 0;
+    }
+}
+
+static int list_values(field_t f)
+{
+    int i = list_find();
+    uint32_t length = length_of(clip()), step = list_step_ticks();
+    switch (f) {
+    case F_TYPE:    return KINDS;
+    case F_FILTER:  return (int)(sizeof filter_name / sizeof filter_name[0]);
+    case F_STEP:    return LIST_STEPS;
+    case F_EV_POS:  return (int)((length + step - 1u) / step);
+    case F_EV_D1:   return i >= 0 && kind_of(&clip()->events[i]) == K_BEND ? 257 : 128;
+    case F_EV_D2:   return i >= 0 && kind_of(&clip()->events[i]) == K_NOTE ? 127 : 128;
+    case F_EV_GATE: return (int)(length / step) + 1;
+    default:        return 0;
+    }
+}
+
+static bool list_uses(field_t f)
+{
+    if (f != F_EV_POS && f != F_EV_D1 && f != F_EV_D2 && f != F_EV_GATE) return true;
+    int i = list_find();
+    if (i < 0) return false;
+    int k = kind_of(&clip()->events[i]);
+    if (f == F_EV_D2)   return k == K_NOTE || k == K_CC || k == K_POLY;
+    if (f == F_EV_GATE) return k == K_NOTE;
+    return true;
+}
+
+static const char *list_label(field_t f)
+{
+    static const char *const one[KINDS] = { "NOTE", "CONTROL", "PROGRAM", "BEND", "VALUE", "NOTE" };
+    int i = list_find(), k = i >= 0 ? kind_of(&clip()->events[i]) : K_NOTE;
+    if (f == F_EV_D1) return one[k];
+    if (f == F_EV_D2) return k == K_NOTE ? "VELOCITY" : "VALUE";
+    return 0;
+}
+
+static const char *cc_name(int n)
+{
+    static const struct { uint8_t n; const char *name; } names[] = {
+        { 0, "bank MSB" }, { 1, "modulation" }, { 2, "breath" }, { 4, "foot" }, { 5, "porta time" }, { 6, "data entry" },
+        { 7, "volume" }, { 8, "balance" }, { 10, "pan" }, { 11, "expression" }, { 32, "bank LSB" }, { 64, "sustain" },
+        { 65, "portamento" }, { 66, "sostenuto" }, { 67, "soft" }, { 71, "resonance" }, { 72, "release" },
+        { 73, "attack" }, { 74, "cutoff" }, { 91, "reverb" }, { 93, "chorus" }, { 94, "variation" },
+        { 98, "NRPN LSB" }, { 99, "NRPN MSB" }, { 100, "RPN LSB" }, { 101, "RPN MSB" }, { 120, "sound off" },
+        { 121, "reset ctrl" }, { 123, "notes off" },
+    };
+    for (unsigned i = 0; i < sizeof names / sizeof names[0]; i++) if (names[i].n == n) return names[i].name;
+    return "";
+}
+
+static void list_row(ui_list_row_t *r, const seq_event_t *e)
+{
+    uint8_t s, p;
+    chosen(&s, &p);
+    int k = kind_of(e);
+    snprintf(r->where, sizeof r->where, "%s", where(e->tick));
+    snprintf(r->velocity, sizeof r->velocity, "—");
+    snprintf(r->length, sizeof r->length, "—");
+    r->info[0] = '\0';
+    switch (k) {
+    case K_NOTE:
+        snprintf(r->type, sizeof r->type, "note");
+        snprintf(r->value, sizeof r->value, "%s", ui_note_name(e->d1 & 127u));
+        snprintf(r->velocity, sizeof r->velocity, "%u", e->d2);
+        snprintf(r->length, sizeof r->length, "%lu", (unsigned long)e->gate);
+        if (drums(p)) snprintf(r->info, sizeof r->info, "%s", voice_name(e->d1 & 127u));
+        break;
+    case K_CC:
+        snprintf(r->type, sizeof r->type, "CC %u", e->d1 & 127u);
+        snprintf(r->value, sizeof r->value, "%u", e->d2 & 127u);
+        snprintf(r->info, sizeof r->info, "%s", cc_name(e->d1 & 127u));
+        break;
+    case K_PROGRAM:
+        snprintf(r->type, sizeof r->type, "program");
+        snprintf(r->value, sizeof r->value, "%u", (e->d1 & 127u) + 1u);
+        break;
+    case K_BEND:
+        snprintf(r->type, sizeof r->type, "P.bend");
+        snprintf(r->value, sizeof r->value, "%+d", bend_of(e));
+        break;
+    case K_PRESSURE:
+        snprintf(r->type, sizeof r->type, "pressure");
+        snprintf(r->value, sizeof r->value, "%u", e->d1 & 127u);
+        break;
+    default:
+        snprintf(r->type, sizeof r->type, "poly AT");
+        snprintf(r->value, sizeof r->value, "%s", ui_note_name(e->d1 & 127u));
+        snprintf(r->velocity, sizeof r->velocity, "%u", e->d2 & 127u);
+        break;
+    }
+}
+
+static void list_text(char *b, size_t n, field_t f)
+{
+    int i = list_find();
+    const seq_event_t *e = i >= 0 ? &clip()->events[i] : 0;
+    ui_list_row_t r;
+    if (e) list_row(&r, e);
+    switch (f) {
+    case F_TYPE:    snprintf(b, n, "%s", kind_name[list_value(f)]); return;
+    case F_FILTER:  snprintf(b, n, "%s", filter_name[list_filter]); return;
+    case F_STEP:    snprintf(b, n, "%s", list_steps[list_step].name); return;
+    default:        break;
+    }
+    if (e == 0) { snprintf(b, n, "—"); return; }
+    switch (f) {
+    case F_EV_POS:  snprintf(b, n, "%s", r.where); break;
+    case F_EV_D1:   if (kind_of(e) == K_CC) snprintf(b, n, "%u", e->d1 & 127u); else snprintf(b, n, "%s", r.value); break;
+    case F_EV_D2:   snprintf(b, n, "%s", kind_of(e) == K_CC ? r.value : r.velocity); break;
+    case F_EV_GATE: snprintf(b, n, "%s", r.length); break;
+    default:        snprintf(b, n, "—"); break;
+    }
+}
+
+static void list_model(ui_model_t *m, bool here, uint32_t at)
+{
+    uint8_t s, p;
+    const seq_clip_t *c = clip();
+    chosen(&s, &p);
+    m->pat_list = lists_on();
+    m->pat_list_count = 0;
+    m->pat_list_sel = m->pat_list_play = -1;
+    m->pat_list_total = 0;
+    m->pat_list_first = 0;
+    m->pat_list_note = "";
+    if (!m->pat_list) return;
+    int total = list_total(), sel = list_find(), play = -1;
+    if (sel >= 0) list_ev = c->events[sel];             /* the one after a deleted one is chosen now */
+    for (uint32_t i = 0; here && c && i < c->count && c->events[i].tick <= at; i++) if (listed(&c->events[i])) play = (int)i;
+    if (play >= 0 && !looked) {                         /* it follows the music */
+        int r = list_rank(play);
+        if (r < list_top || r >= list_top + UI_LIST_ROWS) list_top = r - 2;
+    }
+    list_clamp();
+    m->pat_list_total = total;
+    m->pat_list_first = list_top;
+    for (uint32_t i = 0, row = 0; c && i < c->count && m->pat_list_count < UI_LIST_ROWS; i++) {
+        if (!listed(&c->events[i]) || row++ < (uint32_t)list_top) continue;
+        if ((int)i == sel)  m->pat_list_sel = m->pat_list_count;
+        if ((int)i == play) m->pat_list_play = m->pat_list_count;
+        list_row(&m->pat_list_rows[m->pat_list_count++], &c->events[i]);
+    }
+    if (total) return;
+    if (p >= app_song()->part_count) m->pat_list_note = "This part is empty: INSERT makes it, with a note";
+    else if (c == 0)                 m->pat_list_note = "No pattern here: INSERT makes one, or MENU, New pattern";
+    else if (list_filter)            m->pat_list_note = "Nothing of this kind: FILTER shows the others";
+    else                             m->pat_list_note = "No events yet: INSERT adds one of TYPE";
 }
 
 /* ---- JOB: the same change to a range of bars ------------------------------------- */
@@ -1362,8 +1841,9 @@ static void job_model(ui_model_t *m)
 
 /* ---- values ---------------------------------------------------------------------- */
 
-static int row(void) { return view == UI_PV_RECORD ? 1 : view == UI_PV_STEPS ? 2 : view == UI_PV_JOB ? 3 : 0; }
-static field_t field(int c) { field_t f = rows[row()][c].f; return job_uses(f) ? f : F_UNUSED; }
+static int row(void) { return view == UI_PV_RECORD ? 1 : view == UI_PV_STEPS ? 2 : view == UI_PV_JOB ? 3 : view == UI_PV_LIST ? 4 : 0; }
+static field_t field(int c) { field_t f = rows[row()][c].f; return job_uses(f) && list_uses(f) ? f : F_UNUSED; }
+static bool of_list(field_t f) { return f >= F_TYPE && f <= F_STEP; }
 static bool dead(field_t f) { return f == F_LATER || f == F_UNUSED; }
 
 /* ---- PLAY FX of the part: QUANTIZE and SWING while playing, the notes stay as they are ---- */
@@ -1409,20 +1889,21 @@ static const char *label(int c)
     chosen(&s, &p);
     if (field(c) == F_VOICE && !drums(p)) return "VOICE";
     field_t f = rows[row()][c].f;
-    const char *t = of_job(f) ? job_label(f) : 0;
+    const char *t = of_job(f) ? job_label(f) : of_list(f) ? list_label(f) : 0;
     return t ? t : rows[row()][c].label;
 }
 
 void pattern_view(int v)
 {
     if (v == UI_PV_REC) { pattern_record(); return; }
-    if (v == UI_PV_LIST) { app_say("%s: Coming soon", ui_pattern_view_name[v]); return; }
     follow_choice();
     uint32_t from = (uint32_t)page * span();
+    bool was_list = lists_on();
     view = v;
     if (v == UI_PV_RECORD || v == UI_PV_JOB || v == notes_view) return;
     notes_view = v;
-    set_page((int)(from / span()));
+    if (v == UI_PV_LIST) { list_from_cursor(); return; }        /* the note of the cursor is chosen there */
+    if (!was_list) set_page((int)(from / span()));
     show_cursor();                              /* it stays on the same note */
 }
 
@@ -1475,6 +1956,7 @@ static int value(field_t f)
 {
     uint8_t s, p;
     if (of_job(f)) return job_value(f);
+    if (of_list(f)) return list_value(f);
     chosen(&s, &p);
     switch (f) {
     case F_MODE:     return mode;
@@ -1510,6 +1992,7 @@ static int value(field_t f)
 static int values(field_t f)
 {
     if (of_job(f)) return job_values(f);
+    if (of_list(f)) return list_values(f);
     switch (f) {
     case F_MODE:     return 2;
     case F_COUNT:    return 3;
@@ -1543,6 +2026,15 @@ static void set_value(field_t f, int v)
     if (v >= n) v = n - 1;
     if (of_job(f)) { set_job_value(f, v); return; }
     switch (f) {
+    case F_TYPE: case F_EV_POS: case F_EV_D1: case F_EV_D2: case F_EV_GATE:
+        set_event(f, v);
+        break;
+    case F_FILTER:
+        list_filter = v;
+        if (list_find() >= 0) list_choose(list_find(), false);
+        app_say(v ? "FILTER: only %s" : "FILTER: %s events", filter_name[v]);
+        break;
+    case F_STEP:     list_step = v; app_say("STEP: POSITION and LENGTH move by %s", list_steps[v].name); break;
     case F_MODE:
         mode = v;
         app_say(v ? "MODE: Replace, the old notes go away in the first pass" : "MODE: Overdub, new notes join the old ones");
@@ -1600,6 +2092,12 @@ static void set_value(field_t f, int v)
 void pattern_param(int c)
 {
     if (field(c) == F_LATER) { app_say("%s: Coming soon", label(c)); return; }
+    if (dead(field(c)) && pattern_lists()) {
+        int i = list_find();
+        if (i < 0) app_say("%s: there is no event, INSERT makes one", label(c));
+        else       app_say("%s: a %s has none", label(c), kind_name[kind_of(&clip()->events[i])]);
+        return;
+    }
     if (dead(field(c)))      { app_say("%s: not used by %s", label(c), ui_job_name[job.kind]); return; }
     column[row()] = c;
     if (pattern_choices(c)) app_say("%s: hold to choose from a list, or drag up or down", label(c));
@@ -1637,6 +2135,7 @@ int pattern_choices(int c)
     field_t f = field(c);
     if (dead(f))   return 0;
     if (of_job(f)) return job_choices(f);
+    if (of_list(f)) return f == F_TYPE || f == F_FILTER || f == F_STEP ? values(f) : 0;
     return f == F_SWING || f == F_NOTE || f == F_VOICE_NOTE || f == F_ACCENT || f == F_POSITION || f == F_STRENGTH || f == F_VELOCITY || f == F_LENGTH || f == F_BAR ? 0 : values(f);
 }
 
@@ -1657,6 +2156,9 @@ void pattern_choice(int c, int i, ui_menu_item_t *item)
     case F_GRID:  item->name = grids[i + 1].name; break;
     case F_PLAY_QUANT: item->name = i ? grids[i].name : "off"; break;
     case F_PART:  item->name = seq_part_name(app_song(), (uint8_t)i); break;
+    case F_TYPE:  item->name = kind_name[i]; break;
+    case F_FILTER: item->name = filter_name[i]; break;
+    case F_STEP:  item->name = list_steps[i].name; break;
     case F_SECTION: {
         uint8_t order[SEQ_MAX_SECTIONS];
         seq_section_order(app_song(), order);
@@ -1683,6 +2185,7 @@ static void text(char *b, size_t n, field_t f)
     const seq_clip_t *c = clip();
     uint8_t s, p;
     if (of_job(f)) { snprintf(b, n, "%s", job_text(f, value(f))); return; }
+    if (of_list(f)) { list_text(b, n, f); return; }
     chosen(&s, &p);
     switch (f) {
     case F_MODE:     snprintf(b, n, "%s", mode_name[mode]); break;
@@ -1729,7 +2232,7 @@ void pattern_model(ui_model_t *m)
     seq_engine_status(&st);
     follow_choice();
     uint32_t now = board_millis(), length = length_of(clip());
-    if (looked && (uint32_t)(now - looked_at) >= (pattern_edits() ? LOOK_EDIT_MS : LOOK_MS)) looked = false;
+    if (looked && (uint32_t)(now - looked_at) >= (pattern_edits() || pattern_lists() ? LOOK_EDIT_MS : LOOK_MS)) looked = false;
     uint32_t at = st.section_pos % length;
     bool here = st.running && st.section == s;
     if (here && !looked) page = (int)(at / span());
@@ -1768,6 +2271,7 @@ void pattern_model(ui_model_t *m)
         m->pat_later[i] = dead(field(i));
     }
     job_model(m);
+    list_model(m, here, at);
     m->rec = rec.state == REC_OFF ? 0 : rec.state == REC_ON && here ? 2 : 1;
     m->rec_blink = (now / BLINK_MS & 1u) != 0u;
 }

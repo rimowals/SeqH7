@@ -644,6 +644,7 @@ static void toggle_menu(void)
     } else if (on_parts()) {
         for (int i = 0; i < PART_MENU; i++) menu_add(part_menu[i].name, true);
     } else if (on_pattern()) {
+        if (pattern_lists()) { menu_add("Insert event", true); menu_add("Delete event", true); }
         for (int i = 0; i < PATTERN_MENU; i++) menu_add(pattern_menu[i].name, true);
     } else {
         menu_add("Save project", card == STORAGE_READY);
@@ -747,6 +748,8 @@ static void menu_do(int i)
     } else if (on_sections()) {
         sections_do(section_menu[i].op);
     } else if (on_pattern()) {
+        if (pattern_lists() && i < 2) { if (i == 0) pattern_insert(); else pattern_delete(); return; }
+        if (pattern_lists()) i -= 2;
         if (pattern_menu[i].op == OP_NEW_PATTERN)   pattern_new();
         else if (pattern_menu[i].op == OP_NEW_PART) pattern_new_part();
         else                                        sections_do(pattern_menu[i].op);
@@ -843,6 +846,20 @@ static void pattern_keys(const struct ctl_cmd *cmd)
         case CTL_RIGHT:  pattern_job_move(1, 0); return;
         case CTL_ENTER:  pattern_execute(); return;
         case CTL_DELETE: case CTL_INSERT: case CTL_FIRST: case CTL_LAST: return;
+        default:         break;
+        }
+    }
+    if (pattern_lists()) {                  /* LIST: the chosen event; Shift: a page */
+        int far = v >= 1000 || v <= -1000 ? UI_LIST_ROWS : 1;
+        switch (cmd->action) {
+        case CTL_UP:     pattern_list_move(-far); return;
+        case CTL_DOWN:   pattern_list_move(far); return;
+        case CTL_LEFT:   pattern_list_bar(-1); return;
+        case CTL_RIGHT:  pattern_list_bar(1); return;
+        case CTL_FIRST:  pattern_list_end(-1); return;
+        case CTL_LAST:   pattern_list_end(1); return;
+        case CTL_INSERT: pattern_insert(); return;
+        case CTL_DELETE: pattern_delete(); return;
         default:         break;
         }
     }
@@ -1084,6 +1101,7 @@ static void on_tap(ui_target_t target, int arg)
     case UI_JOB:          pattern_job(arg); break;
     case UI_EXECUTE:      pattern_execute(); break;
     case UI_STEP_ROW:     touch_point(&x, &y); pattern_step_row(arg, x); break;
+    case UI_LIST_ROW:     (void)pattern_list_tap(arg); break;
     case UI_LANE:
         touch_point(&x, &y);
         if (pattern_edits()) pattern_paint(x, y, true);
@@ -1117,6 +1135,7 @@ static bool on_hold(ui_target_t target, int arg)
     switch (target) {
     case UI_CLICK:        cycle_click_output(); return true;
     case UI_STEP:         pattern_step_accent(arg); return true;
+    case UI_LIST_ROW:     if (!pattern_list_tap(arg)) return false; toggle_menu(); return true;
     case UI_SECTION_BANK: step_section_bank(-1); return true;
     case UI_SECTION:
         sections_select(seq_slot_section(song, (uint8_t)(section_bank * CTL_BANK_SIZE + (unsigned)arg)));
@@ -1161,6 +1180,7 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
     case TOUCH_SWIPE_Y:
         if (target == UI_ROLL || target == UI_LANE) { pattern_scroll(-6 * steps); return true; }
         if (target == UI_STEP || target == UI_STEP_ROW) { pattern_voices(10 * steps); return true; }
+        if (target == UI_LIST_ROW) { pattern_list_scroll(5 * steps); return true; }
         if (target == UI_SOUND) { parts_sound_page(steps); return true; }
         if (target != UI_CELL) return false;
         sections_page(steps);

@@ -56,6 +56,12 @@ extern const char *const ui_job_name[UI_JOBS];
 #define UI_LANE_Y 328               /* the velocity strip under them */
 #define UI_LANE_H 74
 const char *ui_note_name(int note); /* "C4", until the next call */
+/* LIST: rows of one event each, text in columns */
+#define UI_LIST_ROWS 11
+#define UI_LIST_Y 136
+#define UI_LIST_H 24
+typedef struct { char where[16], type[12], value[8], velocity[6], length[12], info[24]; } ui_list_row_t;
+
 typedef enum { UI_PV_ROLL = 0, UI_PV_STEPS, UI_PV_LIST, UI_PV_JOB, UI_PV_RECORD, UI_PV_REC, UI_PV_COUNT } ui_pattern_view_t;
 extern const char *const ui_pattern_view_name[UI_PV_COUNT];
 
@@ -110,6 +116,11 @@ typedef struct {
     uint32_t      pat_cur_tick, pat_cur_len;
     int           pat_cur_note;
     int           pat_sel;          /* the event under it, -1 = none */
+    bool          pat_list;         /* LIST: the rows below in place of the notes */
+    int           pat_list_count, pat_list_total, pat_list_first;  /* rows shown, in all, the first one shown */
+    int           pat_list_sel, pat_list_play;      /* rows: chosen, the last one that played; -1 = none */
+    const char   *pat_list_note;    /* when there are none */
+    ui_list_row_t pat_list_rows[UI_LIST_ROWS];
     const char   *pat_label[8];
     char          pat_value[8][64];
     bool          pat_later[8];     /* not made yet */
@@ -174,6 +185,7 @@ typedef enum {
     UI_EXECUTE,
     UI_STEP,                        /* arg: 0..15 */
     UI_STEP_ROW,                    /* arg: 0..9 */
+    UI_LIST_ROW,                    /* arg: 0..UI_LIST_ROWS-1 */
     UI_RULER,                       /* arg: column 0..15 */
     UI_SOUND_GROUP,                 /* arg: 0..17 */
     UI_SOUND,                       /* arg: 0..11 on the page, see UI_SOUND_ROWS */
