@@ -646,6 +646,7 @@ static void toggle_menu(void)
     } else if (on_pattern()) {
         if (pattern_lists()) { menu_add("Insert event", true); menu_add("Delete event", true); }
         for (int i = 0; i < PATTERN_MENU; i++) menu_add(pattern_menu[i].name, true);
+        if (pattern_selects()) { menu_add("Select all notes", true); menu_add("Select none", pattern_selected() > 0); menu_add("Delete chosen notes", pattern_selected() > 0); }
     } else {
         menu_add("Save project", card == STORAGE_READY);
         menu_add("Save as a new project", card == STORAGE_READY);
@@ -750,6 +751,11 @@ static void menu_do(int i)
     } else if (on_pattern()) {
         if (pattern_lists() && i < 2) { if (i == 0) pattern_insert(); else pattern_delete(); return; }
         if (pattern_lists()) i -= 2;
+        if (i >= PATTERN_MENU) {            /* after them: several notes in ROLL */
+            i -= PATTERN_MENU;
+            if (i == 0) pattern_select_all(); else if (i == 1) pattern_select_none(); else if (pattern_selected() > 0) pattern_delete();
+            return;
+        }
         if (pattern_menu[i].op == OP_NEW_PATTERN)   pattern_new();
         else if (pattern_menu[i].op == OP_NEW_PART) pattern_new_part();
         else                                        sections_do(pattern_menu[i].op);
@@ -1033,6 +1039,7 @@ void app_command(const struct ctl_cmd *cmd)
     case CTL_UNDO:          undo(-1); break;
     case CTL_REDO:          undo(1); break;
     case CTL_MENU:          toggle_menu(); break;
+    case CTL_SELECT_ALL:    if (on_pattern()) pattern_select_all(); break;
     case CTL_UP: case CTL_DOWN: case CTL_LEFT: case CTL_RIGHT: case CTL_ENTER: case CTL_DELETE:
     case CTL_INSERT: case CTL_COPY: case CTL_CUT: case CTL_PASTE: case CTL_PARAM: case CTL_KNOB:
     case CTL_VALUE_DELTA: case CTL_PAGE: case CTL_FIRST: case CTL_LAST:
@@ -1096,7 +1103,11 @@ static void on_tap(ui_target_t target, int arg)
     case UI_PARAM:        if (on_parts()) parts_param(part_field(arg)); else if (on_pattern()) pattern_param(arg); else sections_param(arg); break;
     case UI_PATTERN_VIEW: pattern_view(arg); break;
     case UI_RULER:        pattern_page(arg < UI_ROLL_COLUMNS / 2 ? -1 : 1); break;
-    case UI_ROLL:         touch_point(&x, &y); pattern_tap(x, y); break;
+    case UI_ROLL:
+        if (pattern_boxing()) { pattern_select_end(false); break; }
+        touch_point(&x, &y);
+        pattern_tap(x, y);
+        break;
     case UI_STEP:         pattern_step(arg); break;
     case UI_JOB:          pattern_job(arg); break;
     case UI_EXECUTE:      pattern_execute(); break;
@@ -1137,6 +1148,12 @@ static void on_tap(ui_target_t target, int arg)
 static bool on_hold(ui_target_t target, int arg)
 {
     switch (target) {
+    case UI_ROLL: {
+        int x, y;
+        touch_point(&x, &y);
+        (void)pattern_select_hold(x, y);
+        return false;                       /* the finger goes on: TOUCH_MOVE draws the frame */
+    }
     case UI_CLICK:        cycle_click_output(); return true;
     case UI_STEP:         pattern_step_accent(arg); return true;
     case UI_LIST_ROW:     if (!pattern_list_tap(arg, -1)) return false; toggle_menu(); return true;
@@ -1182,6 +1199,11 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
             painting = true;
             return true;
         }
+        if (target == UI_ROLL && pattern_boxing()) {
+            touch_point(&x, &y);
+            pattern_select_drag(x, y);
+            return true;
+        }
         if (target != UI_LANE || !pattern_edits()) return false;
         touch_point(&x, &y);
         pattern_paint(x, y, !painting);
@@ -1191,6 +1213,7 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
     case TOUCH_HOLD: return on_hold(target, arg);
     case TOUCH_UP:
         if (target == UI_KEY) pattern_key(arg, false);
+        if (pattern_boxing()) pattern_select_end(true);
         return true;
     case TOUCH_SWIPE_Y:
         if (target == UI_ROLL || target == UI_LANE) { pattern_scroll(-6 * steps); return true; }

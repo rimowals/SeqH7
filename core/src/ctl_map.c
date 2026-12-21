@@ -43,6 +43,7 @@
 #include "ctl_map.h"
 
 /* HID usage codes */
+#define K_A        0x04u
 #define K_C        0x06u
 #define K_K        0x0Eu
 #define K_L        0x0Fu
@@ -119,6 +120,7 @@ bool ctl_from_hid_key(uint8_t usage, uint8_t modifiers, ctl_cmd_t *cmd)
         if (usage == K_S)                  return set(cmd, CTL_SAVE, 0);
         if (usage == K_Z)                  return set(cmd, CTL_UNDO, 0);
         if (usage == K_Y)                  return set(cmd, CTL_REDO, 0);
+        if (usage == K_A)                  return set(cmd, CTL_SELECT_ALL, 0);
         if (usage == K_C)                  return set(cmd, CTL_COPY, 0);
         if (usage == K_X)                  return set(cmd, CTL_CUT, 0);
         if (usage == K_V)                  return set(cmd, CTL_PASTE, 0);
@@ -323,6 +325,7 @@ const char *ctl_action_name(ctl_action_t a)
     case CTL_RECORD:        return "REC";
     case CTL_PART_SELECT:   return "PART SELECT";
     case CTL_BACK:          return "BACK";
+    case CTL_SELECT_ALL:    return "SELECT ALL";
     default:                return "-";
     }
 }

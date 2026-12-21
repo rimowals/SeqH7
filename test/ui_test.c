@@ -1756,6 +1756,70 @@ static void test_step_record(void)
     tap(750, 450);
 }
 
+static void test_select_notes(void)
+{
+    seq_status_t st;
+    ui_model_t m;
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(20);
+    seq_engine_status(&st);
+    if (st.running) { key(0x2C, 0); run(5); }
+    tap(224, 450); run(5); sections_choose_pattern(0, 0); run(5);
+    tap(750, 130); run(5);                                         /* ROLL */
+    field_list(5, 3); field_list(7, 1);                            /* GRID 1/16, VIEW 1 bar: a beat = 160 px */
+    memset(&m, 0, sizeof m); pattern_model(&m);
+    int y = UI_ROLL_Y + UI_ROLL_H * (m.pat_top - 40) + UI_ROLL_H / 2;
+    CHECK(m.pat_top >= 40 && m.pat_top - 40 < UI_ROLL_ROWS && m.pat_from == 0u, "E2 in sight: top %d", m.pat_top);
+    uint16_t vel = pattern_of(0, 0)->events[0].d2;
+
+    /* a frame over the first two notes */
+    hold(70, y - 10, 650); SAYS("SELECT: drag a frame over the notes, or let go to choose this one");
+    down(0, 300, y + 10); SAYS("Selected: 2 notes");
+    memset(&m, 0, sizeof m); pattern_model(&m);
+    CHECK(m.pat_box && m.pat_selected == 2 && m.pat_marked && (m.pat_marked[0] & 7u) == 3u, "frame: %d", m.pat_selected);
+    run(2500); check_screen("t0-frame"); resync();
+    up(); SAYS("Selected: 2 notes, the fields change them all");
+
+    /* the fields change both */
+    field_to(0, 2); SAYS("2 notes: NOTE +2");
+    const seq_clip_t *k = pattern_of(0, 0);
+    CHECK(notes_at(k, 0, 42) == 1 && notes_at(k, SEQ_PPQN, 42) == 1 && notes_at(k, 2 * SEQ_PPQN, 40) == 1 && k->count == 16, "NOTE");
+    field_to(1, 1); SAYS("2 notes: POSITION +1");
+    k = pattern_of(0, 0);
+    CHECK(notes_at(k, 120, 42) == 1 && notes_at(k, SEQ_PPQN + 120, 42) == 1 && k->count == 16, "POSITION");
+    field_to(3, -10); SAYS("2 notes: VELOCITY -10");
+    k = pattern_of(0, 0);
+    CHECK(k->events[0].d2 == vel - 10 && k->events[1].d2 == vel - 10 && k->events[2].d2 == vel, "VELOCITY %u", k->events[0].d2);
+    field_list(2, 8); SAYS("2 notes: LENGTH 1/4");
+    k = pattern_of(0, 0);
+    CHECK(k->events[0].gate == SEQ_PPQN && k->events[1].gate == SEQ_PPQN && k->events[2].gate == SEQ_PPQN / 2u, "LENGTH");
+    run(2500); check_screen("t1-selected"); resync();
+    key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 0)->events[0].gate == SEQ_PPQN / 2u, "undo LENGTH");
+    memset(&m, 0, sizeof m); pattern_model(&m);
+    CHECK(m.pat_selected == 2, "still chosen after UNDO: %d", m.pat_selected);
+    key(0x4C, 0); run(5); SAYS("Deleted: 2 notes");
+    CHECK(pattern_of(0, 0)->count == 14, "deleted");
+    key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 0)->count == 16, "undo delete");
+
+    /* all, a tap for none, one by one with a held finger */
+    key(0x04, 0x01); SAYS("Selected: 16 notes, the fields change them all");
+    uint16_t n = pattern_of(0, 0)->count;
+    tap(620, y - 40); SAYS("Selected: none");
+    CHECK(pattern_of(0, 0)->count == n, "a tap only ends it");
+    hold(400, y, 650); up(); SAYS("Selected: 1 note, the fields change it");
+    hold(400, y, 650); up(); SAYS("Selected: none");
+
+    /* MENU: Select all notes, Delete chosen notes */
+    key(0x10, 0); run(5); tap(450, 80 + 58 * 3); run(5); SAYS("Selected: 16 notes, the fields change them all");
+    key(0x10, 0); run(5); tap(450, 80 + 58 * 4); run(5); SAYS("Deleted: 16 notes");
+    CHECK(pattern_of(0, 0)->count == 0, "all gone");
+    key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 0)->count == 16, "undo");
+    key(0x10, 0); run(5); tap(100, 80 + 58 * 4); run(5); SAYS("Selected: none");
+    tap(750, 450);
+}
+
 static ui_model_t list_m;
 static const ui_model_t *list_now(void) { memset(&list_m, 0, sizeof list_m); pattern_model(&list_m); return &list_m; }
 static const char *list_where(void) { const ui_model_t *m = list_now(); return m->pat_list_sel < 0 ? "" : m->pat_list_rows[m->pat_list_sel].where; }
@@ -1872,6 +1936,7 @@ int main(int argc, char **argv)
     test_list_screen();
     test_punch_screen();
     test_step_record();
+    test_select_notes();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);
