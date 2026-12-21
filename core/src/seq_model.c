@@ -104,7 +104,8 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
         if (s->parts[w].port >= SEQ_MIDI_PORTS || s->parts[w].channel > 15u || s->parts[w].volume > 128u || s->parts[w].pan > 128u ||
             s->parts[w].reverb > 128u || s->parts[w].chorus > 128u || s->parts[w].sound > 7u ||
             s->parts[w].msb > 127u || s->parts[w].lsb > 127u || s->parts[w].program > 127u ||
-            s->parts[w].transpose > SEQ_MAX_TRANSPOSE || s->parts[w].transpose < -SEQ_MAX_TRANSPOSE) {
+            s->parts[w].transpose > SEQ_MAX_TRANSPOSE || s->parts[w].transpose < -SEQ_MAX_TRANSPOSE ||
+            s->parts[w].quantize > SEQ_PPQN || s->parts[w].swing > 75u || (s->parts[w].swing != 0u && s->parts[w].swing < 50u)) {
             e = SEQ_ERR_PARTS;
             goto out;
         }

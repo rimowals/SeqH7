@@ -22,6 +22,7 @@ static const seq_song_t *song;
 static pending_off_t  offs[SEQ_MAX_PENDING_OFFS];
 static bool           mute[SEQ_MAX_PARTS];
 static uint16_t       ev_idx[SEQ_MAX_PARTS];   /* next event per part in its pattern */
+static uint16_t       note_idx[SEQ_MAX_PARTS]; /* with PLAY FX: the next note, ev_idx the next of the rest */
 
 /* requests from the main loop */
 static volatile bool     req_start, req_stop, req_panic;
@@ -192,7 +193,7 @@ static void enter_section(uint8_t s)
     cur = s;
     sec_pos = 0u;
     sec_len = seq_section_ticks(song, s);
-    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) ev_idx[p] = 0u;
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) ev_idx[p] = note_idx[p] = 0u;
 }
 
 /* Called when the requested section `t` becomes current. */
@@ -252,6 +253,7 @@ static void take_song(void)
     if (wrap) sec_pos = sec_pos % sec_len;
     for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) {
         if (wrap || was->pattern[p] != song->sections[cur].pattern[p]) ev_idx[p] = 0u;
+        note_idx[p] = 0u;                      /* PLAY FX may have changed: it finds its place again */
     }
 }
 
@@ -394,6 +396,58 @@ static void mark_pass(void)
     rec_silent = rec_first;
 }
 
+/* ---- PLAY FX ---------------------------------------------------------------- */
+
+static bool has_fx(const seq_part_t *pt) { return pt->quantize != 0u || pt->swing > 50u; }
+static bool is_note(const seq_event_t *e) { return (e->status & 0xF0u) == 0x90u && e->d2 != 0u; }
+
+/* When a note of `tick` plays. Never earlier for a later note, so the notes stay in
+ * order; `length` or later = at the beginning of the next pass. */
+static uint32_t fx_tick(const seq_part_t *pt, uint32_t tick, uint32_t length)
+{
+    uint32_t g = pt->quantize;
+    if (g != 0u) tick = (tick + g / 2u) / g * g;
+    if (pt->swing > 50u) {
+        uint32_t step = g != 0u ? g : SEQ_PPQN / 4u, pair = 2u * step, base = tick / pair * pair, x = tick - base;
+        uint32_t mid = pair * pt->swing / 100u;
+        if (base + pair <= length) {                        /* not in a half pair at the end */
+            x = x < step ? x * mid / step : mid + (x - step) * (pair - mid) / step;
+            tick = base + x;
+        }
+    }
+    return tick;
+}
+
+/* the notes of a part with PLAY FX; ev_idx goes on with the rest */
+static void play_fx(const seq_part_t *pt, uint8_t p, const seq_clip_t *c, uint32_t ppos)
+{
+    uint16_t i = ev_idx[p];
+    while (i < c->count && c->events[i].tick < ppos) i++;
+    while (i < c->count && c->events[i].tick == ppos) {
+        if (!is_note(&c->events[i]) && (!rec_silent || p != rec.part)) emit(pt, p, &c->events[i]);
+        i++;
+    }
+    ev_idx[p] = i;
+    if (ppos == 0u) {
+        note_idx[p] = 0u;
+        for (uint16_t k = c->count; k > 0u && fx_tick(pt, c->events[k - 1u].tick, c->length) >= c->length; k--) {
+            const seq_event_t *e = &c->events[k - 1u];          /* rounded to the end: the beginning of this pass */
+            if (is_note(e) && (!rec_silent || p != rec.part)) emit(pt, p, e);
+        }
+    }
+    i = note_idx[p];
+    while (i < c->count && (!is_note(&c->events[i]) || fx_tick(pt, c->events[i].tick, c->length) < ppos)) i++;
+    while (i < c->count) {
+        const seq_event_t *e = &c->events[i];
+        if (is_note(e)) {
+            if (fx_tick(pt, e->tick, c->length) != ppos) break;
+            if (!rec_silent || p != rec.part) emit(pt, p, e);
+        }
+        i++;
+    }
+    note_idx[p] = i;
+}
+
 static void play_section(void)
 {
     const seq_section_t *sec = &song->sections[cur];
@@ -403,6 +457,7 @@ static void play_section(void)
         if (c == NULL || c->count == 0u) continue;
         uint32_t ppos = sec_pos % c->length;           /* FR-016: loop inside the section */
         if (ppos == 0u) ev_idx[p] = 0u;
+        if (has_fx(&song->parts[p])) { play_fx(&song->parts[p], p, c, ppos); continue; }
         uint16_t i = ev_idx[p];
         while (i < c->count && c->events[i].tick < ppos) i++;
         while (i < c->count && c->events[i].tick == ppos) {
