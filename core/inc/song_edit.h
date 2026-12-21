@@ -68,6 +68,14 @@ void edit_batch_begin(void);                /* forgets what was not used */
 void edit_batch(uint8_t part, const seq_clip_t *clip);
 bool edit_batch_done(uint8_t section, const char *what, const char *name);
 
+/* The chain: steps of a section played 1..99 times; `at` = the place of the step, a new
+ * one goes before it (chain_count = at the end). A step of a deleted section goes. */
+bool    edit_chain_insert(uint8_t at, uint8_t section, uint8_t repeats);
+bool    edit_chain_delete(uint8_t at);
+bool    edit_chain_set(uint8_t at, uint8_t section, uint8_t repeats);
+bool    edit_chain_move(uint8_t at, uint8_t to);
+bool    edit_chain_loop(bool loop);
+
 /* Parts. `values` gives all but the name and the mute. */
 bool    edit_set_part(uint8_t part, const seq_part_t *values, const char *what);
 bool    edit_set_part_name(uint8_t part, const char *name);

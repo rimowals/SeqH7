@@ -30,6 +30,8 @@ static volatile uint16_t tempo_x100 = 12000u;
 /* req_section_val: a section index or one of these */
 #define REQ_CANCEL 0xFEu
 #define REQ_FILL   0xFDu
+#define REQ_CHAIN  0xFCu
+static volatile uint8_t  req_chain_step;
 static volatile uint8_t  req_section_val;
 static volatile uint32_t req_section_seq;      /* bumped after req_section_val is written */
 static uint32_t          req_section_seen;
@@ -84,6 +86,8 @@ static volatile uint8_t  start_section;       /* used by the next start */
 static volatile uint8_t  pending = SEQ_NONE;
 static volatile bool     in_fill;
 static volatile uint8_t  fill_target;
+static volatile bool     chain_on, chain_started;    /* started: the section of chain_step plays */
+static volatile uint8_t  chain_step, chain_left;     /* left: passes of the step, this one too */
 static volatile uint8_t  fill_from;           /* section before the fill */
 static volatile uint32_t state_seq;           /* odd while a tick changes the state */
 static volatile uint32_t sec_pos;
@@ -240,6 +244,7 @@ static void take_song(void)
     rec.section = moved(rec.section);
     if (rec.part < SEQ_MAX_PARTS) rec.part = new_parts[rec.part];
     start_section = moved(start_section);
+    if (chain_step >= song->chain_count) chain_on = false;
     if (start_section >= song->section_count) start_section = now;
     pending = moved(pending);
     if (in_fill) {
@@ -264,6 +269,18 @@ static void take_request(void)
     req_section_seen = seq;
     uint8_t t = req_section_val;
     if (song == NULL) return;
+    if (t == REQ_CHAIN) {
+        uint8_t k = req_chain_step;
+        if (k >= song->chain_count) return;
+        chain_on = true;
+        chain_started = false;
+        chain_step = k;
+        chain_left = song->chain[k].repeats;
+        t = song->chain[k].section;
+        if (in_fill) fill_target = t; else pending = t;
+        return;
+    }
+    if (t != REQ_CANCEL || !chain_started) chain_on = false;     /* the player takes over */
     if (t == REQ_CANCEL) {
         if (in_fill) fill_target = fill_from;
         pending = SEQ_NONE;
@@ -289,6 +306,7 @@ static void section_boundary(void)
         uint8_t t = pending;
         pending = SEQ_NONE;
         switch_to(t);
+        if (chain_on) chain_started = true;
     }
 }
 
@@ -525,6 +543,7 @@ void seq_engine_init(void)
     pending = SEQ_NONE;
     in_fill = false;
     cur = start_section = 0u;
+    chain_on = false;
     for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) offs[i].active = false;
     for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) clock_out[p] = true;
     seq_engine_click_defaults(&click);
@@ -550,6 +569,7 @@ bool seq_engine_set_song(const seq_song_t *s)
     sec_pos = 0u;
     pending = SEQ_NONE;
     in_fill = false;
+    chain_on = false;
     return true;
 }
 
@@ -632,6 +652,7 @@ void seq_engine_request_section(uint8_t s)
 {
     if (song == NULL || s >= song->section_count) return;
     if (!running) {
+        chain_on = false;
         start_section = s;
         cur = s;
         sec_len = seq_section_ticks(song, s);
@@ -639,6 +660,26 @@ void seq_engine_request_section(uint8_t s)
         return;
     }
     req_section_val = s;
+    req_section_seq = req_section_seq + 1u;
+}
+
+void seq_engine_chain(uint8_t step)
+{
+    if (song == NULL || step >= song->chain_count) return;
+    if (!running) {
+        uint8_t s = song->chain[step].section;
+        start_section = s;
+        cur = s;
+        sec_len = seq_section_ticks(song, s);
+        sec_pos = 0u;
+        chain_step = step;
+        chain_left = song->chain[step].repeats;
+        chain_started = true;
+        chain_on = true;
+        return;
+    }
+    req_chain_step = step;
+    req_section_val = REQ_CHAIN;
     req_section_seq = req_section_seq + 1u;
 }
 
@@ -754,6 +795,41 @@ bool seq_engine_captured(seq_captured_t *c)
     return true;
 }
 
+static void stop_now(void)
+{
+    running = false;
+    chain_on = false;
+    flush_note_offs();
+    broadcast_realtime(0xFCu);
+    start_section = in_fill ? fill_target : cur;
+    if (pending != SEQ_NONE) start_section = pending;
+    pending = SEQ_NONE;
+    in_fill = false;
+    enter_section(start_section);
+}
+
+/* The section of the chain has played once more. */
+static void chain_next(void)
+{
+    if (chain_left > 1u) {
+        chain_left = (uint8_t)(chain_left - 1u);
+        sec_pos = 0u;
+        return;
+    }
+    uint8_t next = (uint8_t)(chain_step + 1u);
+    if (next >= song->chain_count) {
+        if (!song->chain_loop || song->chain_count == 0u) {
+            sec_pos = 0u;
+            stop_now();
+            return;
+        }
+        next = 0u;
+    }
+    chain_step = next;
+    chain_left = song->chain[next].repeats;
+    switch_to(song->chain[next].section);
+}
+
 static void begin(void)
 {
     pos = 0u;
@@ -790,16 +866,8 @@ uint32_t seq_engine_tick(void)
             flush_note_offs();
             pos = 0u;
         }
-        if (running) {
-            running = false;
-            flush_note_offs();
-            broadcast_realtime(0xFCu);
-            start_section = in_fill ? fill_target : cur;
-            if (pending != SEQ_NONE) start_section = pending;
-            pending = SEQ_NONE;
-            in_fill = false;
-            enter_section(start_section);
-        }
+        if (running) stop_now();
+        chain_on = false;
     }
     if (req_start) {
         req_start = false;
@@ -839,6 +907,9 @@ uint32_t seq_engine_tick(void)
             if (in_fill) {                   /* fill played once: go to its target */
                 in_fill = false;
                 enter_section(fill_target);
+                if (chain_on) chain_started = true;
+            } else if (chain_on && chain_started && pending == SEQ_NONE) {
+                chain_next();
             } else {
                 sec_pos = 0u;
             }
@@ -873,6 +944,9 @@ void seq_engine_status(seq_status_t *st)
         st->fill_from   = fill_from;
         st->position    = counting ? 0u : pos;
         st->count_in    = counting ? 0u - pos : 0u;
+        st->chain       = chain_on;
+        st->chain_step  = chain_step;
+        st->chain_pass  = chain_on && song && chain_step < song->chain_count ? (uint8_t)(song->chain[chain_step].repeats - chain_left + 1u) : 0u;
     } while ((s & 1u) != 0u || s != state_seq);
     st->bar_len     = bar_len;
     st->beat_len    = song ? (4u * SEQ_PPQN) / song->meter_den : SEQ_PPQN;

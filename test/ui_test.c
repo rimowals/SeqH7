@@ -19,6 +19,8 @@
 #include "parts.h"
 #include "pattern.h"
 #include "demo_pattern.h"
+#include "song.h"
+#include "song_edit.h"
 
 #define BAR (4u * SEQ_PPQN)
 
@@ -332,7 +334,7 @@ static void test_commands(void)
     key(0x4F, 0); SAYS("Intro: enters at bar 2");
     key(0x4C, 0);
     run(5);
-    key(0x21, 0x01); SAYS("SONG: Coming soon");
+    key(0x21, 0x01); run(5); key(0x29, 0);                        /* SONG, back */
     run(2500);
     key(0x29, 0);
     CHECK(app_message()[0] == 0 && seq_engine_running(), "Esc on PLAY: nothing, the song plays on");
@@ -488,7 +490,7 @@ static void test_touch(void)
     up(); SAYS(msg);
 
     /* tabs and fixed buttons */
-    tap(312, 450); SAYS("SONG: Coming soon");
+    tap(312, 450); run(5);
     tap(570, 450); SAYS("Nothing to undo");
     run(2500);
     tap(48, 450); tap(750, 450); tap(100, 100);
@@ -1915,6 +1917,56 @@ static void test_list_screen(void)
 }
 
 
+/* SONG / CHAIN: ADD, REPEAT, tap twice, START, Insert, Delete, move, AT END */
+static void test_chain_screen(void)
+{
+    seq_status_t st;
+    ui_model_t m;
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(20);
+    seq_engine_status(&st);
+    if (st.running) { key(0x2C, 0); run(5); }
+    tap(312, 450); run(5);                                         /* SONG */
+    CHECK(edit_song()->chain_count == 0, "no chain yet");
+    tap(750, 320); SAYS("CHAIN is empty: choose a section in SECTIONS, then ADD");
+    sections_select(0); tap(750, 370); SAYS("CHAIN: step 1 Intro");
+    sections_select(1); tap(750, 370); SAYS("CHAIN: step 2 Verse");
+    field_to(SONG_P_REPEAT, 1); SAYS("Step 2: Verse 2 times");
+    sections_select(3); tap(750, 370); SAYS("CHAIN: step 3 Bridge");
+    const seq_song_t *g = edit_song();
+    CHECK(g->chain_count == 3 && g->chain[1].section == 1 && g->chain[1].repeats == 2 && g->chain[2].section == 3, "three steps");
+    memset(&m, 0, sizeof m); song_model(&m);
+    CHECK(m.chain_sel == 2 && strcmp(m.song_value[SONG_P_POSITION], "21") == 0, "Bridge begins at bar 21: %s", m.song_value[SONG_P_POSITION]);
+    tap(48, 140); tap(48, 140); SAYS("CHAIN: PLAY begins with step 1 Intro");
+    tap(48 + 88 * 2, 80); SAYS("FILL: Coming soon");
+
+    /* START from the chosen step */
+    tap(136, 140); tap(750, 320); SAYS("Play: Verse");
+    run(100);
+    seq_engine_status(&st);
+    CHECK(st.running && st.chain && st.chain_step == 1 && st.section == 1, "the chain plays step 2: %u %u", st.chain_step, st.section);
+    run(400); check_screen("chain"); resync();
+
+    /* a copy, delete it, move the step later */
+    key(0x49, 0); SAYS("CHAIN: step 2 Verse, a copy");
+    CHECK(edit_song()->chain_count == 4, "4 steps");
+    key(0x4C, 0); SAYS("CHAIN: step 2 deleted");
+    hold(136, 140, 650); up(); run(5);
+    tap(500, 140); SAYS("CHAIN: Verse is step 3 now");
+    g = edit_song();
+    CHECK(g->chain_count == 3 && g->chain[1].section == 3 && g->chain[2].section == 1, "moved");
+    key(0x2C, 0); run(5);
+
+    /* AT END, undo */
+    field_list(SONG_P_AT_END, 1); SAYS("AT END: the chain begins again");
+    CHECK(edit_song()->chain_loop, "loop");
+    key(0x1D, 0x01); run(5);
+    CHECK(!edit_song()->chain_loop, "undo");
+    key(0x29, 0); run(5);
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -1937,6 +1989,7 @@ int main(int argc, char **argv)
     test_punch_screen();
     test_step_record();
     test_select_notes();
+    test_chain_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

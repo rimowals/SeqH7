@@ -417,6 +417,28 @@ Niebieski pasek pod grupą pokazuje, gdzie jest obecne brzmienie partii.
   - Jeśli pliku zabraknie, partia nadal wysyła zapisane brzmienie, tylko lista jest niedostępna.
 - Listy wbudowane powstają z plików `instruments/*.ins`. Po zmianie pliku uruchom `tools/ins2c.ps1` i skompiluj program.
 
+### Ekran SONG / CHAIN
+
+CHAIN to kolejność utworu: kroki, a w każdym sekcja grana 1–99 razy. Na ekranie mieści się 40 kafelków (5 rzędów
+po 8), a w sumie można mieć 128 kroków. Kafelek pokazuje numer kroku, sekcję, liczbę powtórzeń (`x2`) i takt, od
+którego krok się zaczyna. Za ostatnim krokiem jest wolne miejsce „+”.
+
+- **Wybór:** pierwsze dotknięcie albo strzałki wybierają krok (cyjan). Drugie dotknięcie: przy zatrzymanym PLAY
+  zacznie od tego kroku, a w trakcie grania ten krok przyjdzie w następnym momencie zmiany (SWITCH).
+- **START** gra chain od wybranego kroku: przy zatrzymanym od razu, w trakcie grania krok przychodzi jak zwykłe
+  żądanie sekcji. Grający krok jest zielony i pokazuje, które to powtórzenie (`1/2`).
+- Żądanie sekcji albo fill-in z PLAY, klawiszy lub kontrolera przejmuje granie i kończy chain; START wznawia go.
+- **ADD** wstawia za wybranym krokiem sekcję wybraną na SECTIONS. Insert wstawia kopię wybranego kroku przed nim,
+  a Delete usuwa krok. Przytrzymanie kafelka otwiera menu: kopia, usunięcie, przesunięcie wcześniej lub później, ADD.
+- **Pola u góry:**
+  - SECTION: z listy (przytrzymanie, Enter) albo pokrętłem; fill-in nie może być krokiem.
+  - REPEAT: 1–99 razy.
+  - POSITION: takt początku kroku, tylko do odczytu.
+  - AT END: po ostatnim kroku Stop albo Loop (od pierwszego kroku).
+  - FILL, TRANSP., INIT, TEMPO oraz widoki CONTROL, TRACKS i CHORDS: „Coming soon”.
+- Chain zapisuje się w pliku projektu (blok `CHAN`); starsze pliki otwierają się z pustym. Każda zmiana idzie do UNDO.
+  Usunięcie sekcji usuwa jej kroki, a sekcji grającej w chain nie da się zmienić w fill-in.
+
 ### Ekran FILES (zakładka SYSTEM) i karta SD
 
 Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7`, po jednym pliku `.sq7`. Plik zawiera sekcje,
@@ -461,6 +483,9 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | PATTERN, ROLL: nuty | kursor, drugie dotknięcie wstawia albo usuwa nutę; kończy wybór kilku nut | ramka: przeciągnięcie wybiera nuty, bez ruchu nuta pod palcem do wyboru albo z niego |
 | PATTERN, LIST: wiersz | wybór zdarzenia i pola komórki; przesunięcie palcem przesuwa listę z wyborem | wybór i menu (Insert / Delete event) |
 | PATTERN, LIST: ▲ ▼ PAGE, − + | strona w górę / w dół; zmiana aktywnego pola | pierwsze / ostatnie zdarzenie |
+| SONG: krok | wybór, drugie dotknięcie = chain gra od niego | wybór i menu |
+| SONG: przesunięcie palcem po krokach | w górę / w dół = rząd | – |
+| SONG: START, ADD | chain od wybranego kroku; dodaj sekcję z SECTIONS | – |
 | UNDO | cofnij | ponów |
 | MENU | otwórz / zamknij menu | – |
 | BACK | zamknij pytanie, menu albo warstwę, potem wróć do PLAY | – |

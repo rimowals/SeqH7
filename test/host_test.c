@@ -714,7 +714,7 @@ static void edit_anything(void)
     uint8_t n = edit_song()->section_count, s = (uint8_t)rnd(n);
     uint8_t pc = edit_song()->part_count, p = (uint8_t)rnd(pc);
     seq_part_t v = edit_song()->parts[p];
-    switch (rnd(14)) {
+    switch (rnd(19)) {
     case 0: edit_set_bars(s, (uint8_t)(1u + rnd(64))); break;
     case 1: edit_set_fill(s, rnd(3) ? (uint8_t)rnd(n) : SEQ_NONE); break;
     case 2: edit_set_is_fill(s, rnd(2) != 0u); break;
@@ -734,6 +734,11 @@ static void edit_anything(void)
     case 10: edit_set_part_name(p, rnd(2) ? "Bass" : "Pad"); break;
     case 11: edit_new_part(); break;
     case 12: edit_delete_part(p); break;
+    case 14: edit_chain_insert((uint8_t)rnd(edit_song()->chain_count + 1u), s, (uint8_t)(1u + rnd(99))); break;
+    case 15: edit_chain_delete((uint8_t)rnd(edit_song()->chain_count + 1u)); break;
+    case 16: edit_chain_set((uint8_t)rnd(edit_song()->chain_count + 1u), s, (uint8_t)(1u + rnd(99))); break;
+    case 17: edit_chain_move((uint8_t)rnd(edit_song()->chain_count + 1u), (uint8_t)rnd(edit_song()->chain_count + 1u)); break;
+    case 18: edit_chain_loop(rnd(2) != 0u); break;
     default: edit_set_pattern(s, p, rnd(2) ? edit_empty_clip((uint8_t)(1u + rnd(8))) : NULL, "pattern"); break;
     }
 }
@@ -1268,6 +1273,96 @@ static void test_play_fx(void)
 }
 
 
+/* ---- the chain: steps of sections, repeats, the end, a request takes over ---- */
+
+static void test_chain(void)
+{
+    seq_status_t st;
+    void *m = malloc(edit_memory_size());
+    edit_init(m);
+    edit_load(demo_song());
+    edit_set_fill(0, SEQ_NONE);
+    edit_set_fill(1, SEQ_NONE);
+    CHECK(edit_chain_insert(0, 1, 1) && edit_chain_insert(0, 0, 2), "steps");
+    CHECK(!edit_chain_insert(2, 2, 1) && !edit_chain_insert(2, 0, 0), "no fill, no 0 times: %s", edit_error());
+    const seq_song_t *g = edit_song();
+    CHECK(g->chain_count == 2 && g->chain[0].section == 0 && g->chain[0].repeats == 2 && g->chain[1].section == 1, "order");
+    uint32_t a = seq_section_ticks(g, 0), b = seq_section_ticks(g, 1);
+
+    /* A twice, B once, then it stops */
+    reset(g);
+    seq_engine_chain(0);
+    seq_engine_status(&st);
+    CHECK(st.chain && st.chain_step == 0 && st.section == 0, "ready while stopped");
+    seq_engine_request_start();
+    run(100);
+    seq_engine_status(&st);
+    CHECK(st.running && st.chain && st.section == 0 && st.chain_pass == 1, "first pass");
+    run(a);
+    seq_engine_status(&st);
+    CHECK(st.section == 0 && st.chain_pass == 2, "second pass: %u", st.chain_pass);
+    run(a);
+    seq_engine_status(&st);
+    CHECK(st.section == 1 && st.chain_step == 1 && st.chain_pass == 1, "then B: %u", st.section);
+    run(b);
+    seq_engine_status(&st);
+    CHECK(!st.running && !st.chain, "stops after the last step");
+
+    /* a request of a section takes over */
+    seq_engine_chain(0);
+    seq_engine_request_start();
+    run(100);
+    seq_engine_request_section(1);
+    run(1);
+    seq_engine_status(&st);
+    CHECK(st.running && !st.chain && st.pending == 1, "the player takes over");
+    seq_engine_request_stop();
+    run(2);
+
+    /* it loops; while playing a step comes at the next bar line */
+    CHECK(edit_chain_loop(true), "loop");
+    seq_engine_change_song(edit_song(), edit_map(), edit_part_map());
+    run(1);
+    seq_engine_request_section(0);
+    seq_engine_request_start();
+    run(100);
+    seq_engine_chain(1);
+    run(1);
+    seq_engine_status(&st);
+    CHECK(st.chain && st.pending == 1 && st.section == 0, "waits for its moment");
+    run(seq_song_bar_ticks(g));
+    seq_engine_status(&st);
+    CHECK(st.chain && st.section == 1 && st.chain_step == 1, "plays the step: %u", st.section);
+    run(b);
+    seq_engine_status(&st);
+    CHECK(st.running && st.chain && st.chain_step == 0 && st.section == 0, "begins again");
+    seq_engine_request_stop();
+    run(2);
+
+    /* the chain follows the sections; it is in the file */
+    CHECK(edit_new_section(SEQ_NONE) != SEQ_NONE && edit_move(2, 0), "a section before them");
+    g = edit_song();
+    CHECK(g->chain[0].section == 1 && g->chain[1].section == 2, "moved: %u %u", g->chain[0].section, g->chain[1].section);
+    CHECK(!edit_set_is_fill(1, true), "a section of the chain is not a fill: %s", edit_error());
+    CHECK(edit_chain_move(1, 0) && edit_song()->chain[0].section == 2, "move a step");
+    CHECK(edit_chain_set(0, 0, 5) && edit_song()->chain[0].repeats == 5, "change a step");
+    static uint8_t buf[60000];
+    static const project_settings_t set = { .tempo_x100 = 12000u };
+    size_t n = project_write(edit_song(), &set, buf, sizeof buf);
+    project_pool_t *pool = malloc(sizeof *pool);
+    project_settings_t back;
+    CHECK(n > 0u && project_read(buf, n, pool, &back) == PROJECT_OK, "read back");
+    CHECK(pool->song.chain_count == 2 && pool->song.chain_loop && pool->song.chain[0].section == 0 && pool->song.chain[0].repeats == 5
+          && pool->song.chain[1].section == 1, "the chain in the file");
+    CHECK(edit_delete(0) && edit_song()->chain_count == 1 && edit_song()->chain[0].section == 0, "a step of a deleted section goes");
+    CHECK(edit_undo(-1) && edit_song()->chain_count == 2, "undo");
+    CHECK(edit_chain_delete(0) && edit_song()->chain_count == 1, "delete a step");
+    free(pool);
+    edit_init(NULL);
+    seq_engine_init();
+    free(m);
+}
+
 int main(void)
 {
     test_play_fx();
@@ -1295,6 +1390,7 @@ int main(void)
     test_edit();
     test_edit_playing();
     test_parts();
+    test_chain();
     printf(failures ? "%d FAILURE(S)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }

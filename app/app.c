@@ -19,6 +19,7 @@
 #include "projects.h"
 #include "sections.h"
 #include "parts.h"
+#include "song.h"
 #include "pattern.h"
 #include "sounds.h"
 #include "song_edit.h"
@@ -478,6 +479,7 @@ static void finish_open(void)
     (void)seq_engine_set_song(song);
     sections_reset();
     parts_reset();
+    song_reset();
     pattern_reset();
     send_all_levels();
     if (screen == UI_SCREEN_SECTION) screen = UI_SCREEN_SECTIONS;
@@ -608,6 +610,7 @@ static bool on_parts(void) { return screen == UI_SCREEN_PARTS || screen == UI_SC
 static int  part_field(int i) { return screen == UI_SCREEN_INIT ? ui_init_row[i] : i; }
 
 static bool on_pattern(void) { return screen == UI_SCREEN_PATTERN; }
+static bool on_song(void) { return screen == UI_SCREEN_SONG; }
 static bool on_sections(void) { return screen == UI_SCREEN_SECTIONS || screen == UI_SCREEN_SECTION; }
 
 static const struct { const char *name; part_op_t op; } part_menu[] = {
@@ -643,6 +646,13 @@ static void toggle_menu(void)
         for (int i = 0; i < SECTION_MENU; i++) menu_add(section_menu[i].name, true);
     } else if (on_parts()) {
         for (int i = 0; i < PART_MENU; i++) menu_add(part_menu[i].name, true);
+    } else if (on_song()) {
+        bool step = song_has_step();
+        menu_add("Insert a copy of the step", step);
+        menu_add("Delete step", step);
+        menu_add("Move step earlier", step);
+        menu_add("Move step later", step);
+        menu_add("Add the chosen section", true);
     } else if (on_pattern()) {
         if (pattern_lists()) { menu_add("Insert event", true); menu_add("Delete event", true); }
         for (int i = 0; i < PATTERN_MENU; i++) menu_add(pattern_menu[i].name, true);
@@ -666,6 +676,7 @@ static void choice_get(int param, int i, ui_menu_item_t *item)
 {
     if (on_parts())        parts_choice(param, i, item);
     else if (on_pattern()) pattern_choice(param, i, item);
+    else if (on_song())    song_choice(param, i, item);
     else                   sections_choice(param, i, item);
 }
 
@@ -693,6 +704,10 @@ static bool open_choices(int param)
         choice_count = pattern_choices(param);
         if (choice_count == 0) return false;
         pattern_param(param);
+    } else if (on_song()) {
+        choice_count = song_choices(param);
+        if (choice_count == 0) return false;
+        song_param(param);
     } else {
         if (param != UI_P_TYPE && param != UI_P_FILL) return false;
         sections_param(param);
@@ -735,6 +750,7 @@ static void menu_do(int i)
         i += choice_page * CHOICE_ROWS;
         if (on_parts())        parts_choose(choice, i);
         else if (on_pattern()) pattern_choose(choice, i);
+        else if (on_song())    song_choose(choice, i);
         else                   sections_choose(choice, i);
         return;
     }
@@ -746,6 +762,8 @@ static void menu_do(int i)
         undo(1);
     } else if (on_parts()) {
         parts_do(part_menu[i].op);
+    } else if (on_song()) {
+        if (i == 0) song_insert(); else if (i == 1) song_delete(); else if (i == 2) song_shift(-1); else if (i == 3) song_shift(1); else song_add();
     } else if (on_sections()) {
         sections_do(section_menu[i].op);
     } else if (on_pattern()) {
@@ -782,11 +800,6 @@ static void menu_key(int action)
 
 static void show_tab(int tab)
 {
-    static const char *name[6] = { "PLAY", "SECTIONS", "PATTERN", "SONG", "PARTS", "SYSTEM" };
-    if (tab == 3) {
-        say("%s: Coming soon", name[tab]);
-        return;
-    }
     ask = ASK_NOTHING;
     menu_open = false;
     if (tab == 5 && screen != UI_SCREEN_FILES && card == STORAGE_READY) {
@@ -810,7 +823,7 @@ static void show_tab(int tab)
         if (screen == UI_SCREEN_PLAY && !pattern_armed())   sections_choose_pattern(st.section, p);
     }
     if (tab == 4) parts_view(false);
-    screen = tab == 2 ? UI_SCREEN_PATTERN : tab == 5 ? UI_SCREEN_FILES : tab == 1 ? UI_SCREEN_SECTIONS : tab == 4 ? UI_SCREEN_PARTS : UI_SCREEN_PLAY;
+    screen = tab == 2 ? UI_SCREEN_PATTERN : tab == 5 ? UI_SCREEN_FILES : tab == 1 ? UI_SCREEN_SECTIONS : tab == 4 ? UI_SCREEN_PARTS : tab == 3 ? UI_SCREEN_SONG : UI_SCREEN_PLAY;
     sections_layer(false);
 }
 
@@ -928,6 +941,27 @@ static void section_key(const struct ctl_cmd *cmd)
     }
 }
 
+static void song_key(const struct ctl_cmd *cmd)
+{
+    int v = cmd->value;
+    switch (cmd->action) {
+    case CTL_UP:          song_move(0, -1); break;
+    case CTL_DOWN:        song_move(0, 1); break;
+    case CTL_LEFT:        song_move(-1, 0); break;
+    case CTL_RIGHT:       song_move(1, 0); break;
+    case CTL_PAGE:        song_page(v); break;
+    case CTL_FIRST:       song_end(-1); break;
+    case CTL_LAST:        song_end(1); break;
+    case CTL_ENTER:       (void)open_choices(SONG_P_SECTION); break;
+    case CTL_INSERT:      song_insert(); break;
+    case CTL_DELETE:      song_delete(); break;
+    case CTL_PARAM:       song_next_param(v); break;
+    case CTL_KNOB:        song_change(cmd->index, v, VALUE_KNOB); break;
+    case CTL_VALUE_DELTA: song_change(-1, v / 100 ? v / 100 : v > 0 ? 1 : -1, VALUE_KEY); break;
+    default:              break;
+    }
+}
+
 static void part_key(const struct ctl_cmd *cmd)
 {
     int v = cmd->value;
@@ -977,6 +1011,7 @@ static void key(const struct ctl_cmd *cmd)
     if (on_sections()) { section_key(cmd); return; }
     if (on_parts())    { part_key(cmd); return; }
     if (on_pattern())  { pattern_keys(cmd); return; }
+    if (on_song())     { song_key(cmd); return; }
     bool play = screen == UI_SCREEN_PLAY;
     switch (cmd->action) {
     case CTL_VALUE_DELTA: nudge_tempo(cmd->value); break;
@@ -1100,7 +1135,10 @@ static void on_tap(ui_target_t target, int arg)
     case UI_FILE_ACTION:  file_action(arg); break;
     case UI_VIEW:         if (arg) say("%s: Coming soon", ui_view_name[arg]); break;
     case UI_CONFIRM:      answer(arg == 1); break;
-    case UI_PARAM:        if (on_parts()) parts_param(part_field(arg)); else if (on_pattern()) pattern_param(arg); else sections_param(arg); break;
+    case UI_CHAIN_STEP:   song_tap(arg); break;
+    case UI_SONG_VIEW:    if (arg) say("%s: Coming soon", ui_song_view_name[arg]); break;
+    case UI_SONG_OP:      if (arg) song_add(); else if (song_start()) transport(true); break;
+    case UI_PARAM:        if (on_parts()) parts_param(part_field(arg)); else if (on_pattern()) pattern_param(arg); else if (on_song()) song_param(arg); else sections_param(arg); break;
     case UI_PATTERN_VIEW: pattern_view(arg); break;
     case UI_RULER:        pattern_page(arg < UI_ROLL_COLUMNS / 2 ? -1 : 1); break;
     case UI_ROLL:
@@ -1132,7 +1170,7 @@ static void on_tap(ui_target_t target, int arg)
     case UI_SOUND_GROUP:  parts_group(arg); break;
     case UI_SOUND:        parts_tap_sound(arg); break;
     case UI_INIT_OP:      parts_do(arg ? PART_NO_SOUND : PART_SEND); break;
-    case UI_CORNER:       if (screen == UI_SCREEN_SECTION) sections_page(1); else if (screen == UI_SCREEN_INIT) parts_next(1); else if (on_pattern()) pattern_next_part(1); else set_part_bank(part_bank + 1); break;
+    case UI_CORNER:       if (on_song()) song_page(1); else if (screen == UI_SCREEN_SECTION) sections_page(1); else if (screen == UI_SCREEN_INIT) parts_next(1); else if (on_pattern()) pattern_next_part(1); else set_part_bank(part_bank + 1); break;
     case UI_CELL:         if (sections_tap(arg / 9, arg % 9)) open_layer(); break;
     case UI_LAYER_PART:   sections_tap_part(arg); break;
     case UI_SECTION_OP: {
@@ -1165,11 +1203,13 @@ static bool on_hold(ui_target_t target, int arg)
         return true;
     case UI_PARAM:        return open_choices(on_parts() ? part_field(arg) : arg);
     case UI_CORNER:
-        if (on_pattern())                  pattern_next_part(-1);
+        if (on_song())                     song_page(-1);
+        else         if (on_pattern())                  pattern_next_part(-1);
         else if (screen == UI_SCREEN_INIT) parts_next(-1);
         else                               return false;
         return true;
     case UI_CELL:         sections_pick(arg / 9, arg % 9); toggle_menu(); return true;
+    case UI_CHAIN_STEP:   song_pick(arg); toggle_menu(); return true;
     case UI_LAYER_PART:   if (arg != model.sel_part) sections_tap_part(arg); toggle_menu(); return true;
     case UI_TAB:          if (arg != 6) return false; undo(1); return true;
     case UI_PART:         show_tab(4); if (arg < song->part_count) parts_select((uint8_t)arg); return true;
@@ -1219,6 +1259,7 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
         if (target == UI_ROLL || target == UI_LANE) { pattern_scroll(-6 * steps); return true; }
         if (target == UI_STEP || target == UI_STEP_ROW) { pattern_voices(10 * steps); return true; }
         if (target == UI_SOUND) { parts_sound_page(steps); return true; }
+        if (target == UI_CHAIN_STEP) { song_move(0, steps); return true; }
         if (target != UI_CELL) return false;
         sections_page(steps);
         return true;
@@ -1231,6 +1272,7 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
         if (target == UI_PARAM) {
             if (on_parts())        parts_change(part_field(arg), steps, VALUE_DRAG);
             else if (on_pattern()) pattern_change(arg, steps, VALUE_DRAG);
+            else if (on_song())    song_change(arg, steps, VALUE_DRAG);
             else                   sections_change(arg, steps, VALUE_DRAG);
             return true;
         }
@@ -1323,8 +1365,9 @@ static void draw(uint32_t now)
     sections_model(&model);
     parts_model(&model);
     pattern_model(&model);
+    song_model(&model);
     model.menu = menu_open ? menu : 0;
-    model.menu_title = choice < 0 ? 0 : on_parts() ? parts_choice_title(choice) : on_pattern() ? pattern_choice_title(choice) : sections_choice_title(choice);
+    model.menu_title = choice < 0 ? 0 : on_parts() ? parts_choice_title(choice) : on_pattern() ? pattern_choice_title(choice) : on_song() ? song_choice_title(choice) : sections_choice_title(choice);
     model.menu_count = menu_count;
     model.menu_sel = menu_sel;
     model.confirm.title = ask != ASK_NOTHING ? ask_title : 0;
@@ -1372,6 +1415,7 @@ static void setup(const seq_song_t *s)
     song = edit_load(s);
     sections_reset();
     parts_reset();
+    song_reset();
     sections_layer(false);
     menu_open = false;
     start_soon = SEQ_NONE;

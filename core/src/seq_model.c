@@ -135,6 +135,18 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
             }
         }
     }
+    if (s->chain_count > SEQ_MAX_STEPS || (s->chain_count && s->chain == NULL)) {
+        w = 0;
+        e = SEQ_ERR_CHAIN;
+        goto out;
+    }
+    for (w = 0; w < s->chain_count; w++) {
+        const seq_step_t *st = &s->chain[w];
+        if (st->section >= s->section_count || seq_section_is_fill(s, st->section) || st->repeats < 1u || st->repeats > SEQ_MAX_REPEATS) {
+            e = SEQ_ERR_CHAIN;
+            goto out;
+        }
+    }
 out:
     if (where) *where = w;
     return e;
@@ -150,6 +162,7 @@ const char *seq_err_name(seq_err_t e)
     case SEQ_ERR_BARS:     return "dlugosc sekcji";
     case SEQ_ERR_FILL:     return "fill-in";
     case SEQ_ERR_CLIP:     return "klip";
+    case SEQ_ERR_CHAIN:    return "chain";
     }
     return "?";
 }
