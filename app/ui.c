@@ -1087,6 +1087,74 @@ static void z_step_row(int r)
     }
 }
 
+/* LIST: column titles, then one event a row; buttons at the right */
+static const int16_t list_x[7] = { 8, 112, 196, 276, 352, 432, UI_LIST_W };
+
+int ui_list_column(int x)
+{
+    int c = 0;
+    while (c < 5 && x >= list_x[c + 1] - 4) c++;
+    return c;
+}
+
+static void z_list_head(int arg)
+{
+    static const char *const t[6] = { "POSITION", "TYPE", "VALUE", "VELOC.", "LENGTH", "INFO" };
+    char b[32];
+    (void)arg;
+    for (int i = 0; i < 6; i++) gfx_text(list_x[i], 116, 16, C_DIM, GFX_LEFT, 0, t[i]);
+    if (m->pat_list_total > UI_LIST_ROWS) {
+        snprintf(b, sizeof b, "%d–%d of %d", m->pat_list_first + 1, m->pat_list_first + m->pat_list_count, m->pat_list_total);
+        gfx_text(700, 116, 16, C_DIM, GFX_RIGHT, 0, b);
+    }
+}
+
+static int list_active(void)                    /* the column of text of the active field, -1 = none */
+{
+    static const int8_t of_field[5] = { 1, 0, 2, 3, 4 };
+    if (m->pat_view != UI_PV_LIST || m->pat_column < 0 || m->pat_column > 4 || m->pat_later[m->pat_column]) return -1;
+    return of_field[m->pat_column];
+}
+
+static void z_list_row(int r)
+{
+    int y = UI_LIST_Y + UI_LIST_H * r;
+    if (r >= m->pat_list_count) {
+        if (r == 0 && m->pat_list_note[0]) gfx_text(16, y + 4, 16, C_DIM, GFX_LEFT, 0, m->pat_list_note);
+        return;
+    }
+    const ui_list_row_t *e = &m->pat_list_rows[r];
+    bool on = r == m->pat_list_sel;
+    int active = on ? list_active() : -1;
+    gfx_rect(4, y, UI_LIST_W - 4, UI_LIST_H - 1, on ? C_CYAN : r % 2 ? C_PANEL1 : C_BG);
+    if (active >= 0) gfx_rect(list_x[active] - 4, y, list_x[active + 1] - list_x[active], UI_LIST_H - 1, C_WHITE);
+    if (r == m->pat_list_play) gfx_rect(4, y, 4, UI_LIST_H - 1, m->rec == 2 ? C_RED : C_GREEN);
+    const char *col[6] = { e->where, e->type, e->value, e->velocity, e->length, e->info };
+    for (int i = 0; i < 6; i++) {
+        gfx_text(list_x[i], y + 4, 16, on ? C_BLACK : i == 5 ? C_DIM : C_WHITE, GFX_LEFT, (list_x[i + 1] - list_x[i] - 4) / 8, col[i]);
+    }
+}
+
+static void triangle(int cx, int y, int h, bool up, uint16_t c)
+{
+    for (int k = 0; k < h; k++) gfx_rect(cx - (up ? k : h - 1 - k), y + k, 2 * (up ? k : h - 1 - k) + 1, 1, c);
+}
+
+static void z_list_button(int i)
+{
+    int x = UI_LIST_W + 4, y = UI_LIST_Y + 66 * i, cx = x + 42;
+    bool edit = i >= 2, can = edit ? m->pat_list_sel >= 0 && list_active() >= 0 : m->pat_list_total > 0;
+    uint16_t c = can ? C_WHITE : C_EMPTY;
+    gfx_rect(x, y, 84, 62, can ? C_PANEL2 : C_PANEL1);
+    if (!edit) {
+        triangle(cx, y + 12, 14, i == 0, c);
+        gfx_text(cx, y + 34, 16, can ? C_DIM : C_EMPTY, GFX_CENTER, 0, "PAGE");
+        return;
+    }
+    gfx_text(cx, y + 4, 24, c, GFX_CENTER, 0, i == 2 ? "−" : "+");
+    if (can) gfx_text(cx, y + 38, 16, C_DIM, GFX_CENTER, 10, m->pat_label[m->pat_column]);
+}
+
 static void z_pattern_view(int i)
 {
     int y = 112 + 48 * i;
@@ -1097,9 +1165,9 @@ static void z_pattern_view(int i)
         gfx_text(750, y + 12, 24, lit ? C_BLACK : C_RED, GFX_CENTER, 0, "REC");
         return;
     }
-    bool on = i == m->pat_view, ready = i != UI_PV_LIST;
-    gfx_rect(708, y, 84, 44, on ? C_WHITE : ready ? C_PANEL2 : C_PANEL1);
-    gfx_text(750, y + 14, 16, on ? C_BLACK : ready ? C_WHITE : C_EMPTY, GFX_CENTER, 0, ui_pattern_view_name[i]);
+    bool on = i == m->pat_view;
+    gfx_rect(708, y, 84, 44, on ? C_WHITE : C_PANEL2);
+    gfx_text(750, y + 14, 16, on ? C_BLACK : C_WHITE, GFX_CENTER, 0, ui_pattern_view_name[i]);
 }
 
 /* ---- CONFIRM ---------------------------------------------------------------------------- */
@@ -1186,6 +1254,8 @@ static void z_ribbon(int arg)
                                  : "knobs: row LIST–TRANSP. | upper: SECTIONS | lower: MUTE | knob 9: TEMPO";
     if (pattern) t = m->controller2 ? "REC | R: part | knobs: the row above | faders: velocity of 8 steps | M: MUTE"
                                     : "REC | knobs: the row above | faders: velocity of 8 steps | lower: MUTE | knob 9: TEMPO";
+    if (pattern && m->pat_list && m->job < 0) t = m->controller2 ? "REC | R: part | knobs: the row above | hold a row: INSERT, DELETE | M: MUTE"
+                                                                 : "REC | knobs: the row above | hold a row: INSERT, DELETE | lower: MUTE | knob 9: TEMPO";
     bool tap = m->touch && !m->controller && !m->keyboard;
     if (tap) t = "tap: SECTIONS, MUTE, FILL | drag: TEMPO | tap NEXT: cancel";
     int w = m->controller ? 28 : 36;
@@ -1256,7 +1326,7 @@ static const zone_arg_t confirm_zones[] = {
     { { 92, 264, 264, 88, z_confirm_button }, 0 }, { { 444, 264, 264, 88, z_confirm_button }, 1 },
 };
 
-enum { L_PLAY = 0, L_FILES, L_CONFIRM, L_SECTIONS, L_SECTION, L_PARTS, L_INIT, L_PATTERN, L_STEPS, L_JOB, L_MENU };
+enum { L_PLAY = 0, L_FILES, L_CONFIRM, L_SECTIONS, L_SECTION, L_PARTS, L_INIT, L_PATTERN, L_STEPS, L_JOB, L_LIST, L_MENU };
 static int layout;
 
 /* SECTIONS: 8 fields, the corner, then the table or the 32 parts of a section */
@@ -1272,6 +1342,7 @@ static int layout;
 /* STEPS: the row, the views, 16 fields, 10 names, 10 rows of small fields */
 #define N_STEPS   (9 + UI_PV_COUNT + UI_STEPS + 2 * UI_STEP_ROWS)
 #define N_JOB     (9 + UI_PV_COUNT + UI_JOBS + 3)
+#define N_LIST    (9 + UI_PV_COUNT + 1 + UI_LIST_ROWS + 4)
 
 static zone_t sections_zone(int i, int *arg)
 {
@@ -1291,6 +1362,17 @@ static zone_t sections_zone(int i, int *arg)
             x = i == 2 ? 356 : 4; y = i == 0 ? 260 : 352; w = i == 0 ? 704 : 352; h = i == 0 ? 84 : 52;
             draw = i == 0 ? z_job_info : i == 1 ? z_job_count : z_execute;
             i = 0;
+        }
+    } else if (layout == L_LIST) {
+        i -= 9;
+        if (i < UI_PV_COUNT) {
+            x = 708; y = 112 + 48 * i; w = 92; h = i == UI_PV_REC ? 50 : 48; draw = z_pattern_view;
+        } else if ((i -= UI_PV_COUNT) == 0) {
+            x = 4; y = 112; w = 704; h = 24; draw = z_list_head;
+        } else {
+            i -= 1;
+            x = 4; y = UI_LIST_Y + UI_LIST_H * i; w = UI_LIST_W - 4; h = UI_LIST_H; draw = z_list_row;
+            if (i >= UI_LIST_ROWS) { i -= UI_LIST_ROWS; x = UI_LIST_W; y = UI_LIST_Y + 66 * i; w = 92; h = 66; draw = z_list_button; }
         }
     } else if (layout == L_STEPS) {
         i -= 9;
@@ -1363,7 +1445,7 @@ static zone_t sections_zone(int i, int *arg)
 static int zone_count(void)
 {
     int own = layout == L_FILES ? (int)(sizeof files_zones / sizeof files_zones[0])
-            : layout == L_SECTIONS ? N_TABLE : layout == L_SECTION ? N_LAYER : layout == L_PARTS ? N_PARTS_SCREEN : layout == L_INIT ? N_INIT : layout == L_PATTERN ? N_PATTERN : layout == L_STEPS ? N_STEPS : layout == L_JOB ? N_JOB : layout == L_MENU ? UI_MENU_MAX
+            : layout == L_SECTIONS ? N_TABLE : layout == L_SECTION ? N_LAYER : layout == L_PARTS ? N_PARTS_SCREEN : layout == L_INIT ? N_INIT : layout == L_PATTERN ? N_PATTERN : layout == L_STEPS ? N_STEPS : layout == L_JOB ? N_JOB : layout == L_LIST ? N_LIST : layout == L_MENU ? UI_MENU_MAX
             : (int)(sizeof confirm_zones / sizeof confirm_zones[0]);
     return layout == L_PLAY ? Z_COUNT : N_TOP + own + 1 + 9;
 }
@@ -1376,7 +1458,7 @@ static zone_t zone(int i, int *arg)
         int own = zone_count() - N_TOP - 10;
         if (i < N_TOP) return single[i];
         i -= N_TOP;
-        if (i < own && (layout == L_SECTIONS || layout == L_SECTION || layout == L_PARTS || layout == L_INIT || layout == L_PATTERN || layout == L_STEPS || layout == L_JOB)) return sections_zone(i, arg);
+        if (i < own && (layout == L_SECTIONS || layout == L_SECTION || layout == L_PARTS || layout == L_INIT || layout == L_PATTERN || layout == L_STEPS || layout == L_JOB || layout == L_LIST)) return sections_zone(i, arg);
         if (i < own && layout == L_MENU) {
             *arg = i;
             z = (zone_t){ (int16_t)(i % 2 ? 356 : 4), (int16_t)(56 + 58 * (i / 2)), 352, 58, z_menu_item };
@@ -1425,7 +1507,7 @@ ui_target_t ui_hit(int x, int y, int *arg)
         { z_layer_bank, UI_PART_BANK }, { z_section_op, UI_SECTION_OP }, { z_menu_item, UI_MENU_ITEM },
         { z_part_cell, UI_PART_CELL }, { z_part_op, UI_PART_OP }, { z_part_view, UI_PART_VIEW },
         { z_sound_group, UI_SOUND_GROUP }, { z_sound, UI_SOUND }, { z_init_op, UI_INIT_OP },
-        { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_LANE }, { z_step, UI_STEP }, { z_job, UI_JOB }, { z_execute, UI_EXECUTE }, { z_voice, UI_KEY }, { z_step_row, UI_STEP_ROW }, { z_ruler, UI_RULER },
+        { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_LANE }, { z_step, UI_STEP }, { z_job, UI_JOB }, { z_execute, UI_EXECUTE }, { z_voice, UI_KEY }, { z_step_row, UI_STEP_ROW }, { z_ruler, UI_RULER }, { z_list_row, UI_LIST_ROW }, { z_list_button, UI_LIST_BUTTON },
     };
     if (x < 4) x = 4;                               /* the margins belong to columns 1 and 9 */
     if (x > 795) x = 795;
@@ -1475,7 +1557,7 @@ void ui_draw(const ui_model_t *model)
 
     int l = m->confirm.title ? L_CONFIRM : m->menu ? L_MENU : m->screen == UI_SCREEN_FILES ? L_FILES
           : m->screen == UI_SCREEN_SECTIONS ? L_SECTIONS : m->screen == UI_SCREEN_SECTION ? L_SECTION
-          : m->screen == UI_SCREEN_PARTS ? L_PARTS : m->screen == UI_SCREEN_INIT ? L_INIT : m->screen == UI_SCREEN_PATTERN ? m->job >= 0 ? L_JOB : m->pat_steps ? L_STEPS : L_PATTERN : L_PLAY;
+          : m->screen == UI_SCREEN_PARTS ? L_PARTS : m->screen == UI_SCREEN_INIT ? L_INIT : m->screen == UI_SCREEN_PATTERN ? m->job >= 0 ? L_JOB : m->pat_list ? L_LIST : m->pat_steps ? L_STEPS : L_PATTERN : L_PLAY;
     if (l == L_PATTERN) find_seen();
     if (l == L_STEPS) find_hits();
     if (l == L_SECTIONS || l == L_SECTION) {

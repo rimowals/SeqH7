@@ -45,6 +45,14 @@ void pattern_job(int i);                        /* choose one of job_kind_t */
 void pattern_job_move(int dx, int dy);
 void pattern_execute(void);
 
+/* The view LIST: every event of the pattern; INSERT and DELETE are pattern_insert() and pattern_delete() */
+bool pattern_lists(void);                       /* it is open */
+void pattern_list_move(int rows);               /* the chosen event: > 0 = later */
+void pattern_list_bar(int dir);                 /* the first one of the next or the last bar */
+void pattern_list_end(int dir);
+void pattern_list_drag(int rows);               /* a finger: the rows and the chosen event, > 0 = later */
+bool pattern_list_tap(int row, int column);     /* row 0..UI_LIST_ROWS-1, column 0..5 of the text, -1 = none; false = no event there */
+
 /* The view STEPS */
 void pattern_step(int i);                       /* 0..15: make or delete what the voice plays there */
 void pattern_step_accent(int i);
