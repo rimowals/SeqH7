@@ -22,6 +22,7 @@ typedef struct {
     uint16_t quantize;              /* ticks of the grid, 0 = off */
     uint8_t  velocity;              /* 0 = as played */
     bool     replace;               /* see seq_engine_record() */
+    uint32_t punch_from, punch_to;  /* only what comes in this part of the pattern; punch_to 0 = all of it */
 } rec_setup_t;
 bool     rec_begin(const rec_setup_t *s);
 void     rec_event(const seq_captured_t *c);

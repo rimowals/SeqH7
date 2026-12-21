@@ -102,6 +102,7 @@ typedef struct {
     const seq_clip_t *pat_clip;     /* NULL = none yet */
     uint32_t      pat_serial;       /* another one = the song has changed */
     uint32_t      pat_length, pat_from, pat_span;       /* ticks; the page starts at pat_from */
+    uint32_t      pat_punch_from, pat_punch_to;         /* ticks REC takes; to 0 = all of the pattern */
     int           pat_top;          /* note of the upper row */
     int           pat_cell;         /* 0..15: plays now, -1 = not on this page */
     uint32_t      pat_held;         /* bit per row: the key is held */

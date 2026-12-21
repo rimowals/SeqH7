@@ -1665,6 +1665,53 @@ static void test_play_fx_screen(void)
     tap(750, 450);
 }
 
+static void test_punch_screen(void)
+{
+    seq_status_t st;
+    ui_model_t m;
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(20);
+    tap(224, 450); run(5); sections_choose_pattern(0, 0); run(5);
+    tap(750, 320); run(5);                                         /* RECORD */
+    const seq_clip_t *was = pattern_of(0, 0);
+    field_to(5, 4); SAYS("PUNCH OUT: set PUNCH IN first, then REC takes only those bars");
+    field_to(4, 4); SAYS("PUNCH: REC takes only bar 1, the rest stays as it is");
+    field_to(4, 4); SAYS("PUNCH: REC takes only bar 2, the rest stays as it is");
+    field_to(5, 4); SAYS("PUNCH: REC takes only bars 2 to 3, the rest stays as it is");
+    memset(&m, 0, sizeof m); pattern_model(&m);
+    CHECK(m.pat_punch_from == BAR && m.pat_punch_to == 3u * BAR && strcmp(m.pat_value[4], "bar 2") == 0 && strcmp(m.pat_value[5], "bar 3") == 0,
+          "punch %u..%u, %s, %s", m.pat_punch_from, m.pat_punch_to, m.pat_value[4], m.pat_value[5]);
+    field_list(0, 1); SAYS("MODE: Replace, the old notes go away in the first pass");
+    run(2500); check_screen("p0-punch"); resync();
+
+    /* recording: a note before PUNCH IN is heard, not taken; the old notes go away only in bars 2 and 3 */
+    seq_engine_status(&st);
+    if (st.running) { key(0x2C, 0); run(5); }
+    key(0x15, 0); SAYS("REC: Bass in Intro, bars 2 to 3, PLAY counts in 1 bar");
+    key(0x2C, 0); run(5);
+    for (int i = 0; i < 4 * (int)BAR && (seq_engine_status(&st), !st.running); i++) run(1);
+    CHECK(st.running, "it plays: %s", app_message());
+    if (!st.running) return;
+    run(SEQ_PPQN); note(30, 100); run(100); note(30, 0);
+    field_to(4, 4); SAYS("PUNCH: end recording first");
+    run(BAR + SEQ_PPQN / 2u - SEQ_PPQN - 100u); note(31, 90); run(100); note(31, 0);
+    run(2u * BAR);
+    cmd(CTL_RECORD, 0); run(5); SAYS("Recorded: 1 note, Bass in Intro");
+    key(0x2C, 0); run(5);
+    const seq_clip_t *k = pattern_of(0, 0);
+    CHECK(k && k->count == was->count - 8u + 1u, "%u notes, %u before", k ? k->count : 0, was->count);
+    CHECK(notes_at(k, BAR + SEQ_PPQN / 2u, 31) == 1 && notes_at(k, SEQ_PPQN, 30) == 0, "only the note in bar 2");
+    CHECK(notes_at(k, 0, was->events[0].d1) == 1 && notes_at(k, 3u * BAR, was->events[12].d1) == 1, "bars 1 and 4 stay");
+    key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 0) == was, "one undo step");
+    field_to(4, -8); SAYS("PUNCH: off, REC takes the whole pattern");
+    memset(&m, 0, sizeof m); pattern_model(&m);
+    CHECK(m.pat_punch_to == 0u && m.pat_later[5] && strcmp(m.pat_value[4], "off") == 0, "off");
+    field_list(0, 0);
+    tap(750, 450);
+}
+
 static ui_model_t list_m;
 static const ui_model_t *list_now(void) { memset(&list_m, 0, sizeof list_m); pattern_model(&list_m); return &list_m; }
 static const char *list_where(void) { const ui_model_t *m = list_now(); return m->pat_list_sel < 0 ? "" : m->pat_list_rows[m->pat_list_sel].where; }
@@ -1779,6 +1826,7 @@ int main(int argc, char **argv)
     test_job_screen();
     test_play_fx_screen();
     test_list_screen();
+    test_punch_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

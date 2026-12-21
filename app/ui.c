@@ -899,6 +899,14 @@ static void z_ruler(int c)
         bool lit = (x - UI_ROLL_X) / UI_ROLL_W == m->pat_cell && c == m->pat_cell;
         gfx_text(x + 6, 113, 16, lit ? C_BLACK : C_DIM, GFX_LEFT, 0, b);
     }
+    if (m->pat_punch_to > m->pat_from && m->pat_punch_from < m->pat_from + m->pat_span) {     /* PUNCH: what REC takes */
+        uint32_t from = m->pat_punch_from > m->pat_from ? m->pat_punch_from - m->pat_from : 0u;
+        uint32_t to = m->pat_punch_to - m->pat_from < m->pat_span ? m->pat_punch_to - m->pat_from : m->pat_span;
+        int left = UI_ROLL_X + UI_ROLL_W * c, x0 = roll_x(from), x1 = roll_x(to);
+        if (x0 < left) x0 = left;
+        if (x1 > left + UI_ROLL_W) x1 = left + UI_ROLL_W;
+        if (x1 > x0) gfx_rect(x0, 126, x1 - x0, 4, c == m->pat_cell && m->rec == 2 ? C_BLACK : C_RED);
+    }
 }
 
 const char *ui_note_name(int note)

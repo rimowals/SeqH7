@@ -64,7 +64,7 @@ static uint8_t           live_held;           /* how many */
 /* recording */
 #define PASS_STEP 30u                         /* ticks per bit */
 #define PASS_BITS 32768u
-static struct { uint8_t section, part; uint32_t length; bool on, replace; } rec, rec_new;
+static struct { uint8_t section, part; uint32_t length, from, to; bool on, replace; } rec, rec_new;
 static volatile bool     rec_ready;           /* rec_new waits for the tick */
 static volatile bool     rec_click;
 static volatile uint32_t rec_passed[PASS_BITS / 32u];
@@ -386,7 +386,8 @@ static void mark_pass(void)
     rec_silent = false;
     if (!rec.on || !rec.replace || cur != rec.section || rec.part >= song->part_count) return;
     const seq_clip_t *c = song->sections[cur].pattern[rec.part];
-    uint32_t cell = (sec_pos % (c != NULL ? c->length : rec.length)) / PASS_STEP;
+    uint32_t at = sec_pos % (c != NULL ? c->length : rec.length), cell = at / PASS_STEP;
+    if (rec.to != 0u && (at < rec.from || at >= rec.to)) return;      /* PUNCH: the old notes play there */
     if (cell != rec_cell) {
         uint32_t bit = 1ul << (cell % 32u);
         rec_cell = cell;
@@ -710,7 +711,7 @@ bool     seq_engine_key_held(uint8_t note)     { return note < 128u && live[note
 uint32_t seq_engine_input_count(void)          { uint32_t n = in_count[0]; return n + in_count[1]; }
 void     seq_engine_set_record_click(bool on)  { rec_click = on; }
 
-static void request_record(bool on, uint8_t section, uint8_t part, uint32_t length, bool replace)
+static void request_record(bool on, uint8_t section, uint8_t part, uint32_t length, bool replace, uint32_t from, uint32_t to)
 {
     rec_ready = false;
     while ((state_seq & 1u) != 0u) { }          /* only on a PC, where the tick is a thread */
@@ -719,15 +720,17 @@ static void request_record(bool on, uint8_t section, uint8_t part, uint32_t leng
     rec_new.part = part;
     rec_new.length = length ? length : 1u;
     rec_new.replace = replace;
+    rec_new.from = from;
+    rec_new.to = to;
     rec_ready = true;
 }
 
-void seq_engine_record(uint8_t section, uint8_t part, uint32_t length, bool replace)
+void seq_engine_record(uint8_t section, uint8_t part, uint32_t length, bool replace, uint32_t from, uint32_t to)
 {
-    request_record(true, section, part, length, replace);
+    request_record(true, section, part, length, replace, from, to);
 }
 
-void seq_engine_record_off(void) { request_record(false, SEQ_NONE, SEQ_NONE, 1u, false); }
+void seq_engine_record_off(void) { request_record(false, SEQ_NONE, SEQ_NONE, 1u, false, 0u, 0u); }
 
 bool seq_engine_record_passed(uint32_t tick)
 {
