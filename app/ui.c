@@ -1087,8 +1087,15 @@ static void z_step_row(int r)
     }
 }
 
-/* LIST: column titles, then one event a row */
-static const int16_t list_x[6] = { 8, 132, 240, 356, 444, 532 };
+/* LIST: column titles, then one event a row; buttons at the right */
+static const int16_t list_x[7] = { 8, 112, 196, 276, 352, 432, UI_LIST_W };
+
+int ui_list_column(int x)
+{
+    int c = 0;
+    while (c < 5 && x >= list_x[c + 1] - 4) c++;
+    return c;
+}
 
 static void z_list_head(int arg)
 {
@@ -1102,6 +1109,13 @@ static void z_list_head(int arg)
     }
 }
 
+static int list_active(void)                    /* the column of text of the active field, -1 = none */
+{
+    static const int8_t of_field[5] = { 1, 0, 2, 3, 4 };
+    if (m->pat_view != UI_PV_LIST || m->pat_column < 0 || m->pat_column > 4 || m->pat_later[m->pat_column]) return -1;
+    return of_field[m->pat_column];
+}
+
 static void z_list_row(int r)
 {
     int y = UI_LIST_Y + UI_LIST_H * r;
@@ -1111,11 +1125,34 @@ static void z_list_row(int r)
     }
     const ui_list_row_t *e = &m->pat_list_rows[r];
     bool on = r == m->pat_list_sel;
-    uint16_t c = on ? C_BLACK : C_WHITE;
-    gfx_rect(4, y, 700, UI_LIST_H - 1, on ? C_CYAN : r % 2 ? C_PANEL1 : C_BG);
+    int active = on ? list_active() : -1;
+    gfx_rect(4, y, UI_LIST_W - 4, UI_LIST_H - 1, on ? C_CYAN : r % 2 ? C_PANEL1 : C_BG);
+    if (active >= 0) gfx_rect(list_x[active] - 4, y, list_x[active + 1] - list_x[active], UI_LIST_H - 1, C_WHITE);
     if (r == m->pat_list_play) gfx_rect(4, y, 4, UI_LIST_H - 1, m->rec == 2 ? C_RED : C_GREEN);
     const char *col[6] = { e->where, e->type, e->value, e->velocity, e->length, e->info };
-    for (int i = 0; i < 6; i++) gfx_text(list_x[i], y + 4, 16, i == 5 && !on ? C_DIM : c, GFX_LEFT, i == 5 ? 20 : 0, col[i]);
+    for (int i = 0; i < 6; i++) {
+        gfx_text(list_x[i], y + 4, 16, on ? C_BLACK : i == 5 ? C_DIM : C_WHITE, GFX_LEFT, (list_x[i + 1] - list_x[i] - 4) / 8, col[i]);
+    }
+}
+
+static void triangle(int cx, int y, int h, bool up, uint16_t c)
+{
+    for (int k = 0; k < h; k++) gfx_rect(cx - (up ? k : h - 1 - k), y + k, 2 * (up ? k : h - 1 - k) + 1, 1, c);
+}
+
+static void z_list_button(int i)
+{
+    int x = UI_LIST_W + 4, y = UI_LIST_Y + 66 * i, cx = x + 42;
+    bool edit = i >= 2, can = edit ? m->pat_list_sel >= 0 && list_active() >= 0 : m->pat_list_total > 0;
+    uint16_t c = can ? C_WHITE : C_EMPTY;
+    gfx_rect(x, y, 84, 62, can ? C_PANEL2 : C_PANEL1);
+    if (!edit) {
+        triangle(cx, y + 12, 14, i == 0, c);
+        gfx_text(cx, y + 34, 16, can ? C_DIM : C_EMPTY, GFX_CENTER, 0, "PAGE");
+        return;
+    }
+    gfx_text(cx, y + 4, 24, c, GFX_CENTER, 0, i == 2 ? "−" : "+");
+    if (can) gfx_text(cx, y + 38, 16, C_DIM, GFX_CENTER, 10, m->pat_label[m->pat_column]);
 }
 
 static void z_pattern_view(int i)
@@ -1305,7 +1342,7 @@ static int layout;
 /* STEPS: the row, the views, 16 fields, 10 names, 10 rows of small fields */
 #define N_STEPS   (9 + UI_PV_COUNT + UI_STEPS + 2 * UI_STEP_ROWS)
 #define N_JOB     (9 + UI_PV_COUNT + UI_JOBS + 3)
-#define N_LIST    (9 + UI_PV_COUNT + 1 + UI_LIST_ROWS)
+#define N_LIST    (9 + UI_PV_COUNT + 1 + UI_LIST_ROWS + 4)
 
 static zone_t sections_zone(int i, int *arg)
 {
@@ -1334,7 +1371,8 @@ static zone_t sections_zone(int i, int *arg)
             x = 4; y = 112; w = 704; h = 24; draw = z_list_head;
         } else {
             i -= 1;
-            x = 4; y = UI_LIST_Y + UI_LIST_H * i; w = 704; h = UI_LIST_H; draw = z_list_row;
+            x = 4; y = UI_LIST_Y + UI_LIST_H * i; w = UI_LIST_W - 4; h = UI_LIST_H; draw = z_list_row;
+            if (i >= UI_LIST_ROWS) { i -= UI_LIST_ROWS; x = UI_LIST_W; y = UI_LIST_Y + 66 * i; w = 92; h = 66; draw = z_list_button; }
         }
     } else if (layout == L_STEPS) {
         i -= 9;
@@ -1469,7 +1507,7 @@ ui_target_t ui_hit(int x, int y, int *arg)
         { z_layer_bank, UI_PART_BANK }, { z_section_op, UI_SECTION_OP }, { z_menu_item, UI_MENU_ITEM },
         { z_part_cell, UI_PART_CELL }, { z_part_op, UI_PART_OP }, { z_part_view, UI_PART_VIEW },
         { z_sound_group, UI_SOUND_GROUP }, { z_sound, UI_SOUND }, { z_init_op, UI_INIT_OP },
-        { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_LANE }, { z_step, UI_STEP }, { z_job, UI_JOB }, { z_execute, UI_EXECUTE }, { z_voice, UI_KEY }, { z_step_row, UI_STEP_ROW }, { z_ruler, UI_RULER }, { z_list_row, UI_LIST_ROW },
+        { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_LANE }, { z_step, UI_STEP }, { z_job, UI_JOB }, { z_execute, UI_EXECUTE }, { z_voice, UI_KEY }, { z_step_row, UI_STEP_ROW }, { z_ruler, UI_RULER }, { z_list_row, UI_LIST_ROW }, { z_list_button, UI_LIST_BUTTON },
     };
     if (x < 4) x = 4;                               /* the margins belong to columns 1 and 9 */
     if (x > 795) x = 795;

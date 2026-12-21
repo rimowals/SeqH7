@@ -50,8 +50,8 @@ bool pattern_lists(void);                       /* it is open */
 void pattern_list_move(int rows);               /* the chosen event: > 0 = later */
 void pattern_list_bar(int dir);                 /* the first one of the next or the last bar */
 void pattern_list_end(int dir);
-void pattern_list_scroll(int rows);             /* only what is shown */
-bool pattern_list_tap(int row);                 /* 0..UI_LIST_ROWS-1; false = no event there */
+void pattern_list_drag(int rows);               /* a finger: the rows and the chosen event, > 0 = later */
+bool pattern_list_tap(int row, int column);     /* row 0..UI_LIST_ROWS-1, column 0..5 of the text, -1 = none; false = no event there */
 
 /* The view STEPS */
 void pattern_step(int i);                       /* 0..15: make or delete what the voice plays there */

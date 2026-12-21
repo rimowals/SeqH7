@@ -1101,7 +1101,11 @@ static void on_tap(ui_target_t target, int arg)
     case UI_JOB:          pattern_job(arg); break;
     case UI_EXECUTE:      pattern_execute(); break;
     case UI_STEP_ROW:     touch_point(&x, &y); pattern_step_row(arg, x); break;
-    case UI_LIST_ROW:     (void)pattern_list_tap(arg); break;
+    case UI_LIST_ROW:     touch_point(&x, &y); (void)pattern_list_tap(arg, ui_list_column(x)); break;
+    case UI_LIST_BUTTON:
+        if (arg < 2) pattern_list_move(arg ? UI_LIST_ROWS - 1 : 1 - UI_LIST_ROWS);
+        else         pattern_change(-1, arg == 2 ? -1 : 1, VALUE_KEY);
+        break;
     case UI_LANE:
         touch_point(&x, &y);
         if (pattern_edits()) pattern_paint(x, y, true);
@@ -1135,7 +1139,8 @@ static bool on_hold(ui_target_t target, int arg)
     switch (target) {
     case UI_CLICK:        cycle_click_output(); return true;
     case UI_STEP:         pattern_step_accent(arg); return true;
-    case UI_LIST_ROW:     if (!pattern_list_tap(arg)) return false; toggle_menu(); return true;
+    case UI_LIST_ROW:     if (!pattern_list_tap(arg, -1)) return false; toggle_menu(); return true;
+    case UI_LIST_BUTTON:  if (arg >= 2) return false; pattern_list_end(arg ? 1 : -1); return true;
     case UI_SECTION_BANK: step_section_bank(-1); return true;
     case UI_SECTION:
         sections_select(seq_slot_section(song, (uint8_t)(section_bank * CTL_BANK_SIZE + (unsigned)arg)));
@@ -1163,10 +1168,20 @@ static bool on_hold(ui_target_t target, int arg)
 static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
 {
     static bool painting;
+    static int list_y;                      /* LIST: where the finger was when the rows moved last */
     int x, y;
     switch (e) {
-    case TOUCH_DOWN: painting = false; return on_down(target, arg);
+    case TOUCH_DOWN: painting = false; touch_point(&x, &list_y); return on_down(target, arg);
     case TOUCH_MOVE:
+        if (target == UI_LIST_ROW) {          /* a row of the screen = a row of the list */
+            touch_point(&x, &y);
+            int rows = (list_y - y) / UI_LIST_H;
+            if (rows == 0) return painting;
+            pattern_list_drag(rows);
+            list_y -= rows * UI_LIST_H;
+            painting = true;
+            return true;
+        }
         if (target != UI_LANE || !pattern_edits()) return false;
         touch_point(&x, &y);
         pattern_paint(x, y, !painting);
@@ -1180,7 +1195,6 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
     case TOUCH_SWIPE_Y:
         if (target == UI_ROLL || target == UI_LANE) { pattern_scroll(-6 * steps); return true; }
         if (target == UI_STEP || target == UI_STEP_ROW) { pattern_voices(10 * steps); return true; }
-        if (target == UI_LIST_ROW) { pattern_list_scroll(5 * steps); return true; }
         if (target == UI_SOUND) { parts_sound_page(steps); return true; }
         if (target != UI_CELL) return false;
         sections_page(steps);

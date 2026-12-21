@@ -318,9 +318,14 @@ UNDO. Działa też w czasie grania, ale nie w czasie nagrywania.
 - Po EXECUTE przycisk mruga przez 0,4 s: DONE (zmieniono) albo NOT DONE (nic nie zmieniono, powód w komunikacie).
 
 **Lista zdarzeń** (widok LIST): wszystkie zdarzenia patternu z dokładnymi wartościami, jedno w wierszu (11 na ekranie):
-nuty, CC, program, pitch bend, pressure i poly aftertouch. Wybrane zdarzenie jest podświetlone, zielony znak przy
-wierszu pokazuje, co właśnie zagrało; w czasie grania lista idzie za muzyką, chyba że ktoś ją przewinął.
+nuty, CC, program, pitch bend, pressure i poly aftertouch. Zawsze jedno zdarzenie jest wybrane (niebieski wiersz) i zawsze
+jest widoczne; jego aktywne pole jest białe. Zielony znak przy wierszu pokazuje, co właśnie zagrało.
 
+- Edycja: dotknij komórki wiersza (POSITION, TYPE, VALUE, VELOC., LENGTH). To wybiera zdarzenie i jego pole, które
+  zmieniają potem przyciski − i + obok listy, pokrętło albo przeciągnięcie pola u góry. Enter otwiera listę wartości.
+- Przyciski obok listy: ▲ PAGE i ▼ PAGE przesuwają wybór o stronę (przytrzymanie: pierwsze / ostatnie zdarzenie),
+  − i + zmieniają aktywne pole wybranego zdarzenia o jeden krok.
+- Palec przesuwany po liście w górę lub w dół przesuwa wiersze razem z wyborem (wiersz ekranu = wiersz listy).
 - Pola: TYPE, POSITION, NOTE / CONTROL / PROGRAM / BEND, VELOCITY / VALUE, LENGTH (tylko nuty), QUANTIZE, FILTER, STEP.
   Nazwy pól 3 i 4 zależą od rodzaju zdarzenia; pole, którego zdarzenie nie ma, jest wygaszone.
 - TYPE zmienia rodzaj zdarzenia, a wartości, które znaczą to samo, zostają (nuta E2 120 → CC 40 = 120).
@@ -331,9 +336,9 @@ wierszu pokazuje, co właśnie zagrało; w czasie grania lista idzie za muzyką,
 - INSERT wstawia kopię wybranego zdarzenia o STEP później, DELETE je usuwa. Na dotyk: przytrzymaj wiersz,
   w MENU są „Insert event” i „Delete event”. Program change i CC w tym samym miejscu co nuty stoją przed nimi.
 - Klawisze: ↑ ↓ zdarzenie (Shift: strona), ← → pierwsze zdarzenie poprzedniego / następnego taktu, Home / End,
-  Insert, Delete; `[ ]` i `+ −` pola, Enter lista wartości. Przesunięcie palcem w górę lub w dół przewija listę.
+  Insert, Delete; `[ ]` i `+ −` pola, Enter lista wartości.
 - Kursor jest wspólny z ROLL i STEPS: nuta wybrana w LIST jest pod kursorem w ROLL i odwrotnie.
-- Kręcenie jednym pokrętłem przez sekundę to jeden krok UNDO; po UNDO wybrane jest najbliższe zdarzenie.
+- Kręcenie jednym pokrętłem (albo − i +) przez sekundę to jeden krok UNDO; po UNDO wybrane jest najbliższe zdarzenie.
 - Suwaki w LIST nic nie robią. Nie ma jeszcze SysEx (silnik go jeszcze nie przechowuje) ani nazw programów.
 
 - Nie ma jeszcze: zaznaczania wielu nut, nagrywania krokowego, punch od taktu do taktu.
@@ -424,7 +429,8 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | PARTS: partia | wybór; „+ NEW” = nowa partia | menu |
 | PARTS: przesunięcie palcem po partiach | w lewo / w prawo = bank partii | – |
 | PARTS: pole u góry | staje się aktywne (MUTE przełącza); przeciąganie zmienia wartość | lista do wyboru |
-| PATTERN, LIST: wiersz | wybór zdarzenia; przesunięcie palcem przewija listę | wybór i menu (Insert / Delete event) |
+| PATTERN, LIST: wiersz | wybór zdarzenia i pola komórki; przesunięcie palcem przesuwa listę z wyborem | wybór i menu (Insert / Delete event) |
+| PATTERN, LIST: ▲ ▼ PAGE, − + | strona w górę / w dół; zmiana aktywnego pola | pierwsze / ostatnie zdarzenie |
 | UNDO | cofnij | ponów |
 | MENU | otwórz / zamknij menu | – |
 | BACK | zamknij pytanie, menu albo warstwę, potem wróć do PLAY | – |

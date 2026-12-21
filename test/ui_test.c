@@ -1720,7 +1720,25 @@ static void test_list_screen(void)
     key(0x50, 0); CHECK(strcmp(list_where(), "3.1.000") == 0, "left: a bar back, %s", list_where());
     key(0x4A, 0); CHECK(list_now()->pat_list_first == 0 && strcmp(list_where(), "1.1.000") == 0, "Home");
     tap(100, UI_LIST_Y + UI_LIST_H * 3 + 10); CHECK(strcmp(list_where(), "1.4.000") == 0, "a row is tapped");
+    SAYS("POSITION: change it with + and −, knob 2, or drag the field");
+    tap(300, UI_LIST_Y + UI_LIST_H * 2 + 10);                       /* VELOC. of the third row */
+    CHECK(strcmp(list_where(), "1.3.000") == 0 && list_now()->pat_column == 3, "a cell: the event and its field");
+    SAYS("VELOCITY: change it with + and −, knob 4, or drag the field");
+    was = pattern_of(0, 0);
+    tap(660, UI_LIST_Y + 66 * 3 + 30); CHECK(pattern_of(0, 0)->events[2].d2 == 121u, "+");
+    tap(660, UI_LIST_Y + 66 * 2 + 30); tap(660, UI_LIST_Y + 66 * 2 + 30); CHECK(pattern_of(0, 0)->events[2].d2 == 119u, "− −");
+    key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 0) == was, "+ and − at once: one undo step");
     check_screen("l0-list"); resync();
+
+    tap(660, UI_LIST_Y + 66 + 30); m = list_now();                  /* PAGE down: the chosen one is still in sight */
+    CHECK(strcmp(list_where(), "4.1.000") == 0 && m->pat_list_sel == UI_LIST_ROWS - 1 && m->pat_list_first == 2, "page down: %s", list_where());
+    hold(660, UI_LIST_Y + 30, 650); up(); run(5); CHECK(strcmp(list_where(), "1.1.000") == 0, "hold PAGE up: the first");
+    down(0, 100, UI_LIST_Y + UI_LIST_H * 8 + 10); poll(10);         /* a finger up 3 rows: the rows and the chosen one */
+    down(0, 100, UI_LIST_Y + UI_LIST_H * 7 + 4); poll(10);
+    down(0, 100, UI_LIST_Y + UI_LIST_H * 5 + 8); poll(10); up(); run(5);
+    m = list_now();
+    CHECK(m->pat_list_first == 3 && strcmp(list_where(), "1.4.000") == 0 && m->pat_list_sel == 0, "drag: first %d, %s", m->pat_list_first, list_where());
+    key(0x4A, 0); key(0x51, 0); key(0x51, 0); key(0x51, 0);
 
     tap(750, 130); run(5); m = list_now();                          /* the cursor of ROLL is on that note */
     CHECK(!m->pat_list && m->pat_cur_tick == 3u * SEQ_PPQN && m->pat_sel == 3, "ROLL: the same note");

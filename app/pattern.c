@@ -1134,6 +1134,18 @@ void pattern_list_move(int by)
     list_choose(list_nth(r < 0 ? 0 : r >= n ? n - 1 : r), true);
 }
 
+/* A finger moves the rows, and the chosen event with them: it stays on its row of the screen. */
+void pattern_list_drag(int by)
+{
+    follow_choice();
+    int n = list_total(), i = list_find();
+    if (n == 0 || i < 0) return;
+    list_top += by;
+    list_clamp();
+    int r = list_rank(i) + by;
+    list_choose(list_nth(r < 0 ? 0 : r >= n ? n - 1 : r), false);
+}
+
 void pattern_list_bar(int dir)                  /* the first event of the next or the last bar */
 {
     follow_choice();
@@ -1157,21 +1169,15 @@ void pattern_list_end(int dir)
     if (n) list_choose(list_nth(dir < 0 ? 0 : n - 1), true);
 }
 
-void pattern_list_scroll(int by)
+/* A row: its event is chosen, and the field of the column that was touched (TYPE, POSITION, VALUE...). */
+bool pattern_list_tap(int row, int text_column)
 {
-    follow_choice();
-    list_top += by;
-    list_clamp();
-    looked = true;
-    looked_at = board_millis();
-}
-
-bool pattern_list_tap(int row)
-{
+    static const int8_t field_of[6] = { 1, 0, 2, 3, 4, -1 };       /* list column -> field 0..7 */
     follow_choice();
     int i = list_nth(list_top + row);
     if (i < 0) return false;
     list_choose(i, true);
+    if (text_column >= 0 && text_column < 6 && field_of[text_column] >= 0) pattern_param(field_of[text_column]);
     return true;
 }
 
@@ -1443,10 +1449,7 @@ static void list_model(ui_model_t *m, bool here, uint32_t at)
     int total = list_total(), sel = list_find(), play = -1;
     if (sel >= 0) list_ev = c->events[sel];             /* the one after a deleted one is chosen now */
     for (uint32_t i = 0; here && c && i < c->count && c->events[i].tick <= at; i++) if (listed(&c->events[i])) play = (int)i;
-    if (play >= 0 && !looked) {                         /* it follows the music */
-        int r = list_rank(play);
-        if (r < list_top || r >= list_top + UI_LIST_ROWS) list_top = r - 2;
-    }
+    if (sel >= 0) list_scroll_to(list_rank(sel));      /* the chosen one is always in sight */
     list_clamp();
     m->pat_list_total = total;
     m->pat_list_first = list_top;
@@ -2100,7 +2103,8 @@ void pattern_param(int c)
     }
     if (dead(field(c)))      { app_say("%s: not used by %s", label(c), ui_job_name[job.kind]); return; }
     column[row()] = c;
-    if (pattern_choices(c)) app_say("%s: hold to choose from a list, or drag up or down", label(c));
+    if (pattern_lists() && c <= 4) app_say("%s: change it with + and −, knob %d, or drag the field", label(c), c + 1);
+    else if (pattern_choices(c)) app_say("%s: hold to choose from a list, or drag up or down", label(c));
     else                    app_say("%s: drag up or down to change it", label(c));
 }
 

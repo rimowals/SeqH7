@@ -60,6 +60,8 @@ const char *ui_note_name(int note); /* "C4", until the next call */
 #define UI_LIST_ROWS 11
 #define UI_LIST_Y 136
 #define UI_LIST_H 24
+#define UI_LIST_W 612               /* then 4 buttons: page up, page down, −, + */
+int ui_list_column(int x);          /* the column of text 0..5 under x */
 typedef struct { char where[16], type[12], value[8], velocity[6], length[12], info[24]; } ui_list_row_t;
 
 typedef enum { UI_PV_ROLL = 0, UI_PV_STEPS, UI_PV_LIST, UI_PV_JOB, UI_PV_RECORD, UI_PV_REC, UI_PV_COUNT } ui_pattern_view_t;
@@ -186,6 +188,7 @@ typedef enum {
     UI_STEP,                        /* arg: 0..15 */
     UI_STEP_ROW,                    /* arg: 0..9 */
     UI_LIST_ROW,                    /* arg: 0..UI_LIST_ROWS-1 */
+    UI_LIST_BUTTON,                 /* arg: 0 page up, 1 page down, 2 −, 3 + */
     UI_RULER,                       /* arg: column 0..15 */
     UI_SOUND_GROUP,                 /* arg: 0..17 */
     UI_SOUND,                       /* arg: 0..11 on the page, see UI_SOUND_ROWS */
