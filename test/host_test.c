@@ -958,7 +958,7 @@ static void test_record(void)
     uint8_t ch = ps->channel;
     rec_setup_t set = { NULL, BAR, seq_section_ticks(edit_song(), 0), SEQ_PPQN / 4u, 0, false };
     CHECK(rec_begin(&set), "begin");
-    seq_engine_record(0, part, BAR, false);
+    seq_engine_record(0, part, BAR, false, 0, 0);
     seq_engine_live_part(part);
     seq_engine_set_record_click(true);
     run(1);
@@ -1017,7 +1017,7 @@ static void test_record(void)
     set.base = old; set.length = old->length; set.quantize = 0; set.replace = true; set.velocity = 55;
     CHECK(rec_begin(&set), "begin");
     seq_engine_live_part(0);
-    seq_engine_record(0, 0, old->length, true);
+    seq_engine_record(0, 0, old->length, true, 0, 0);
     run(1);
     t0 = now_tick;
     seq_engine_request_start();
@@ -1035,6 +1035,29 @@ static void test_record(void)
     CHECK(count_on(0, t0, t0 + half, -1) == 1, "only the new note in the first half (%d)", count_on(0, t0, t0 + half, -1));
     CHECK(count_on(0, t0 + half, t0 + 2u * half, -1) == (int)(old->count - before), "then the old ones");
 
+    /* PUNCH over the second half: only there notes are taken and the old ones go away */
+    reset(edit_load(demo_song()));
+    old = edit_song()->sections[0].pattern[0];
+    set.base = old; set.punch_from = half; set.punch_to = old->length;
+    CHECK(rec_begin(&set), "begin");
+    seq_engine_live_part(0);
+    seq_engine_record(0, 0, old->length, true, half, old->length);
+    run(1);
+    t0 = now_tick;
+    seq_engine_request_start();
+    run(61); play(40, 100); run(40); play(40, 0);           /* before PUNCH IN: heard, not taken */
+    run(half - 101u + 61u); play(41, 100); run(half); play(41, 0);    /* held past PUNCH OUT */
+    k = record_put(0, 0, INT32_MAX, false);
+    seq_engine_record_off();
+    CHECK(k && k->count == before + 1u, "punch: %u, %u before", k ? k->count : 0, before);
+    CHECK(k->events[before].tick == half + 61u && k->events[before].d1 == 41 && k->events[before].gate == old->length - half - 61u,
+          "punched note at %u, gate %u", k->events[before].tick, k->events[before].gate);
+    stop();
+    parse(0, &c, &a, &b);
+    CHECK(count_on(0, t0, t0 + half, -1) == (int)before + 1, "the old ones before PUNCH IN (%d)", count_on(0, t0, t0 + half, -1));
+    CHECK(count_on(0, t0 + half, t0 + 2u * half, -1) == 1, "only the new one after it (%d)", count_on(0, t0 + half, t0 + 2u * half, -1));
+    set.punch_from = set.punch_to = 0u;
+
     /* random playing with changes of section and undo: nothing hangs, the storage does not run out */
     srand(5);
     reset(edit_load(demo_song()));
@@ -1046,7 +1069,7 @@ static void test_record(void)
         rec_setup_t x = { base, base ? base->length : BAR, seq_section_ticks(edit_song(), s), (uint16_t)(rand() % 2 * 120), 0, rand() % 2 == 0 };
         CHECK(rec_begin(&x), "begin");
         edit_keep_clip(2, base);
-        seq_engine_record(s, p, x.length, x.replace);
+        seq_engine_record(s, p, x.length, x.replace, 0, 0);
         seq_engine_live_part(p);
         seq_engine_request_section(s);
         bool join = false;

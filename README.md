@@ -238,7 +238,7 @@ Pola widoku RECORD:
 | COUNT-IN | 0, 1 albo 2 takty odliczania; metronom gra wtedy zawsze |
 | IN QUANT. | kwantyzacja nagrywanych nut: off, 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32; długości nut się nie zmieniają |
 | LENGTH | długość patternu, 1–64 takty; przy pustym polu długość nowego. Skrócenie ucina nuty, kręcenie z powrotem je oddaje |
-| BAR, VIEW | strona i liczba taktów na ekranie; w czasie grania strona idzie za muzyką |
+| PUNCH IN, PUNCH OUT | takty, które REC nagrywa, np. od 2 do 3 (patrz niżej); PUNCH IN off = cały pattern |
 | VELOCITY | as played albo stała dynamika 1–127 |
 | CLICK | metronom: rec only (tylko w czasie nagrywania), always, off |
 
@@ -248,7 +248,15 @@ Pola widoku RECORD:
   partia, przytrzymane = poprzednia.
 - Klawisze w RECORD: ← → strona, ↑ ↓ wysokość, PgUp i PgDn partia, `[` `]` pole, `+` `−` wartość, Enter lista,
   Delete czyści pattern.
-- MODE, COUNT-IN, IN QUANT., VELOCITY i „rec only” nie są zapisywane w projekcie.
+- MODE, COUNT-IN, IN QUANT., PUNCH, VELOCITY i „rec only” nie są zapisywane w projekcie.
+
+**Punch od taktu do taktu:** PUNCH IN wybiera pierwszy takt, PUNCH OUT ostatni (bez PUNCH IN jest nieaktywne). Zakres
+widać jako czerwony pasek pod linijką taktów. REC nagrywa wtedy tylko w tych taktach: nuty zagrane wcześniej i później
+słychać, ale nie trafiają do patternu. W trybie Replace stare nuty milkną i znikają tylko w zakresie; reszta gra jak
+zwykle. Nuta zagrana do 1/16 przed PUNCH IN trafia na jego początek, nuta trzymana za PUNCH OUT kończy się na nim, a IN
+QUANT. nie przesuwa nut poza zakres. Pattern gra w pętli, więc w każdym przejściu można dogrywać w tych taktach.
+Zakres zmienia się przed nagraniem, nie w trakcie. Takty liczą się od początku patternu; gdy pattern jest krótszy,
+zakres kończy się na jego końcu.
 
 **Poprawianie nut** (widok ROLL, także w czasie grania, ale nie w czasie nagrywania): niebieska ramka to kursor, jedno
 pole siatki GRID.
@@ -265,7 +273,7 @@ pole siatki GRID.
 | NOTE, POSITION | wysokość i miejsce (takt.miara.tik); POSITION przesuwa o pole siatki |
 | LENGTH, VELOCITY | długość nuty (kropka = o połowę dłuższa, „173 t” = długość w tikach, nagrana) i dynamika 1–127 |
 | GRID | siatka kursora: 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32 |
-| BAR, VIEW | jak w RECORD; do wstawiania palcem najwygodniejszy jest VIEW 1 bar |
+| BAR, VIEW | strona i liczba taktów na ekranie; w czasie grania strona idzie za muzyką; do wstawiania palcem najwygodniejszy jest VIEW 1 bar |
 
 Klawisze w ROLL: ← → pole siatki (Shift: takt), ↑ ↓ półton (Shift: oktawa), Home i End początek i koniec, Enter wstawia
 albo usuwa, Insert wstawia, Delete usuwa nutę, `[` `]` i `+` `−` pola. Cały pattern czyści MENU → Clear pattern.
@@ -341,7 +349,7 @@ jest widoczne; jego aktywne pole jest białe. Zielony znak przy wierszu pokazuje
 - Kręcenie jednym pokrętłem (albo − i +) przez sekundę to jeden krok UNDO; po UNDO wybrane jest najbliższe zdarzenie.
 - Suwaki w LIST nic nie robią. Nie ma jeszcze SysEx (silnik go jeszcze nie przechowuje) ani nazw programów.
 
-- Nie ma jeszcze: zaznaczania wielu nut, nagrywania krokowego, punch od taktu do taktu.
+- Nie ma jeszcze: zaznaczania wielu nut, nagrywania krokowego.
 
 ### Ekran PARTS
 

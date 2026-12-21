@@ -166,9 +166,10 @@ uint32_t seq_engine_input_count(void);              /* messages so far, for the 
 /* Record what comes while `section` plays (also its count-in). `length` = the
  * length of the pattern of `part`, used when there is none yet. `replace`: what
  * is in the pattern is silent in the first pass; seq_engine_record_passed()
- * tells which places had it, until recording is set on or off again. Takes
+ * tells which places had it, until recording is set on or off again. Only the
+ * places from `from` to `to` (ticks of the pattern) are replaced; to 0 = all. Takes
  * effect on the next tick. */
-void     seq_engine_record(uint8_t section, uint8_t part, uint32_t length, bool replace);
+void     seq_engine_record(uint8_t section, uint8_t part, uint32_t length, bool replace, uint32_t from, uint32_t to);
 void     seq_engine_record_off(void);
 bool     seq_engine_record_passed(uint32_t tick);
 void     seq_engine_set_record_click(bool on);      /* the metronome plays while recording also when it is off */

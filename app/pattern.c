@@ -26,13 +26,14 @@ typedef enum {
     F_VOICE, F_VOICE_NOTE, F_ACCENT, F_FADER,
     F_JOB, F_JOB_FROM, F_JOB_TO, F_JOB_PARTS, F_JOB_NOTES, F_JOB_VALUE, F_JOB_STRENGTH, F_JOB_TARGET, F_UNUSED,
     F_PLAY_QUANT, F_SWING,
-    F_TYPE, F_EV_POS, F_EV_D1, F_EV_D2, F_EV_GATE, F_FILTER, F_STEP
+    F_TYPE, F_EV_POS, F_EV_D1, F_EV_D2, F_EV_GATE, F_FILTER, F_STEP,
+    F_PUNCH_IN, F_PUNCH_OUT
 } field_t;
 static const struct { field_t f; const char *label; } rows[5][8] = {
     {   { F_NOTE, "NOTE" }, { F_POSITION, "POSITION" }, { F_GATE, "LENGTH" }, { F_STRENGTH, "VELOCITY" },
         { F_PLAY_QUANT, "QUANTIZE" }, { F_GRID, "GRID" }, { F_BAR, "BAR" }, { F_VIEW, "VIEW" } },
     {   { F_MODE, "MODE" }, { F_COUNT, "COUNT-IN" }, { F_QUANT, "IN QUANT." }, { F_LENGTH, "LENGTH" },
-        { F_BAR, "BAR" }, { F_VIEW, "VIEW" }, { F_VELOCITY, "VELOCITY" }, { F_CLICK, "CLICK" } },
+        { F_PUNCH_IN, "PUNCH IN" }, { F_PUNCH_OUT, "PUNCH OUT" }, { F_VELOCITY, "VELOCITY" }, { F_CLICK, "CLICK" } },
     {   { F_VOICE, "DRUM" }, { F_VOICE_NOTE, "NOTE" }, { F_STRENGTH, "VELOCITY" }, { F_ACCENT, "ACCENT" },
         { F_PLAY_QUANT, "QUANTIZE" }, { F_GRID, "GRID" }, { F_BAR, "BAR" }, { F_SWING, "SWING" } },
     {   { F_JOB, "JOB" }, { F_JOB_FROM, "FROM" }, { F_JOB_TO, "TO" }, { F_JOB_PARTS, "PARTS" },
@@ -61,6 +62,7 @@ static const char *const view_name[4] = { "1/2 bar", "1 bar", "2 bars", "4 bars"
 /* settings */
 static int  mode, count_in = 1, quant = 4, velocity, zoom = 3;
 static int  new_bars = 4;                       /* length of a pattern that is not there yet */
+static int  punch_in, punch_out = 1;            /* bars of the pattern REC takes, from 1; punch_in 0 = all of it */
 static bool rec_click = true;
 
 /* the view */
@@ -156,6 +158,36 @@ static const seq_clip_t *clip(void)
 static uint32_t bar(void) { return seq_song_bar_ticks(app_song()); }
 static uint32_t length_of(const seq_clip_t *c) { return c ? c->length : (uint32_t)new_bars * bar(); }
 static int bars_of(const seq_clip_t *c) { return (int)((length_of(c) + bar() - 1u) / bar()); }
+
+/* PUNCH IN and OUT as they are for this pattern; false = off */
+static bool punch_bars(const seq_clip_t *c, int *in, int *out)
+{
+    int n = bars_of(c);
+    if (punch_in == 0) return false;
+    *in = punch_in < n ? punch_in : n;
+    *out = punch_out < *in ? *in : punch_out > n ? n : punch_out;
+    return true;
+}
+
+/* the same in ticks: from, to; to 0 = off */
+static void punch_ticks(const seq_clip_t *c, uint32_t *from, uint32_t *to)
+{
+    int in, out;
+    *from = *to = 0u;
+    if (!punch_bars(c, &in, &out)) return;
+    *from = (uint32_t)(in - 1) * bar();
+    *to = (uint32_t)out * bar() < length_of(c) ? (uint32_t)out * bar() : length_of(c);
+}
+
+static const char *punch_name(const seq_clip_t *c)          /* "", ", bar 2", ", bars 2 to 3" */
+{
+    static char b[24];
+    int in, out;
+    if (!punch_bars(c, &in, &out)) b[0] = 0;
+    else if (in == out) snprintf(b, sizeof b, ", bar %d", in);
+    else snprintf(b, sizeof b, ", bars %d to %d", in, out);
+    return b;
+}
 
 static uint32_t grid(void) { return grids[grid_sel].ticks; }
 static bool steps_on(void) { return notes_view == UI_PV_STEPS; }
@@ -322,7 +354,8 @@ static bool arm(uint8_t s, uint8_t p)
     seq_captured_t old;
     if (p >= app_song()->part_count) { app_say("REC: select a part"); return false; }
     const seq_clip_t *c = clip_at(s, p);
-    rec_setup_t set = { c, length_of(c), seq_section_ticks(app_song(), s), grids[quant].ticks, (uint8_t)velocity, mode == 1 };
+    rec_setup_t set = { c, length_of(c), seq_section_ticks(app_song(), s), grids[quant].ticks, (uint8_t)velocity, mode == 1, 0u, 0u };
+    punch_ticks(c, &set.punch_from, &set.punch_to);
     if (!rec_begin(&set)) { app_say("REC: no memory"); return false; }
     seq_engine_record_off();
     while (seq_engine_captured(&old)) { }
@@ -333,7 +366,7 @@ static bool arm(uint8_t s, uint8_t p)
     rec.clip = c;
     rec.version = 0;
     rec.counted = rec.told = false;
-    seq_engine_record(s, p, set.length, set.replace);
+    seq_engine_record(s, p, set.length, set.replace, set.punch_from, set.punch_to);
     return true;
 }
 
@@ -400,11 +433,11 @@ void pattern_record(void)
     seq_engine_status(&st);
     if (st.running && st.section != s) {        /* it would wait for ever if that section loops */
         seq_engine_request_section(s);
-        app_say("REC: %s, it plays at the next switch", place(s, p));
+        app_say("REC: %s%s, it plays at the next switch", place(s, p), punch_name(clip_at(s, p)));
     }
-    else if (st.running)               app_say("REC: %s", place(s, p));
-    else if (count_in)                 app_say("REC: %s, PLAY counts in %s", place(s, p), count_name[count_in]);
-    else                               app_say("REC: %s, PLAY starts", place(s, p));
+    else if (st.running)               app_say("REC: %s%s", place(s, p), punch_name(clip_at(s, p)));
+    else if (count_in)                 app_say("REC: %s%s, PLAY counts in %s", place(s, p), punch_name(clip_at(s, p)), count_name[count_in]);
+    else                               app_say("REC: %s%s, PLAY starts", place(s, p), punch_name(clip_at(s, p)));
 }
 
 bool pattern_start(void)
@@ -1845,7 +1878,7 @@ static void job_model(ui_model_t *m)
 /* ---- values ---------------------------------------------------------------------- */
 
 static int row(void) { return view == UI_PV_RECORD ? 1 : view == UI_PV_STEPS ? 2 : view == UI_PV_JOB ? 3 : view == UI_PV_LIST ? 4 : 0; }
-static field_t field(int c) { field_t f = rows[row()][c].f; return job_uses(f) && list_uses(f) ? f : F_UNUSED; }
+static field_t field(int c) { field_t f = rows[row()][c].f; return job_uses(f) && list_uses(f) && (f != F_PUNCH_OUT || punch_in) ? f : F_UNUSED; }
 static bool of_list(field_t f) { return f >= F_TYPE && f <= F_STEP; }
 static bool dead(field_t f) { return f == F_LATER || f == F_UNUSED; }
 
@@ -1955,6 +1988,24 @@ static void set_length(int bars)
     else      app_say("%s: %d bar%s", place(s, p), bars, bars == 1 ? "" : "s");
 }
 
+/* PUNCH IN: 0 = off, or a bar; PUNCH OUT: the last bar REC takes, from 0 */
+static void set_punch(field_t f, int v)
+{
+    int in, out;
+    if (rec.state == REC_ON) { app_say("PUNCH: end recording first"); return; }
+    if (f == F_PUNCH_IN) {
+        bool was = punch_bars(clip(), &in, &out);
+        punch_in = v;
+        if (v && (!was || out < v)) punch_out = v;          /* one bar to begin with */
+        else if (v && was)          punch_out = out;
+    } else {
+        punch_out = v + 1 < punch_in ? punch_in : v + 1;
+    }
+    const char *bars = punch_name(clip());
+    if (!punch_bars(clip(), &in, &out)) app_say("PUNCH: off, REC takes the whole pattern");
+    else app_say("PUNCH: REC takes only %s, the rest stays as it is", bars + 2);
+}
+
 static int value(field_t f)
 {
     uint8_t s, p;
@@ -1970,6 +2021,8 @@ static int value(field_t f)
     case F_VIEW:     return zoom;
     case F_BAR:      return page;
     case F_LENGTH:   return bars_of(clip()) - 1;
+    case F_PUNCH_IN: { int in, out; return punch_bars(clip(), &in, &out) ? in : 0; }
+    case F_PUNCH_OUT: { int in, out; return punch_bars(clip(), &in, &out) ? out - 1 : 0; }
     case F_PART:     return p;
     case F_NOTE:     return cur_note;
     case F_POSITION: return (int)(cell() / grid());
@@ -2005,6 +2058,8 @@ static int values(field_t f)
     case F_VIEW:     return 4;
     case F_BAR:      return pages();
     case F_LENGTH:   return (int)SEQ_MAX_BARS;
+    case F_PUNCH_IN: return bars_of(clip()) + 1;
+    case F_PUNCH_OUT: return bars_of(clip());
     case F_PART:     return app_song()->part_count;
     case F_NOTE:     return 128;
     case F_POSITION: return (int)((length_of(clip()) + grid() - 1u) / grid());
@@ -2064,6 +2119,7 @@ static void set_value(field_t f, int v)
     }
     case F_BAR:      look(v); break;
     case F_LENGTH:   set_length(v + 1); break;
+    case F_PUNCH_IN: case F_PUNCH_OUT: set_punch(f, v); break;
     case F_PART:     sections_choose_pattern(s, (uint8_t)v); break;
     case F_NOTE: case F_POSITION: case F_GATE: case F_STRENGTH:
         set_note(f, v);
@@ -2089,7 +2145,7 @@ static void set_value(field_t f, int v)
     default: break;
     }
     /* for the recording that is ready to start; one that goes on keeps its values */
-    if (rec.state == REC_ARMED && (f == F_MODE || f == F_QUANT || f == F_VELOCITY)) (void)arm(rec.section, rec.part);
+    if (rec.state == REC_ARMED && (f == F_MODE || f == F_QUANT || f == F_VELOCITY || f == F_PUNCH_IN || f == F_PUNCH_OUT)) (void)arm(rec.section, rec.part);
 }
 
 void pattern_param(int c)
@@ -2101,6 +2157,7 @@ void pattern_param(int c)
         else       app_say("%s: a %s has none", label(c), kind_name[kind_of(&clip()->events[i])]);
         return;
     }
+    if (dead(field(c)) && rows[row()][c].f == F_PUNCH_OUT) { app_say("PUNCH OUT: set PUNCH IN first, then REC takes only those bars"); return; }
     if (dead(field(c)))      { app_say("%s: not used by %s", label(c), ui_job_name[job.kind]); return; }
     column[row()] = c;
     if (pattern_lists() && c <= 4) app_say("%s: change it with + and −, knob %d, or drag the field", label(c), c + 1);
@@ -2140,7 +2197,7 @@ int pattern_choices(int c)
     if (dead(f))   return 0;
     if (of_job(f)) return job_choices(f);
     if (of_list(f)) return f == F_TYPE || f == F_FILTER || f == F_STEP ? values(f) : 0;
-    return f == F_SWING || f == F_NOTE || f == F_VOICE_NOTE || f == F_ACCENT || f == F_POSITION || f == F_STRENGTH || f == F_VELOCITY || f == F_LENGTH || f == F_BAR ? 0 : values(f);
+    return f == F_SWING || f == F_NOTE || f == F_VOICE_NOTE || f == F_ACCENT || f == F_POSITION || f == F_STRENGTH || f == F_VELOCITY || f == F_LENGTH || f == F_BAR || f == F_PUNCH_IN || f == F_PUNCH_OUT ? 0 : values(f);
 }
 
 void pattern_choice(int c, int i, ui_menu_item_t *item)
@@ -2199,6 +2256,8 @@ static void text(char *b, size_t n, field_t f)
     case F_CLICK:    snprintf(b, n, "%s", click_name[click_mode()]); break;
     case F_VIEW:     if (steps_on()) snprintf(b, n, "%d steps", steps_shown()); else snprintf(b, n, "%s", view_name[zoom]); break;
     case F_LENGTH:   snprintf(b, n, "%d bar", bars_of(c)); break;
+    case F_PUNCH_IN: { int in, out; if (punch_bars(c, &in, &out)) snprintf(b, n, "bar %d", in); else snprintf(b, n, "off"); break; }
+    case F_PUNCH_OUT: { int in, out; if (punch_bars(c, &in, &out)) snprintf(b, n, "bar %d", out); else snprintf(b, n, "—"); break; }
     case F_PART:     snprintf(b, n, "%s", p < app_song()->part_count ? seq_part_name(app_song(), p) : "—"); break;
     case F_SECTION:  snprintf(b, n, "%s", seq_section_name(app_song(), s)); break;
     case F_VOICE:    snprintf(b, n, "%s", voice_name(cur_note)); break;
@@ -2276,6 +2335,7 @@ void pattern_model(ui_model_t *m)
     }
     job_model(m);
     list_model(m, here, at);
+    punch_ticks(clip(), &m->pat_punch_from, &m->pat_punch_to);
     m->rec = rec.state == REC_OFF ? 0 : rec.state == REC_ON && here ? 2 : 1;
     m->rec_blink = (now / BLINK_MS & 1u) != 0u;
 }

@@ -64,6 +64,9 @@ static void add(const seq_event_t *e, int32_t at)
     count++;
 }
 
+/* PUNCH: what comes at this place of the pattern is not taken */
+static bool outside(uint32_t tick) { return set.punch_to != 0u && (tick < set.punch_from || tick >= set.punch_to); }
+
 static void end_key(uint8_t key, int32_t now)
 {
     if (!held[key].on) return;
@@ -71,6 +74,7 @@ static void end_key(uint8_t key, int32_t now)
     int32_t gate = now - held[key].at;
     if (gate < 1) gate = 1;
     if ((uint32_t)gate > set.length) gate = (int32_t)set.length;
+    if (set.punch_to != 0u && held[key].tick + (uint32_t)gate > set.punch_to) gate = (int32_t)(set.punch_to - held[key].tick);   /* ends at PUNCH OUT */
     seq_event_t e = { held[key].tick, (uint32_t)gate, 0x90u, key, held[key].velocity };
     add(&e, held[key].sounds);
 }
@@ -85,10 +89,15 @@ void rec_event(const seq_captured_t *c)
     int32_t at = c->at;
     uint32_t tick = c->section_pos % set.length;
     if (at < 0) {
-        if (hi != 0x90u || at < -(int32_t)EARLY) return;
+        if (hi != 0x90u || at < -(int32_t)EARLY || outside(0u)) return;
         tick = 0u;
         at = 0;
     }
+    if (hi == 0x90u && set.punch_to != 0u && tick < set.punch_from && tick + EARLY >= set.punch_from) {
+        at += (int32_t)(set.punch_from - tick);             /* just before PUNCH IN: on it, like the first note */
+        tick = set.punch_from;
+    }
+    if (outside(tick)) return;
     if (hi != 0x90u) {
         seq_event_t e = { tick, 0u, hi, c->d1, c->d2 };
         add(&e, at);
@@ -98,6 +107,7 @@ void rec_event(const seq_captured_t *c)
     if (set.quantize != 0u) {
         uint32_t end = set.section_len != 0u && set.section_len < set.length ? set.section_len : set.length;
         uint32_t to = (tick + set.quantize / 2u) / set.quantize * set.quantize;
+        if (set.punch_to != 0u && to >= set.punch_to) to = tick / set.quantize * set.quantize;     /* stays before PUNCH OUT */
         at += (int32_t)to - (int32_t)tick;
         tick = to >= end ? 0u : to;
     }
