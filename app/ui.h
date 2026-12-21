@@ -103,6 +103,10 @@ typedef struct {
     uint32_t      pat_serial;       /* another one = the song has changed */
     uint32_t      pat_length, pat_from, pat_span;       /* ticks; the page starts at pat_from */
     uint32_t      pat_punch_from, pat_punch_to;         /* ticks REC takes; to 0 = all of the pattern */
+    int           pat_selected;     /* notes chosen at once in ROLL, 0 = none */
+    const uint32_t *pat_marked;     /* bit per event of pat_clip: chosen */
+    bool          pat_box;          /* a frame is drawn with a finger, from x0 y0 to x1 y1 */
+    int           pat_box_x0, pat_box_y0, pat_box_x1, pat_box_y1;
     int           pat_top;          /* note of the upper row */
     int           pat_cell;         /* 0..15: plays now, -1 = not on this page */
     uint32_t      pat_held;         /* bit per row: the key is held */

@@ -142,6 +142,15 @@ static struct {
     bool     join;                              /* the next note of the chord joins its undo step */
 } rec;
 
+/* several notes chosen at once: by place and pitch, so they stay chosen through changes and UNDO */
+#define MARKS_MAX 1024
+typedef struct { uint32_t tick; uint8_t note; } mark_t;
+static mark_t   marks[MARKS_MAX];               /* by tick, then note */
+static int      n_marks;
+static const seq_clip_t *marks_for;             /* the pattern they were checked against */
+static struct { bool on; int x0, y0, x1, y1; } box;      /* a frame drawn with a finger */
+static uint32_t marked_bits[65536u / 32u];      /* for the screen: bit per event */
+
 /* ---- the pattern ------------------------------------------------------------ */
 
 static void chosen(uint8_t *s, uint8_t *p) { sections_selected(s, p); }
@@ -220,6 +229,10 @@ static const char *place(uint8_t s, uint8_t p)          /* "Bass in Verse" */
 static void hear(int note, int v);
 static void take_steps(void);
 static void show_cursor(void);
+static bool marks_on(void);
+static void delete_marked(void);
+static void set_marked(field_t f, int v);
+static const seq_event_t *mark_ref(void);
 static void follow_choice(void);
 static void find_voices(void);
 static const char *voice_name(int note);
@@ -575,6 +588,8 @@ static void follow_choice(void)                 /* another pattern: the view and
     list_top = 0;
     list_ev.tick = 0u;
     list_ev.status = 0u;                        /* none: LIST chooses the first event */
+    n_marks = 0;
+    box.on = false;
     find_notes();
     cur_tick = 0u;
     cur_note = top - UI_ROLL_ROWS + 1;          /* C of the empty rows */
@@ -809,6 +824,7 @@ void pattern_delete(void)
 {
     follow_choice();
     if (lists_on())        { list_delete(); return; }
+    if (marks_on())        { delete_marked(); show_cursor(); return; }
     if (steps_on() && under() >= 0) clear_step(); else delete_note();
     show_cursor();
 }
@@ -857,16 +873,19 @@ void pattern_tap(int x, int y)
         if (away < 0) away = -away;
         if (away < best) { best = away; hit = (int)i; }
     }
+    bool had = marks_on();                  /* a tap ends the choice of several notes, and only moves the cursor */
+    n_marks = 0;
+    if (had) app_say("Selected: none");
     uint32_t was = cell();
     if (hit >= 0) {
         uint32_t to = c->events[hit].tick / grid() * grid();
-        if (note == cur_note && to == was) { delete_note(); look(page); return; }
+        if (!had && note == cur_note && to == was) { delete_note(); look(page); return; }
         cur_tick = to;
         hear(note, c->events[hit].d2);
     } else {
         int64_t off = at - (int64_t)was - half;
         if (off < 0) off = -off;
-        if (note == cur_note && under() < 0 && off <= (half > tol ? half : tol)) { insert_note(); look(page); return; }
+        if (!had && note == cur_note && under() < 0 && off <= (half > tol ? half : tol)) { insert_note(); look(page); return; }
         cur_tick = (uint32_t)at;
     }
     cur_note = note;
@@ -938,6 +957,7 @@ static uint32_t gate_now(void)
 
 static void set_note(field_t f, int v)
 {
+    if (marks_on()) { set_marked(f, v); return; }
     const seq_clip_t *c = clip();
     /* turning on: always change what it began with, so a note that goes past others leaves them alone */
     bool on = last.field == (int)f && last.made == c && last.version == app_song() && (uint32_t)(board_millis() - last.at) < JOIN_MS
@@ -971,6 +991,259 @@ static void set_note(field_t f, int v)
     last.event = e;
     cursor_to(e.tick, e.d1);
     if (f == F_NOTE || f == F_STRENGTH) hear(e.d1, e.d2);
+}
+
+/* ---- several notes: chosen with a frame or one by one; the fields and DELETE change them all ---- */
+
+static int mark_cmp(uint32_t tick, uint8_t note, const mark_t *m) { return tick != m->tick ? (tick < m->tick ? -1 : 1) : note != m->note ? (note < m->note ? -1 : 1) : 0; }
+
+static bool marked_in(const mark_t *list, int n, const seq_event_t *e)
+{
+    if (!is_note(e)) return false;
+    int lo = 0, hi = n - 1;
+    while (lo <= hi) {
+        int mid = (lo + hi) / 2, d = mark_cmp(e->tick, e->d1, &list[mid]);
+        if (d == 0) return true;
+        if (d < 0) hi = mid - 1; else lo = mid + 1;
+    }
+    return false;
+}
+
+static void sort_marks(mark_t *list, int n)
+{
+    for (int i = 1; i < n; i++) {
+        mark_t m = list[i];
+        int k = i;
+        while (k > 0 && mark_cmp(m.tick, m.note, &list[k - 1]) < 0) { list[k] = list[k - 1]; k--; }
+        list[k] = m;
+    }
+}
+
+/* After a change by someone else (UNDO): notes that are not there any more are not chosen. */
+static void check_marks(void)
+{
+    const seq_clip_t *c = clip();
+    if (c == marks_for) return;
+    marks_for = c;
+    int n = 0;
+    for (int i = 0; i < n_marks; i++) {
+        bool there = false;
+        for (uint32_t k = 0; c && k < c->count && c->events[k].tick <= marks[i].tick && !there; k++) {
+            there = is_note(&c->events[k]) && c->events[k].tick == marks[i].tick && c->events[k].d1 == marks[i].note;
+        }
+        if (there) marks[n++] = marks[i];
+    }
+    n_marks = n;
+}
+
+bool pattern_selects(void) { return view == UI_PV_ROLL && !steps_on(); }
+static bool marks_on(void) { check_marks(); return n_marks > 0 && pattern_selects(); }
+int pattern_selected(void) { return marks_on() ? n_marks : 0; }
+
+static const seq_event_t *mark_ref(void)        /* the first chosen note: the fields show it */
+{
+    const seq_clip_t *c = clip();
+    for (uint32_t k = 0; c && n_marks > 0 && k < c->count; k++) {
+        if (is_note(&c->events[k]) && c->events[k].tick == marks[0].tick && c->events[k].d1 == marks[0].note) return &c->events[k];
+    }
+    return 0;
+}
+
+static void say_marks(void)
+{
+    if (n_marks == 0) app_say("Selected: none");
+    else app_say("Selected: %d note%s, the fields change %s", n_marks, n_marks == 1 ? "" : "s", n_marks == 1 ? "it" : "them all");
+}
+
+static void mark_add(const seq_event_t *e)
+{
+    if (n_marks >= MARKS_MAX || marked_in(marks, n_marks, e)) return;
+    marks[n_marks].tick = e->tick;
+    marks[n_marks].note = e->d1;
+    n_marks++;
+    sort_marks(marks, n_marks);
+}
+
+void pattern_select_all(void)
+{
+    follow_choice();
+    if (!pattern_selects()) { app_say("Select: choose ROLL"); return; }
+    const seq_clip_t *c = clip();
+    n_marks = 0;
+    marks_for = c;
+    for (uint32_t k = 0; c && k < c->count; k++) if (is_note(&c->events[k])) mark_add(&c->events[k]);
+    if (c && n_marks == MARKS_MAX) app_say("Selected: the first %d notes", MARKS_MAX);
+    else say_marks();
+}
+
+void pattern_select_none(void)
+{
+    follow_choice();
+    n_marks = 0;
+    box.on = false;
+    say_marks();
+}
+
+bool pattern_boxing(void) { return box.on; }
+
+/* The finger has stayed on the notes: a frame begins there. */
+bool pattern_select_hold(int x, int y)
+{
+    if (box.on) return true;
+    follow_choice();
+    if (!pattern_selects() || clip() == 0) return false;
+    box.on = true;
+    box.x0 = box.x1 = x;
+    box.y0 = box.y1 = y;
+    app_say("SELECT: drag a frame over the notes, or let go to choose this one");
+    return true;
+}
+
+static void box_marks(void)
+{
+    const seq_clip_t *c = clip();
+    int xa = box.x0 < box.x1 ? box.x0 : box.x1, xb = box.x0 < box.x1 ? box.x1 : box.x0;
+    int ya = box.y0 < box.y1 ? box.y0 : box.y1, yb = box.y0 < box.y1 ? box.y1 : box.y0;
+    if (xa < UI_ROLL_X) xa = UI_ROLL_X;
+    if (xb > UI_ROLL_X + UI_ROLL_WIDTH) xb = UI_ROLL_X + UI_ROLL_WIDTH;
+    int64_t from = (int64_t)page * span() + (int64_t)(xa - UI_ROLL_X) * span() / UI_ROLL_WIDTH;
+    int64_t to = (int64_t)page * span() + (int64_t)(xb - UI_ROLL_X) * span() / UI_ROLL_WIDTH;
+    int high = top - (ya - UI_ROLL_Y) / UI_ROLL_H, low = top - (yb - UI_ROLL_Y) / UI_ROLL_H;
+    n_marks = 0;
+    marks_for = c;
+    for (uint32_t k = 0; c && k < c->count; k++) {
+        const seq_event_t *e = &c->events[k];
+        if (is_note(e) && e->d1 <= high && e->d1 >= low && (int64_t)e->tick <= to && (int64_t)(e->tick + e->gate) > from) mark_add(e);
+    }
+}
+
+void pattern_select_drag(int x, int y)
+{
+    if (!box.on) return;
+    box.x1 = x;
+    box.y1 = y;
+    box_marks();
+    app_say("Selected: %d note%s", n_marks, n_marks == 1 ? "" : "s");
+}
+
+/* The finger is up. Not moved: the note under it is chosen or not any more; elsewhere none is. */
+void pattern_select_end(bool moved)
+{
+    if (!box.on) return;
+    box.on = false;
+    if (moved) { say_marks(); return; }
+    const seq_clip_t *c = clip();
+    int note = top - (box.y0 - UI_ROLL_Y) / UI_ROLL_H;
+    int64_t at = (int64_t)page * span() + (int64_t)(box.x0 - UI_ROLL_X) * span() / UI_ROLL_WIDTH;
+    int64_t tol = (int64_t)span() * 12 / UI_ROLL_WIDTH;
+    check_marks();
+    for (uint32_t k = 0; c && k < c->count; k++) {
+        const seq_event_t *e = &c->events[k];
+        int64_t away = at - (int64_t)e->tick;
+        if (!is_note(e) || e->d1 != note || away < -tol || (away > tol && away >= (int64_t)e->gate)) continue;
+        if (marked_in(marks, n_marks, e)) {
+            int i = 0;
+            while (mark_cmp(e->tick, e->d1, &marks[i]) != 0) i++;
+            memmove(&marks[i], &marks[i + 1], (size_t)(n_marks - i - 1) * sizeof marks[0]);
+            n_marks--;
+        } else {
+            mark_add(e);
+        }
+        cur_tick = e->tick;
+        cur_note = e->d1;
+        say_marks();
+        return;
+    }
+    n_marks = 0;
+    say_marks();
+}
+
+static void delete_marked(void)
+{
+    const seq_clip_t *c = clip();
+    if (!may_edit()) return;
+    seq_event_t *out = edit_clip_space(c->count);
+    if (out == 0) { app_say("PATTERN: %s", edit_error()); return; }
+    uint32_t n = 0;
+    for (uint32_t k = 0; k < c->count; k++) if (!marked_in(marks, n_marks, &c->events[k])) out[n++] = c->events[k];
+    int gone = (int)(c->count - n);
+    last.field = -1;
+    if (!keep(n, c->length, "notes in", false)) return;
+    n_marks = 0;
+    app_say("Deleted: %d note%s", gone, gone == 1 ? "" : "s");
+}
+
+/* NOTE, POSITION and VELOCITY move all chosen notes by as much as the first one; LENGTH gives
+ * them all the same. Turns in a row change what they began with, so they pass other notes by. */
+static struct { const seq_clip_t *source; mark_t marks[MARKS_MAX]; int n, total; } moving;
+static seq_event_t moved[MARKS_MAX];
+
+static void set_marked(field_t f, int v)
+{
+    const seq_clip_t *c = clip();
+    const seq_event_t *ref = mark_ref();
+    if (ref == 0 || !may_edit()) return;
+    bool on = last.field == (int)f && last.made == c && last.version == app_song() && (uint32_t)(board_millis() - last.at) < JOIN_MS
+           && moving.source != 0;
+    if (!on) {
+        moving.source = c;
+        memcpy(moving.marks, marks, (size_t)n_marks * sizeof marks[0]);
+        moving.n = n_marks;
+        moving.total = 0;
+    }
+    int d = f == F_NOTE ? v - ref->d1 : f == F_POSITION ? v - (int)(ref->tick / grid()) : f == F_STRENGTH ? v - (ref->d2 - 1) : 0;
+    const seq_clip_t *src = moving.source;
+    uint32_t length = src->length;
+    int total = moving.total + d, k = 0;
+    for (uint32_t i = 0; i < src->count; i++) {         /* the chosen ones as they will be */
+        const seq_event_t *e = &src->events[i];
+        if (!marked_in(moving.marks, moving.n, e)) continue;
+        seq_event_t x = *e;
+        int64_t t = (int64_t)x.tick + (int64_t)total * grid();
+        switch (f) {
+        case F_NOTE:
+            if (x.d1 + total < 0 || x.d1 + total > 127) { app_say("NOTE: a note would go past the keys"); return; }
+            x.d1 = (uint8_t)(x.d1 + total);
+            break;
+        case F_POSITION:
+            if (t < 0 || t >= (int64_t)length) { app_say("POSITION: a note would go past the pattern"); return; }
+            x.tick = (uint32_t)t;
+            break;
+        case F_GATE:     x.gate = gates[v].ticks < length ? gates[v].ticks : length; break;
+        default:         x.d2 = (uint8_t)(x.d2 + total < 1 ? 1 : x.d2 + total > 127 ? 127 : x.d2 + total); break;
+        }
+        moved[k++] = x;
+    }
+    seq_event_t *out = edit_clip_space(src->count);
+    if (out == 0) { app_say("PATTERN: %s", edit_error()); return; }
+    uint32_t n = 0;
+    int s = 0;
+    for (uint32_t i = 0; i <= src->count; i++) {        /* the others with the chosen ones between them, by place */
+        const seq_event_t *e = i < src->count ? &src->events[i] : 0;
+        if (e && marked_in(moving.marks, moving.n, e)) continue;
+        while (s < k && (e == 0 || moved[s].tick < e->tick)) out[n++] = moved[s++];
+        if (e == 0) break;
+        seq_event_t o = *e;
+        bool drop = false;
+        for (int j = 0; is_note(&o) && j < k; j++) {    /* a chosen note takes the place of another one, and ends it */
+            if (moved[j].d1 != o.d1) continue;
+            if (moved[j].tick == o.tick) { drop = true; break; }
+            if (moved[j].tick > o.tick && moved[j].tick < o.tick + o.gate) o.gate = moved[j].tick - o.tick;
+        }
+        if (!drop) out[n++] = o;
+    }
+    last.field = -1;
+    if (!keep(n, length, "notes in", on)) return;
+    moving.total = total;
+    last.field = (int)f;
+    n_marks = 0;
+    for (int j = 0; j < k; j++) { marks[n_marks].tick = moved[j].tick; marks[n_marks].note = moved[j].d1; n_marks++; }
+    sort_marks(marks, n_marks);
+    marks_for = clip();
+    const seq_event_t *r = mark_ref();
+    if (r) { cur_tick = r->tick; cur_note = r->d1; show_cursor(); }
+    if (f == F_GATE) app_say("%d notes: LENGTH %s", k, gates[v].name);
+    else app_say("%d notes: %s %+d", k, f == F_NOTE ? "NOTE" : f == F_POSITION ? "POSITION" : "VELOCITY", total);
 }
 
 /* ---- STEPS: 16 fields of the grid for one voice, below them 10 voices ------------ */
@@ -2119,10 +2392,15 @@ static int value(field_t f)
     case F_PUNCH_IN: { int in, out; return punch_bars(clip(), &in, &out) ? in : 0; }
     case F_PUNCH_OUT: { int in, out; return punch_bars(clip(), &in, &out) ? out - 1 : 0; }
     case F_PART:     return p;
-    case F_NOTE:     return cur_note;
-    case F_POSITION: return (int)(cell() / grid());
-    case F_GATE:     return gate_at_most(gate_now());
-    case F_STRENGTH: { int i = under(); return (i < 0 ? new_velocity : clip()->events[i].d2) - 1; }
+    case F_NOTE: case F_POSITION: case F_GATE: case F_STRENGTH:
+        if (marks_on() && mark_ref()) {
+            const seq_event_t *r = mark_ref();
+            return f == F_NOTE ? r->d1 : f == F_POSITION ? (int)(r->tick / grid()) : f == F_GATE ? gate_at_most(r->gate) : r->d2 - 1;
+        }
+        if (f == F_NOTE) return cur_note;
+        if (f == F_POSITION) return (int)(cell() / grid());
+        if (f == F_GATE) return gate_at_most(gate_now());
+        { int i = under(); return (i < 0 ? new_velocity : clip()->events[i].d2) - 1; }
     case F_GRID:     return grid_sel - 1;
     case F_PLAY_QUANT: return p < app_song()->part_count ? play_quant(&app_song()->parts[p]) : 0;
     case F_SWING:    return p < app_song()->part_count && app_song()->parts[p].swing > 50u ? app_song()->parts[p].swing - 50 : 0;
@@ -2361,10 +2639,15 @@ static void text(char *b, size_t n, field_t f)
     case F_VOICE:    snprintf(b, n, "%s", voice_name(cur_note)); break;
     case F_ACCENT:   snprintf(b, n, "%d", accent); break;
     case F_VOICE_NOTE:
-    case F_NOTE:     snprintf(b, n, "%s", ui_note_name(cur_note)); break;
-    case F_POSITION: { int i = under(); snprintf(b, n, "%s", where(i < 0 ? cell() : c->events[i].tick)); break; }
+    case F_NOTE:     snprintf(b, n, "%s", ui_note_name(value(f))); break;
+    case F_POSITION: {
+        int i = under();
+        const seq_event_t *r = marks_on() ? mark_ref() : 0;
+        snprintf(b, n, "%s", where(r ? r->tick : i < 0 ? cell() : c->events[i].tick));
+        break;
+    }
     case F_GATE: {
-        uint32_t g = gate_now();
+        uint32_t g = marks_on() && mark_ref() ? mark_ref()->gate : gate_now();
         int i = gate_at_most(g);
         if (gates[i].ticks == g) snprintf(b, n, "%s", gates[i].name);
         else                     snprintf(b, n, "%lu t", (unsigned long)g);
@@ -2434,6 +2717,17 @@ void pattern_model(ui_model_t *m)
     job_model(m);
     list_model(m, here, at);
     punch_ticks(clip(), &m->pat_punch_from, &m->pat_punch_to);
+    m->pat_selected = pattern_selected();
+    m->pat_marked = m->pat_selected ? marked_bits : 0;
+    if (m->pat_selected) {
+        const seq_clip_t *mc = clip();
+        for (uint32_t k = 0; mc && k < mc->count; k++) {
+            uint32_t bit = 1ul << (k % 32u);
+            if (marked_in(marks, n_marks, &mc->events[k])) marked_bits[k / 32u] |= bit; else marked_bits[k / 32u] &= ~bit;
+        }
+    }
+    m->pat_box = box.on;
+    m->pat_box_x0 = box.x0; m->pat_box_y0 = box.y0; m->pat_box_x1 = box.x1; m->pat_box_y1 = box.y1;
     m->rec = rec.state == REC_OFF ? 0 : rec.state == REC_STEP ? 3 : rec.state == REC_ON && here ? 2 : 1;
     m->rec_blink = (now / BLINK_MS & 1u) != 0u;
 }

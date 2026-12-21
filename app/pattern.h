@@ -61,6 +61,17 @@ void pattern_step_row(int row, int x);          /* a touch of the small fields *
 void pattern_voices(int rows);                  /* > 0 = down */
 void pattern_fader(int i, int value);           /* 0..7: the velocity of a step, also in ROLL */
 void pattern_tap(int x, int y);                 /* a touch of the notes */
+
+/* Several notes at once (ROLL): a finger held on the notes begins a frame, moved it chooses what is in
+ * it, let go without moving it chooses the note under it or not. The fields and DELETE change them all. */
+bool pattern_selects(void);                      /* ROLL shows the notes: they can be chosen */
+int  pattern_selected(void);                     /* how many are chosen */
+void pattern_select_all(void);
+void pattern_select_none(void);
+bool pattern_select_hold(int x, int y);
+void pattern_select_drag(int x, int y);
+void pattern_select_end(bool moved);
+bool pattern_boxing(void);                       /* a frame is being drawn */
 void pattern_paint(int x, int y, bool first);   /* a finger in the velocity strip */
 void pattern_key(int row, bool down);           /* a key at the left edge */
 

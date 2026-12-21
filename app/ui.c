@@ -925,6 +925,8 @@ static void z_key(int r)
     gfx_text(8, y, 16, !held && black ? C_DIM : C_BLACK, GFX_LEFT, 0, ui_note_name(note));
 }
 
+static bool marked(int event) { return m->pat_marked && event >= 0 && (m->pat_marked[event / 32] >> (event % 32) & 1u) != 0u; }
+
 static void z_roll(int c)
 {
     int x = UI_ROLL_X + UI_ROLL_W * c, bottom = m->pat_top - (UI_ROLL_ROWS - 1);
@@ -936,7 +938,7 @@ static void z_roll(int c)
         int from = seen[i].x0 < 0 ? UI_ROLL_X : seen[i].x0, to = seen[i].x1 - 1;
         if (seen[i].note > m->pat_top || seen[i].note < bottom || from >= x + UI_ROLL_W || to < x - 3) continue;
         if (to < from + 3) to = from + 3;
-        gfx_rect(from, UI_ROLL_Y + UI_ROLL_H * (m->pat_top - seen[i].note) + 1, to - from, UI_ROLL_H - 3, (int)seen[i].event == m->pat_sel ? C_CYAN : C_DATA);
+        gfx_rect(from, UI_ROLL_Y + UI_ROLL_H * (m->pat_top - seen[i].note) + 1, to - from, UI_ROLL_H - 3, (int)seen[i].event == m->pat_sel || marked((int)seen[i].event) ? C_CYAN : C_DATA);
         gfx_rect(from, UI_ROLL_Y + UI_ROLL_H * (m->pat_top - seen[i].note) + 1, 2, UI_ROLL_H - 3, C_WHITE);
     }
     if (m->pat_cursor && m->pat_cur_note <= m->pat_top && m->pat_cur_note >= bottom
@@ -944,6 +946,17 @@ static void z_roll(int c)
         int from = roll_x(m->pat_cur_tick - m->pat_from), to = roll_x(m->pat_cur_tick + m->pat_cur_len - m->pat_from);
         if (to > UI_ROLL_X + UI_ROLL_WIDTH) to = UI_ROLL_X + UI_ROLL_WIDTH;
         gfx_frame(from, UI_ROLL_Y + UI_ROLL_H * (m->pat_top - m->pat_cur_note), to - from, UI_ROLL_H - 1, 2, m->pat_sel >= 0 ? C_WHITE : C_CYAN);
+    }
+    if (m->pat_box) {                           /* the frame of the finger, the part in this column */
+        int xa = m->pat_box_x0 < m->pat_box_x1 ? m->pat_box_x0 : m->pat_box_x1, xb = m->pat_box_x0 ^ m->pat_box_x1 ^ xa;
+        int ya = m->pat_box_y0 < m->pat_box_y1 ? m->pat_box_y0 : m->pat_box_y1, yb = m->pat_box_y0 ^ m->pat_box_y1 ^ ya;
+        int top_y = UI_ROLL_Y, bottom_y = UI_ROLL_Y + UI_ROLL_H * UI_ROLL_ROWS - 2;
+        ya = ya < top_y ? top_y : ya > bottom_y ? bottom_y : ya;
+        yb = yb < top_y ? top_y : yb > bottom_y ? bottom_y : yb;
+        int l = xa > x ? xa : x, r = xb < x + UI_ROLL_W ? xb : x + UI_ROLL_W;
+        if (r > l) { gfx_rect(l, ya, r - l, 2, C_WHITE); gfx_rect(l, yb, r - l, 2, C_WHITE); }
+        if (xa >= x && xa < x + UI_ROLL_W) gfx_rect(xa, ya, 2, yb - ya + 2, C_WHITE);
+        if (xb >= x && xb < x + UI_ROLL_W) gfx_rect(xb - 2 < x ? x : xb - 2, ya, 2, yb - ya + 2, C_WHITE);
     }
     if (m->pat_clip == 0) {
         x = UI_ROLL_X + UI_ROLL_WIDTH / 2;
@@ -962,7 +975,7 @@ static void z_lane(int c)
     for (int i = 0; i < seen_count; i++) {
         if (seen[i].x0 < x - 6 || seen[i].x0 >= x + UI_ROLL_W) continue;
         int h = 2 + seen[i].velocity * (UI_LANE_H - 4) / 127;
-        gfx_rect(seen[i].x0, UI_LANE_Y + UI_LANE_H - h, 5, h, (int)seen[i].event == m->pat_sel ? C_CYAN : C_DATA);
+        gfx_rect(seen[i].x0, UI_LANE_Y + UI_LANE_H - h, 5, h, (int)seen[i].event == m->pat_sel || marked((int)seen[i].event) ? C_CYAN : C_DATA);
     }
 }
 
@@ -1221,6 +1234,8 @@ static void z_ribbon(int arg)
                                                                 : "tap a job | fields: drag or hold | EXECUTE does it | UNDO takes it back")
                       : pattern && m->rec == 3 ? (m->keyboard ? "play: notes at the cursor | Left, Right: cursor, a rest | Ctrl+Z: undo | R: end"
                                                    : "play: notes at the cursor, then it moves | tap: cursor | STEP: end")
+                      : pattern && m->pat_selected ? (m->keyboard ? "chosen notes | [ ]: field | + -: all of them | Delete: all | Ctrl+A: every note"
+                                                       : "chosen notes: fields change them all | MENU: delete | tap: none | hold, drag: a frame")
                       : pattern && m->pat_steps && m->pat_cursor ? (m->keyboard ? "Left, Right: step | Up, Down: drum | Enter: on, off | [ ]: field | + -: change | R: record"
                                                                 : "tap a step: on, off | drag it: velocity | hold: accent | names: play")
                       : pattern && m->pat_cursor ? (m->keyboard ? "arrows: cursor | Enter: note on, off | Delete | [ ]: field | + -: change | R: record"

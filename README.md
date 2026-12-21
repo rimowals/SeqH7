@@ -287,6 +287,21 @@ Klawisze w ROLL: ← → pole siatki (Shift: takt), ↑ ↓ półton (Shift: okt
 albo usuwa, Insert wstawia, Delete usuwa nutę, `[` `]` i `+` `−` pola. Cały pattern czyści MENU → Clear pattern.
 Przy zatrzymanym utworze wybrana i wstawiona nuta brzmi. Kolejne obroty jednego pola i jedno pociągnięcie po VELOC. to jeden krok UNDO.
 
+**Kilka nut naraz** (widok ROLL): przytrzymaj palec na nutach (0,6 s) i przeciągnij: biała ramka wybiera nuty, które
+choć trochę w niej leżą. Przytrzymanie bez ruchu dodaje nutę pod palcem do wybranych albo ją z nich zdejmuje, a na
+pustym miejscu zdejmuje wszystkie. Wybrane nuty są niebieskie, także ich słupki w VELOC. Zwykłe dotknięcie kończy
+wybór i tylko przesuwa kursor. Klawiatura: Ctrl+A wybiera wszystkie nuty patternu; MENU ma „Select all notes”,
+„Select none” i „Delete chosen notes”.
+
+- Pola pokazują pierwszą wybraną nutę, a zmieniają wszystkie: NOTE i POSITION przesuwają je o tyle samo (o półtony i
+  o pola GRID), VELOCITY dodaje do każdej tyle samo (w granicach 1–127), LENGTH daje wszystkim tę samą długość.
+- Gdy któraś nuta wyszłaby poza klawisze albo poza pattern, zmiana się nie dzieje i jest komunikat.
+- Wybrane nuty mijają inne bez szkody: kolejne obroty jednego pola liczą się od stanu sprzed pierwszego obrotu i są
+  jednym krokiem UNDO. Nuta postawiona w miejscu innej o tej samej wysokości zastępuje ją, a nutę, która jeszcze
+  brzmi, skraca.
+- Delete (albo MENU) usuwa wybrane. Wybór trwa po zmianach i po UNDO, dopóki te nuty są w patternie; inny pattern
+  zaczyna bez wyboru. Naraz można wybrać do 1024 nut. Kopiowania samych wybranych nut jeszcze nie ma.
+
 **Kroki** (widok STEPS): 16 dużych pól to kolejne pola siatki GRID dla jednego głosu, pod nimi 10 głosów naraz. Partie
 na kanale 10 otwierają się w STEPS, pozostałe w ROLL; widok można zmienić. Przy triolach i w 3/4 pól jest 12.
 
@@ -356,8 +371,6 @@ jest widoczne; jego aktywne pole jest białe. Zielony znak przy wierszu pokazuje
 - Kursor jest wspólny z ROLL i STEPS: nuta wybrana w LIST jest pod kursorem w ROLL i odwrotnie.
 - Kręcenie jednym pokrętłem (albo − i +) przez sekundę to jeden krok UNDO; po UNDO wybrane jest najbliższe zdarzenie.
 - Suwaki w LIST nic nie robią. Nie ma jeszcze SysEx (silnik go jeszcze nie przechowuje) ani nazw programów.
-
-- Nie ma jeszcze zaznaczania wielu nut.
 
 ### Ekran PARTS
 
@@ -445,6 +458,7 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | PARTS: partia | wybór; „+ NEW” = nowa partia | menu |
 | PARTS: przesunięcie palcem po partiach | w lewo / w prawo = bank partii | – |
 | PARTS: pole u góry | staje się aktywne (MUTE przełącza); przeciąganie zmienia wartość | lista do wyboru |
+| PATTERN, ROLL: nuty | kursor, drugie dotknięcie wstawia albo usuwa nutę; kończy wybór kilku nut | ramka: przeciągnięcie wybiera nuty, bez ruchu nuta pod palcem do wyboru albo z niego |
 | PATTERN, LIST: wiersz | wybór zdarzenia i pola komórki; przesunięcie palcem przesuwa listę z wyborem | wybór i menu (Insert / Delete event) |
 | PATTERN, LIST: ▲ ▼ PAGE, − + | strona w górę / w dół; zmiana aktywnego pola | pierwsze / ostatnie zdarzenie |
 | UNDO | cofnij | ponów |
