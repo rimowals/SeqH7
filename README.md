@@ -234,7 +234,7 @@ Pola widoku RECORD:
 
 | Pole | Znaczenie |
 | --- | --- |
-| MODE | Overdub: nuty dochodzą do starych. Replace: stare nuty milkną i znikają w pierwszym przejściu, tylko tam, gdzie muzyka już przeszła |
+| MODE | Overdub: nuty dochodzą do starych. Replace: stare nuty milkną i znikają w pierwszym przejściu, tylko tam, gdzie muzyka już przeszła. Step: nagrywanie krokowe (patrz niżej) |
 | COUNT-IN | 0, 1 albo 2 takty odliczania; metronom gra wtedy zawsze |
 | IN QUANT. | kwantyzacja nagrywanych nut: off, 1/4, 1/8, 1/8T, 1/16, 1/16T, 1/32; długości nut się nie zmieniają |
 | LENGTH | długość patternu, 1–64 takty; przy pustym polu długość nowego. Skrócenie ucina nuty, kręcenie z powrotem je oddaje |
@@ -257,6 +257,14 @@ zwykle. Nuta zagrana do 1/16 przed PUNCH IN trafia na jego początek, nuta trzym
 QUANT. nie przesuwa nut poza zakres. Pattern gra w pętli, więc w każdym przejściu można dogrywać w tych taktach.
 Zakres zmienia się przed nagraniem, nie w trakcie. Takty liczą się od początku patternu; gdy pattern jest krótszy,
 zakres kończy się na jego końcu.
+
+**Nagrywanie krokowe** (MODE: Step): REC zapala czerwony przycisk STEP i nie potrzebuje grania, działa też przy
+zatrzymanym utworze. Każdy klawisz klawiatury MIDI albo klawisz na ekranie wstawia nutę w miejscu kursora, z długością
+LENGTH z ROLL i dynamiką klawisza (albo stałą VELOCITY z RECORD). Klawisze trzymane razem to akord w jednym miejscu.
+Gdy wszystkie są puszczone, kursor idzie o jedno pole GRID; za końcem patternu wraca na początek. Pauza to przesunięcie
+kursora: w ROLL strzałka → albo dotknięcie pola. UNDO cofa ostatnią nutę albo cały akord naraz, a nagrywanie trwa dalej.
+COUNT-IN, IN QUANT. i PUNCH nie są w tym trybie używane. Wybrana nuta nie brzmi przy przesuwaniu kursora, bo STEP
+wziąłby ją za klawisz. REC kończy nagrywanie krokowe; na pustym polu pierwsza nuta tworzy pattern.
 
 **Poprawianie nut** (widok ROLL, także w czasie grania, ale nie w czasie nagrywania): niebieska ramka to kursor, jedno
 pole siatki GRID.
@@ -349,7 +357,7 @@ jest widoczne; jego aktywne pole jest białe. Zielony znak przy wierszu pokazuje
 - Kręcenie jednym pokrętłem (albo − i +) przez sekundę to jeden krok UNDO; po UNDO wybrane jest najbliższe zdarzenie.
 - Suwaki w LIST nic nie robią. Nie ma jeszcze SysEx (silnik go jeszcze nie przechowuje) ani nazw programów.
 
-- Nie ma jeszcze: zaznaczania wielu nut, nagrywania krokowego.
+- Nie ma jeszcze zaznaczania wielu nut.
 
 ### Ekran PARTS
 

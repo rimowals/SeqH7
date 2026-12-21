@@ -54,7 +54,7 @@ static const struct { const char *name; uint16_t ticks; } gates[] = {       /* l
     { "1/1", SEQ_PPQN * 4u }, { "2/1", SEQ_PPQN * 8u }, { "4/1", SEQ_PPQN * 16u },
 };
 #define GATES (int)(sizeof gates / sizeof gates[0])
-static const char *const mode_name[2] = { "Overdub", "Replace" };
+static const char *const mode_name[3] = { "Overdub", "Replace", "Step" };
 static const char *const count_name[3] = { "off", "1 bar", "2 bars" };
 static const char *const click_name[3] = { "rec only", "always", "off" };
 static const char *const view_name[4] = { "1/2 bar", "1 bar", "2 bars", "4 bars" };
@@ -128,7 +128,7 @@ static struct { int field, sum; value_source_t from; } turn;
 
 /* recording */
 static struct {
-    enum { REC_OFF = 0, REC_ARMED, REC_ON } state;
+    enum { REC_OFF = 0, REC_ARMED, REC_ON, REC_STEP } state;     /* STEP: keys go at the cursor, also when stopped */
     uint8_t  section, part;
     const seq_clip_t *clip;                     /* what the song has there because of us */
     const seq_song_t *version;                  /* the last one we made: the next joins it */
@@ -136,6 +136,10 @@ static struct {
     bool     own;                               /* app_edited() is called from here */
     bool     counted;                           /* the count-in has begun */
     bool     told;
+    uint32_t held[4], step_tick;                /* STEP: the keys held now, where their chord goes */
+    int      keys;
+    unsigned notes;
+    bool     join;                              /* the next note of the chord joins its undo step */
 } rec;
 
 /* ---- the pattern ------------------------------------------------------------ */
@@ -214,6 +218,8 @@ static const char *place(uint8_t s, uint8_t p)          /* "Bass in Verse" */
 }
 
 static void hear(int note, int v);
+static void take_steps(void);
+static void show_cursor(void);
 static void follow_choice(void);
 static void find_voices(void);
 static const char *voice_name(int note);
@@ -354,6 +360,21 @@ static bool arm(uint8_t s, uint8_t p)
     seq_captured_t old;
     if (p >= app_song()->part_count) { app_say("REC: select a part"); return false; }
     const seq_clip_t *c = clip_at(s, p);
+    if (mode == 2) {                            /* STEP: no playing needed */
+        seq_engine_record_off();
+        while (seq_engine_captured(&old)) { }
+        edit_keep_clip(2u, 0);
+        memset(rec.held, 0, sizeof rec.held);
+        rec.keys = 0;
+        rec.notes = 0u;
+        rec.state = REC_STEP;
+        rec.section = s;
+        rec.part = p;
+        rec.clip = c;
+        rec.version = 0;
+        seq_engine_record_step(p);
+        return true;
+    }
     rec_setup_t set = { c, length_of(c), seq_section_ticks(app_song(), s), grids[quant].ticks, (uint8_t)velocity, mode == 1, 0u, 0u };
     punch_ticks(c, &set.punch_from, &set.punch_to);
     if (!rec_begin(&set)) { app_say("REC: no memory"); return false; }
@@ -426,10 +447,22 @@ void pattern_record(void)
     seq_status_t st;
     if (rec.state == REC_ON)    { pattern_finish(); return; }
     if (rec.state == REC_ARMED) { off(); app_say("REC off"); return; }
+    if (rec.state == REC_STEP) {
+        unsigned n = rec.notes;
+        off();
+        app_say("STEP REC off: %u note%s", n, n == 1u ? "" : "s");
+        return;
+    }
     chosen(&s, &p);
     if (p >= app_song()->part_count && !make_part()) return;
     chosen(&s, &p);
     if (!arm(s, p)) return;
+    if (rec.state == REC_STEP) {
+        follow_choice();
+        show_cursor();
+        app_say("STEP REC: %s, each key goes at the cursor, then GRID moves it", place(s, p));
+        return;
+    }
     seq_engine_status(&st);
     if (st.running && st.section != s) {        /* it would wait for ever if that section loops */
         seq_engine_request_section(s);
@@ -442,7 +475,7 @@ void pattern_record(void)
 
 bool pattern_start(void)
 {
-    if (rec.state == REC_OFF) return false;
+    if (rec.state == REC_OFF || rec.state == REC_STEP) return false;
     seq_engine_request_section(rec.section);
     seq_engine_request_start_after((uint8_t)count_in);
     app_say("REC: %s", place(rec.section, rec.part));
@@ -460,11 +493,12 @@ void pattern_poll(uint8_t live_part)
             pattern_finish();
             off();
             seq_engine_status(&st);
-            if (arm(s, p) && st.running && st.section != s) seq_engine_request_section(s);
+            if (arm(s, p) && rec.state != REC_STEP && st.running && st.section != s) seq_engine_request_section(s);
         }
     }
     seq_engine_live_part(rec.state != REC_OFF ? rec.part : live_part);
     if (rec.state == REC_OFF) return;
+    if (rec.state == REC_STEP) { take_steps(); return; }
 
     take_events();
     seq_engine_status(&st);
@@ -486,6 +520,14 @@ void pattern_edited(const uint8_t *map, const uint8_t *parts)
     serial++;
     if (rec.own || rec.state == REC_OFF) return;
     uint8_t s = map[rec.section], p = parts[rec.part];
+    if (rec.state == REC_STEP) {                            /* goes on, also after UNDO */
+        if (s == SEQ_NONE || p == SEQ_NONE) { off(); app_say("STEP REC off: the pattern is gone"); return; }
+        if (p != rec.part) seq_engine_record_step(p);
+        rec.section = s;
+        rec.part = p;
+        rec.clip = clip_at(s, p);
+        return;
+    }
     if (s != SEQ_NONE && p != SEQ_NONE && clip_at(s, p) == rec.clip) {
         rec.section = s;
         rec.part = p;
@@ -577,7 +619,7 @@ static void hear(int note, int v)               /* only while stopped: the music
 {
     if (heard >= 0) seq_engine_input(0u, 0x80u, (uint8_t)heard, 0u);
     heard = -1;
-    if (v == 0 || seq_engine_running()) return;
+    if (v == 0 || seq_engine_running() || rec.state == REC_STEP) return;    /* STEP would take it as a key */
     heard = note;
     heard_at = board_millis();
     seq_engine_input(0u, 0x90u, (uint8_t)note, (uint8_t)v);
@@ -680,6 +722,58 @@ static void insert_note(void)
     if (!change_note(clip(), -1, &e, "note in", part)) return;
     app_say("%s at %s", steps_on() ? voice_name(cur_note) : ui_note_name(cur_note), where(e.tick));
     hear(cur_note, new_velocity);
+}
+
+/* STEP: a key goes at the cursor with LENGTH; keys held together make a chord, one undo step */
+static void step_note(uint8_t key, uint8_t v)
+{
+    uint32_t length = length_of(clip());
+    seq_event_t e = { rec.step_tick, new_gate < length ? new_gate : length, 0x90u, key, (uint8_t)(velocity ? velocity : v) };
+    cur_note = key;
+    last.field = -1;
+    rec.own = true;
+    bool ok = change_note(clip(), -1, &e, "step", rec.join);
+    rec.own = false;
+    if (!ok) return;
+    rec.join = true;
+    rec.notes++;
+    rec.clip = clip();
+    app_say("%s at %s", steps_on() ? voice_name(key) : ui_note_name(key), where(e.tick));
+    show_cursor();
+}
+
+/* all keys are up: the cursor goes one field of GRID on */
+static void step_next(void)
+{
+    cur_tick = rec.step_tick + grid();
+    if (cur_tick >= length_of(clip())) {
+        cur_tick = 0u;
+        app_say("STEP: the pattern ends, the cursor is back at 1.1.000");
+    }
+    show_cursor();
+}
+
+static void take_steps(void)
+{
+    seq_captured_t c;
+    while (seq_engine_captured(&c)) {
+        uint8_t hi = c.status & 0xF0u, key = c.d1 & 0x7Fu;
+        uint32_t bit = 1ul << (key % 32u), *held = &rec.held[key / 32u];
+        if (hi == 0x90u) {
+            if ((*held & bit) != 0u) continue;
+            if (rec.keys == 0) {                            /* a new chord */
+                follow_choice();
+                rec.step_tick = cell();
+                rec.join = false;
+            }
+            *held |= bit;
+            rec.keys++;
+            step_note(key, c.d2);
+        } else if (hi == 0x80u && (*held & bit) != 0u) {
+            *held &= ~bit;
+            if (--rec.keys == 0) step_next();
+        }
+    }
 }
 
 static void delete_note(void)
@@ -1878,7 +1972,8 @@ static void job_model(ui_model_t *m)
 /* ---- values ---------------------------------------------------------------------- */
 
 static int row(void) { return view == UI_PV_RECORD ? 1 : view == UI_PV_STEPS ? 2 : view == UI_PV_JOB ? 3 : view == UI_PV_LIST ? 4 : 0; }
-static field_t field(int c) { field_t f = rows[row()][c].f; return job_uses(f) && list_uses(f) && (f != F_PUNCH_OUT || punch_in) ? f : F_UNUSED; }
+static bool step_unused(field_t f) { return mode == 2 && (f == F_COUNT || f == F_QUANT || f == F_PUNCH_IN || f == F_PUNCH_OUT); }
+static field_t field(int c) { field_t f = rows[row()][c].f; return job_uses(f) && list_uses(f) && !step_unused(f) && (f != F_PUNCH_OUT || punch_in) ? f : F_UNUSED; }
 static bool of_list(field_t f) { return f >= F_TYPE && f <= F_STEP; }
 static bool dead(field_t f) { return f == F_LATER || f == F_UNUSED; }
 
@@ -2050,7 +2145,7 @@ static int values(field_t f)
     if (of_job(f)) return job_values(f);
     if (of_list(f)) return list_values(f);
     switch (f) {
-    case F_MODE:     return 2;
+    case F_MODE:     return 3;
     case F_COUNT:    return 3;
     case F_QUANT:    return GRIDS;
     case F_VELOCITY: return 128;
@@ -2095,7 +2190,8 @@ static void set_value(field_t f, int v)
     case F_STEP:     list_step = v; app_say("STEP: POSITION and LENGTH move by %s", list_steps[v].name); break;
     case F_MODE:
         mode = v;
-        app_say(v ? "MODE: Replace, the old notes go away in the first pass" : "MODE: Overdub, new notes join the old ones");
+        app_say(v == 2 ? "MODE: Step, REC puts each key at the cursor with LENGTH, then GRID moves it"
+                : v ? "MODE: Replace, the old notes go away in the first pass" : "MODE: Overdub, new notes join the old ones");
         break;
     case F_COUNT:    count_in = v; app_say("COUNT-IN: %s", count_name[v]); break;
     case F_QUANT:    quant = v; app_say("INPUT QUANTIZE: %s", grids[v].name); break;
@@ -2145,7 +2241,8 @@ static void set_value(field_t f, int v)
     default: break;
     }
     /* for the recording that is ready to start; one that goes on keeps its values */
-    if (rec.state == REC_ARMED && (f == F_MODE || f == F_QUANT || f == F_VELOCITY || f == F_PUNCH_IN || f == F_PUNCH_OUT)) (void)arm(rec.section, rec.part);
+    if ((rec.state == REC_ARMED && (f == F_MODE || f == F_QUANT || f == F_VELOCITY || f == F_PUNCH_IN || f == F_PUNCH_OUT))
+        || (rec.state == REC_STEP && f == F_MODE)) (void)arm(rec.section, rec.part);
 }
 
 void pattern_param(int c)
@@ -2157,6 +2254,7 @@ void pattern_param(int c)
         else       app_say("%s: a %s has none", label(c), kind_name[kind_of(&clip()->events[i])]);
         return;
     }
+    if (dead(field(c)) && step_unused(rows[row()][c].f)) { app_say("%s: Step mode does not use it, GRID moves the cursor", label(c)); return; }
     if (dead(field(c)) && rows[row()][c].f == F_PUNCH_OUT) { app_say("PUNCH OUT: set PUNCH IN first, then REC takes only those bars"); return; }
     if (dead(field(c)))      { app_say("%s: not used by %s", label(c), ui_job_name[job.kind]); return; }
     column[row()] = c;
@@ -2322,7 +2420,7 @@ void pattern_model(ui_model_t *m)
             if (seq_engine_key_held(m->pat_voice[r])) m->pat_held |= 1u << r;
         }
     } else for (int r = 0; r < UI_ROLL_ROWS; r++) if (seq_engine_key_held((uint8_t)(top - r))) m->pat_held |= 1u << r;
-    m->pat_cursor = pattern_edits() && p < app_song()->part_count;
+    m->pat_cursor = (pattern_edits() || rec.state == REC_STEP) && p < app_song()->part_count;
     m->pat_cur_tick = cell();
     m->pat_cur_len = grid();
     m->pat_cur_note = cur_note;
@@ -2336,6 +2434,6 @@ void pattern_model(ui_model_t *m)
     job_model(m);
     list_model(m, here, at);
     punch_ticks(clip(), &m->pat_punch_from, &m->pat_punch_to);
-    m->rec = rec.state == REC_OFF ? 0 : rec.state == REC_ON && here ? 2 : 1;
+    m->rec = rec.state == REC_OFF ? 0 : rec.state == REC_STEP ? 3 : rec.state == REC_ON && here ? 2 : 1;
     m->rec_blink = (now / BLINK_MS & 1u) != 0u;
 }
