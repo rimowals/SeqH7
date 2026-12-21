@@ -37,7 +37,7 @@ static void z_transport(int arg)
         return;
     }
     gfx_rect(4, 2, 84, 48, on ? C_GREEN : C_PANEL2);
-    if (m->rec && m->rec_blink) gfx_frame(4, 2, 84, 48, 4, C_RED);
+    if (m->rec == 1 && m->rec_blink) gfx_frame(4, 2, 84, 48, 4, C_RED);
     if (on) gfx_play(38, 8, 20, C_BLACK);
     else    gfx_rect(36, 8, 20, 20, C_WHITE);
     gfx_text(46, 32, 16, on ? C_BLACK : C_WHITE, GFX_CENTER, 0, on ? "PLAY" : "STOP");
@@ -1167,10 +1167,10 @@ static void z_pattern_view(int i)
 {
     int y = 112 + 48 * i;
     if (i == UI_PV_REC) {
-        bool lit = m->rec == 2 || (m->rec == 1 && m->rec_blink);
+        bool lit = m->rec >= 2 || (m->rec == 1 && m->rec_blink);          /* 3: STEP, keys go at the cursor */
         if (lit) gfx_rect(708, y, 84, 48, C_RED);
         else     gfx_frame(708, y, 84, 48, 2, C_RED);
-        gfx_text(750, y + 12, 24, lit ? C_BLACK : C_RED, GFX_CENTER, 0, "REC");
+        gfx_text(750, y + 12, 24, lit ? C_BLACK : C_RED, GFX_CENTER, 0, m->rec == 3 ? "STEP" : "REC");
         return;
     }
     bool on = i == m->pat_view;
@@ -1219,6 +1219,8 @@ static void z_ribbon(int arg)
         const char *k = m->menu ? (m->keyboard ? "arrows: choose | Enter: do it | Esc, M: close" : m->menu_title ? "tap: set it | BACK: close" : "tap a command | BACK: close")
                       : pattern && m->job >= 0 ? (m->keyboard ? "arrows: job | Enter: EXECUTE | [ ]: field | + -: change | Ctrl+Z: undo"
                                                                 : "tap a job | fields: drag or hold | EXECUTE does it | UNDO takes it back")
+                      : pattern && m->rec == 3 ? (m->keyboard ? "play: notes at the cursor | Left, Right: cursor, a rest | Ctrl+Z: undo | R: end"
+                                                   : "play: notes at the cursor, then it moves | tap: cursor | STEP: end")
                       : pattern && m->pat_steps && m->pat_cursor ? (m->keyboard ? "Left, Right: step | Up, Down: drum | Enter: on, off | [ ]: field | + -: change | R: record"
                                                                 : "tap a step: on, off | drag it: velocity | hold: accent | names: play")
                       : pattern && m->pat_cursor ? (m->keyboard ? "arrows: cursor | Enter: note on, off | Delete | [ ]: field | + -: change | R: record"

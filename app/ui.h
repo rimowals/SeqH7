@@ -127,7 +127,7 @@ typedef struct {
     const char   *pat_label[8];
     char          pat_value[8][64];
     bool          pat_later[8];     /* not made yet */
-    int           rec;              /* 1 armed, 2 recording */
+    int           rec;              /* 1 armed, 2 recording, 3 step recording */
     bool          rec_blink;
     const char   *project;          /* name of the open project */
     bool          saved;            /* it is a file on the card */

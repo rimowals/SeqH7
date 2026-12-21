@@ -1712,6 +1712,50 @@ static void test_punch_screen(void)
     tap(750, 450);
 }
 
+static void test_step_record(void)
+{
+    seq_status_t st;
+    ui_model_t m;
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(20);
+    seq_engine_status(&st);
+    if (st.running) { key(0x2C, 0); run(5); }
+    tap(224, 450); run(5); sections_choose_pattern(0, 7); run(5);
+    tap(750, 130); run(5); field_list(5, 3);                       /* GRID 1/16 */
+    tap(750, 320); run(5);                                         /* RECORD */
+    key(0x4C, 0); run(5); CHECK(pattern_of(0, 7) == 0, "free");
+    field_list(0, 2); SAYS("MODE: Step, REC puts each key at the cursor with LENGTH, then GRID moves it");
+    field_to(1, 4); SAYS("COUNT-IN: Step mode does not use it, GRID moves the cursor");
+    key(0x15, 0); SAYS("STEP REC: Arp in Intro, each key goes at the cursor, then GRID moves it");
+    memset(&m, 0, sizeof m); pattern_model(&m);
+    CHECK(m.rec == 3 && m.pat_cursor && !led[2], "step: %d", m.rec);
+
+    /* a key, a chord, a rest with the cursor, all while stopped */
+    note(60, 100); run(5); SAYS("C4 at 1.1.000"); note(60, 0); run(5);
+    note(64, 90); note(67, 80); run(5); note(64, 0); run(5);
+    SAYS("G4 at 1.1.120");
+    note(67, 0); run(5);
+    const seq_clip_t *k = pattern_of(0, 7);
+    CHECK(k && k->count == 3 && notes_at(k, 0, 60) == 1 && notes_at(k, 120, 64) == 1 && notes_at(k, 120, 67) == 1, "%u notes", k ? k->count : 0);
+    CHECK(k->events[0].gate == SEQ_PPQN / 4u && k->events[0].d2 == 100, "LENGTH and velocity as played");
+    tap(750, 130); run(5);                                         /* ROLL: the cursor keys */
+    key(0x4F, 0); run(5);
+    note(72, 110); run(5); note(72, 0); run(5);
+    CHECK(notes_at(pattern_of(0, 7), 360, 72) == 1, "after a rest");
+    run(2500); check_screen("s0-step"); resync();
+    key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 7)->count == 3, "undo: the last note");
+    key(0x1D, 0x01); run(5); CHECK(pattern_of(0, 7)->count == 1, "undo: the chord at once");
+    note(62, 100); run(5); note(62, 0); run(5);
+    CHECK(notes_at(pattern_of(0, 7), 480, 62) == 1, "goes on after UNDO, where the cursor is");
+    key(0x15, 0); SAYS("STEP REC off: 5 notes");
+    note(65, 100); run(5); note(65, 0); run(5);
+    CHECK(pattern_of(0, 7)->count == 2, "off: keys only play");
+    tap(750, 320); run(5); field_list(0, 0);
+    tap(750, 450);
+}
+
 static ui_model_t list_m;
 static const ui_model_t *list_now(void) { memset(&list_m, 0, sizeof list_m); pattern_model(&list_m); return &list_m; }
 static const char *list_where(void) { const ui_model_t *m = list_now(); return m->pat_list_sel < 0 ? "" : m->pat_list_rows[m->pat_list_sel].where; }
@@ -1827,6 +1871,7 @@ int main(int argc, char **argv)
     test_play_fx_screen();
     test_list_screen();
     test_punch_screen();
+    test_step_record();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

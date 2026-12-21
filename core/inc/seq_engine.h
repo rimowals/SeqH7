@@ -170,6 +170,7 @@ uint32_t seq_engine_input_count(void);              /* messages so far, for the 
  * places from `from` to `to` (ticks of the pattern) are replaced; to 0 = all. Takes
  * effect on the next tick. */
 void     seq_engine_record(uint8_t section, uint8_t part, uint32_t length, bool replace, uint32_t from, uint32_t to);
+void     seq_engine_record_step(uint8_t part);   /* every key, also when stopped, for step recording: at and section_pos say nothing */
 void     seq_engine_record_off(void);
 bool     seq_engine_record_passed(uint32_t tick);
 void     seq_engine_set_record_click(bool on);      /* the metronome plays while recording also when it is off */
