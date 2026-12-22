@@ -22,7 +22,8 @@ void sections_do(section_op_t op);              /* with what is chosen */
 void sections_undo(int dir);                    /* -1 undo, +1 redo */
 
 void sections_move(int dx, int dy);             /* arrows */
-void sections_page(int dir);                    /* 5 sections; in the layer: next section */
+int  sections_rows(void);                       /* on one page of the table */
+void sections_page(int dir);                    /* a page of sections; in the layer: next section */
 void sections_end(int dir);                     /* first (-1) or last (+1) row */
 bool sections_enter(void);                      /* true: open the layer SECTION */
 

@@ -28,6 +28,17 @@ void song_delete(void);
 void song_shift(int dir);                       /* the chosen step one place earlier (-1) or later (+1) */
 bool song_has_step(void);                       /* a step is chosen, not the free place */
 
+/* The same chain as a bar of 8 steps under the table of SECTIONS. While a step is
+ * chosen there (the focus), the fields, keys and the menu are those of the chain. */
+bool song_bar_shown(void);
+void song_bar_show(bool on);
+bool song_bar_focus(void);
+void song_bar_enter(void);
+void song_bar_leave(void);
+void song_bar_tap(int tile);                    /* choose, again: go there; +: append the chosen section */
+bool song_bar_pick(int tile);                   /* only choose; false: no step there */
+void song_bar_page(int dir);                    /* 8 steps */
+
 void song_param(int param);
 void song_next_param(int dir);
 void song_change(int param, int steps, value_source_t from);    /* param -1: the chosen one */

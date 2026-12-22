@@ -610,8 +610,10 @@ static bool on_parts(void) { return screen == UI_SCREEN_PARTS || screen == UI_SC
 static int  part_field(int i) { return screen == UI_SCREEN_INIT ? ui_init_row[i] : i; }
 
 static bool on_pattern(void) { return screen == UI_SCREEN_PATTERN; }
-static bool on_song(void) { return screen == UI_SCREEN_SONG; }
-static bool on_sections(void) { return screen == UI_SCREEN_SECTIONS || screen == UI_SCREEN_SECTION; }
+/* a step chosen in the bar of SECTIONS works like one in SONG */
+static bool on_bar(void) { return screen == UI_SCREEN_SECTIONS && song_bar_focus(); }
+static bool on_song(void) { return screen == UI_SCREEN_SONG || on_bar(); }
+static bool on_sections(void) { return !on_bar() && (screen == UI_SCREEN_SECTIONS || screen == UI_SCREEN_SECTION); }
 
 static const struct { const char *name; part_op_t op; } part_menu[] = {
     { "New part", PART_NEW },               { "Delete part", PART_DELETE },
@@ -653,6 +655,7 @@ static void toggle_menu(void)
         menu_add("Move step earlier", step);
         menu_add("Move step later", step);
         menu_add("Add the chosen section", true);
+        menu_add(song_bar_shown() ? "Hide chain in SECTIONS" : "Show chain in SECTIONS", true);
     } else if (on_pattern()) {
         if (pattern_lists()) { menu_add("Insert event", true); menu_add("Delete event", true); }
         for (int i = 0; i < PATTERN_MENU; i++) menu_add(pattern_menu[i].name, true);
@@ -763,7 +766,7 @@ static void menu_do(int i)
     } else if (on_parts()) {
         parts_do(part_menu[i].op);
     } else if (on_song()) {
-        if (i == 0) song_insert(); else if (i == 1) song_delete(); else if (i == 2) song_shift(-1); else if (i == 3) song_shift(1); else song_add();
+        if (i == 0) song_insert(); else if (i == 1) song_delete(); else if (i == 2) song_shift(-1); else if (i == 3) song_shift(1); else if (i == 4) song_add(); else song_bar_show(!song_bar_shown());
     } else if (on_sections()) {
         sections_do(section_menu[i].op);
     } else if (on_pattern()) {
@@ -825,6 +828,7 @@ static void show_tab(int tab)
     if (tab == 4) parts_view(false);
     screen = tab == 2 ? UI_SCREEN_PATTERN : tab == 5 ? UI_SCREEN_FILES : tab == 1 ? UI_SCREEN_SECTIONS : tab == 4 ? UI_SCREEN_PARTS : tab == 3 ? UI_SCREEN_SONG : UI_SCREEN_PLAY;
     sections_layer(false);
+    song_bar_leave();
 }
 
 static void open_init(void)
@@ -945,8 +949,8 @@ static void song_key(const struct ctl_cmd *cmd)
 {
     int v = cmd->value;
     switch (cmd->action) {
-    case CTL_UP:          song_move(0, -1); break;
-    case CTL_DOWN:        song_move(0, 1); break;
+    case CTL_UP:          if (on_bar()) song_bar_leave(); else song_move(0, -1); break;
+    case CTL_DOWN:        if (!on_bar()) song_move(0, 1); break;
     case CTL_LEFT:        song_move(-1, 0); break;
     case CTL_RIGHT:       song_move(1, 0); break;
     case CTL_PAGE:        song_page(v); break;
@@ -1170,8 +1174,13 @@ static void on_tap(ui_target_t target, int arg)
     case UI_SOUND_GROUP:  parts_group(arg); break;
     case UI_SOUND:        parts_tap_sound(arg); break;
     case UI_INIT_OP:      parts_do(arg ? PART_NO_SOUND : PART_SEND); break;
-    case UI_CORNER:       if (on_song()) song_page(1); else if (screen == UI_SCREEN_SECTION) sections_page(1); else if (screen == UI_SCREEN_INIT) parts_next(1); else if (on_pattern()) pattern_next_part(1); else set_part_bank(part_bank + 1); break;
-    case UI_CELL:         if (sections_tap(arg / 9, arg % 9)) open_layer(); break;
+    case UI_BAR_STEP:     song_bar_tap(arg); break;
+    case UI_BAR_PAGE:     song_bar_page(1); break;
+    case UI_CORNER:       if (screen == UI_SCREEN_SONG) song_page(1); else if (screen == UI_SCREEN_SECTION) sections_page(1); else if (screen == UI_SCREEN_INIT) parts_next(1); else if (on_pattern()) pattern_next_part(1); else set_part_bank(part_bank + 1); break;
+    case UI_CELL:
+        if (on_bar()) { song_bar_leave(); sections_pick(arg / 9, arg % 9); break; }      /* back to the table */
+        if (sections_tap(arg / 9, arg % 9)) open_layer();
+        break;
     case UI_LAYER_PART:   sections_tap_part(arg); break;
     case UI_SECTION_OP: {
         static const section_op_t op[4] = { SEC_START, SEC_DUPLICATE, SEC_CLEAR, SEC_DELETE };
@@ -1203,12 +1212,14 @@ static bool on_hold(ui_target_t target, int arg)
         return true;
     case UI_PARAM:        return open_choices(on_parts() ? part_field(arg) : arg);
     case UI_CORNER:
-        if (on_song())                     song_page(-1);
+        if (screen == UI_SCREEN_SONG)      song_page(-1);
         else         if (on_pattern())                  pattern_next_part(-1);
         else if (screen == UI_SCREEN_INIT) parts_next(-1);
         else                               return false;
         return true;
-    case UI_CELL:         sections_pick(arg / 9, arg % 9); toggle_menu(); return true;
+    case UI_BAR_STEP:     if (song_bar_pick(arg)) toggle_menu(); return true;
+    case UI_BAR_PAGE:     show_tab(3); return true;
+    case UI_CELL:         song_bar_leave(); sections_pick(arg / 9, arg % 9); toggle_menu(); return true;
     case UI_CHAIN_STEP:   song_pick(arg); toggle_menu(); return true;
     case UI_LAYER_PART:   if (arg != model.sel_part) sections_tap_part(arg); toggle_menu(); return true;
     case UI_TAB:          if (arg != 6) return false; undo(1); return true;
@@ -1261,10 +1272,12 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
         if (target == UI_SOUND) { parts_sound_page(steps); return true; }
         if (target == UI_CHAIN_STEP) { song_move(0, steps); return true; }
         if (target != UI_CELL) return false;
+        song_bar_leave();
         sections_page(steps);
         return true;
     case TOUCH_SWIPE_X:
         if (target == UI_ROLL || target == UI_LANE || target == UI_RULER || target == UI_STEP || target == UI_STEP_ROW) { pattern_page(steps); return true; }
+        if (target == UI_BAR_STEP) { song_bar_page(steps); return true; }
         if (target != UI_CELL && target != UI_PART_CELL) return false;
         set_part_bank(part_bank + steps);
         return true;

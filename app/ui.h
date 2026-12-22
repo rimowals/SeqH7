@@ -15,6 +15,7 @@
 
 #define UI_FILE_ROWS 6              /* files on one page */
 #define UI_SECTION_ROWS 5           /* sections on one page of the table */
+#define UI_SECTION_ROWS_BAR 4       /* the same with the bar CHAIN under it */
 #define UI_MENU_MAX 12
 
 typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG } ui_screen_t;
@@ -136,6 +137,9 @@ typedef struct {
     /* SONG / CHAIN */
     int           chain_first;      /* the step on the first tile */
     int           chain_sel;        /* the chosen one; song->chain_count = the free place */
+    bool          chain_bar;        /* SECTIONS: 8 steps under the table */
+    bool          on_bar;           /* chain_sel is chosen there: the row at the top is of the chain */
+    int           bar_first;        /* the step on its first tile */
     int           song_param;
     const char   *song_label[8];
     char          song_value[8][64];
@@ -210,6 +214,8 @@ typedef enum {
     UI_CHAIN_STEP,                  /* arg: tile 0..UI_CHAIN_TILES-1 */
     UI_SONG_VIEW,                   /* arg: 0 CHAIN, 1 CONTROL, 2 TRACKS, 3 CHORDS */
     UI_SONG_OP,                     /* arg: 0 START, 1 ADD */
+    UI_BAR_STEP,                    /* arg: tile 0..7 of the bar in SECTIONS */
+    UI_BAR_PAGE,
     UI_MENU_ITEM,                   /* arg: index */
     UI_TAB                          /* arg: 0..5 screens, 6 UNDO, 7 MENU, 8 BACK */
 } ui_target_t;

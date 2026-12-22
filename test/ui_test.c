@@ -632,7 +632,8 @@ static void test_sections(void)
     for (int x = 4; x < 796; x++) {                                /* zones as in the design */
         int c = (x - 4) / 88;
         for (int y = 56; y < 108; y++) if (ui_hit(x, y, &arg) != (c < 8 ? UI_PARAM : UI_CORNER) || arg != (c < 8 ? c : 0)) bad++;
-        for (int y = 140; y < 400; y++) if (ui_hit(x, y, &arg) != UI_CELL || arg != (y - 140) / 52 * 9 + c) bad++;
+        for (int y = 140; y < 348; y++) if (ui_hit(x, y, &arg) != UI_CELL || arg != (y - 140) / 52 * 9 + c) bad++;
+        for (int y = 348; y < 404; y++) if (ui_hit(x, y, &arg) != (c < 8 ? UI_BAR_STEP : UI_BAR_PAGE) || arg != (c < 8 ? c : 0)) bad++;
     }
     CHECK(bad == 0, "%d points of the table give a wrong zone", bad);
 
@@ -1967,6 +1968,73 @@ static void test_chain_screen(void)
     key(0x29, 0); run(5);
 }
 
+/* SECTIONS: the bar CHAIN under the table */
+static void test_chain_bar(void)
+{
+    seq_status_t st;
+    int arg;
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(20);
+    seq_engine_status(&st);
+    if (st.running) { key(0x2C, 0); run(5); }
+    tap(136, 450); run(2500);                                      /* SECTIONS */
+    check_screen("c0-bar-empty"); resync();
+
+    /* a section of the table, then + */
+    tap(750, 160); tap(48, 370); SAYS("CHAIN: step 1 Intro");
+    tap(136, 370); SAYS("CHAIN: step 2 Intro");                    /* the table keeps the cursor */
+    tap(750, 210); tap(224, 370); SAYS("CHAIN: step 3 Verse");
+    tap(400, 370); CHECK(edit_song()->chain_count == 3, "nothing past the +");
+    key(0x4D, 0); tap(312, 370); SAYS("CHAIN: a fill is not a step of the chain");
+    CHECK(edit_song()->chain_count == 3, "no fill");
+    key(0x4A, 0);
+
+    /* choose a step: the fields are those of the chain, the table is as it was */
+    uint8_t bars = SEC(0)->bars;
+    tap(224, 370); field_to(SONG_P_REPEAT, 2); SAYS("Step 3: Verse 3 times");
+    CHECK(SEC(0)->bars == bars && edit_song()->chain[2].repeats == 3, "the step, not the section");
+    run(2500); check_screen("c1-bar-step"); resync();
+    tap(224, 370); SAYS("CHAIN: PLAY begins with step 3 Verse");
+    key(0x2C, 0); run(50);
+    seq_engine_status(&st);
+    CHECK(st.running && st.chain && st.chain_step == 2 && st.section == 1, "it plays step 3");
+    check_screen("c2-bar-plays"); resync();
+    key(0x2C, 0); run(5);
+
+    /* keys: Left, Insert, Delete, Up = back in the table; Down from the last row = the bar */
+    key(0x50, 0); key(0x49, 0); SAYS("CHAIN: step 2 Intro, a copy");
+    key(0x4C, 0); SAYS("CHAIN: step 2 deleted");
+    key(0x52, 0); field_to(1, 1); CHECK(SEC(0)->bars == bars + 1, "Up: the fields of the section again");
+    key(0x4D, 0); key(0x51, 0); key(0x4C, 0); SAYS("CHAIN: step 1 deleted");
+    key(0x1D, 0x01); SAYS("Undo: delete chain step Intro");
+    tap(750, 160); key(0x4A, 0);
+
+    /* a tap in the table leaves the bar */
+    tap(48, 370); tap(750, 160); field_to(1, -1); CHECK(SEC(0)->bars == bars, "the section");
+
+    /* pages: 9 steps, the + on the second one; the bar follows the chain */
+    for (int x = 312; x < 708; x += 88) tap(x, 370);
+    CHECK(edit_song()->chain_count == 8, "%u steps", edit_song()->chain_count);
+    tap(48, 370); SAYS("CHAIN: step 9 Intro");
+    run(2500); check_screen("c3-bar-page-2"); resync();
+    tap(750, 370); tap(48, 370); tap(48, 370); SAYS("CHAIN: PLAY begins with step 1 Intro");
+    tap(750, 370); tap(48, 370); tap(48, 370); SAYS("CHAIN: PLAY begins with step 9 Intro");
+    hold(750, 370, 650); up(); poll(10);
+    CHECK(ui_hit(48, 140, &arg) == UI_CHAIN_STEP, "hold the page: SONG");
+
+    /* hidden: the fifth row is back, MENU of SONG shows it again */
+    tap(136, 450); poll(10);
+    hold(48, 370, 650); up(); poll(10); check_screen("c4-bar-menu"); resync();
+    tap(500, 190); SAYS("CHAIN hidden in SECTIONS, SONG has it: MENU there shows it again");
+    poll(10); CHECK(ui_hit(48, 370, &arg) == UI_CELL && arg == 36, "five rows");
+    run(2500); check_screen("c5-bar-hidden"); resync();
+    tap(312, 450); tap(660, 450); poll(10); tap(500, 190); SAYS("CHAIN is under the table in SECTIONS");
+    tap(136, 450); poll(10); CHECK(ui_hit(48, 370, &arg) == UI_BAR_STEP, "the bar again");
+    key(0x29, 0); run(5);
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -1990,6 +2058,7 @@ int main(int argc, char **argv)
     test_step_record();
     test_select_notes();
     test_chain_screen();
+    test_chain_bar();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

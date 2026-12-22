@@ -15,6 +15,10 @@ static uint8_t sel;                 /* the chosen step; chain_count = the free p
 static int     first;               /* the step on the first tile, a multiple of 8 */
 static int     param = SONG_P_SECTION;
 
+static bool    bar = true, bar_focus;        /* shown in SECTIONS; a step is chosen there */
+static int     bar_first;           /* the step on its first tile, a multiple of 8 */
+static int     bar_played = -1;     /* it follows the chain when another step begins */
+
 static struct { int param; uint8_t step; uint32_t at; } last = { -1, 0u, 0u };   /* for joining undo steps */
 static struct { int param, sum; value_source_t from; } turn = { -1, 0, VALUE_KEY };
 
@@ -46,15 +50,17 @@ static const char *step_name(uint8_t k)
 static unsigned bar_of(uint8_t k)
 {
     const seq_song_t *g = app_song();
-    unsigned bar = 1u;
-    for (uint8_t i = 0; i < k && i < g->chain_count; i++) bar += (unsigned)g->sections[g->chain[i].section].bars * g->chain[i].repeats;
-    return bar;
+    unsigned first_bar = 1u;
+    for (uint8_t i = 0; i < k && i < g->chain_count; i++) first_bar += (unsigned)g->sections[g->chain[i].section].bars * g->chain[i].repeats;
+    return first_bar;
 }
 
 void song_reset(void)
 {
     sel = 0u;
-    first = 0;
+    first = bar_first = 0;
+    bar_focus = false;
+    bar_played = -1;
     last.param = turn.param = -1;
 }
 
@@ -67,6 +73,15 @@ void song_model(ui_model_t *m)
     m->chain_first = first;
     m->chain_sel = sel;
     m->song_param = param;
+    seq_status_t st;
+    seq_engine_status(&st);
+    int plays = st.running && st.chain ? st.chain_step : -1;
+    if (plays != bar_played && plays >= 0 && !bar_focus) bar_first = plays / 8 * 8;
+    bar_played = plays;
+    if (bar_first > g->chain_count) bar_first = g->chain_count / 8 * 8;
+    m->chain_bar = bar;
+    m->on_bar = bar_focus;
+    m->bar_first = bar_first;
     bool step = sel < g->chain_count;
     for (int i = 0; i < UI_PARAMS; i++) {
         m->song_label[i] = label[i];
@@ -94,12 +109,14 @@ static void choose(int k)
     if (k > count()) k = count();
     sel = (uint8_t)k;
     fix();
+    bar_first = sel / 8 * 8;
 }
 
 void song_move(int dx, int dy) { choose(sel + dx + 8 * dy); }
 
 void song_page(int dir)
 {
+    if (bar_focus) { choose(sel + dir * 8); return; }
     int f = first + dir * PAGE;
     if (f < 0 || f > count()) return;
     first = f;
@@ -111,17 +128,57 @@ void song_end(int dir) { choose(dir < 0 ? 0 : count()); }
 
 void song_pick(int tile) { choose(first + tile); }
 
+/* the chain goes to the chosen step */
+static void go(void)
+{
+    seq_engine_chain(sel);
+    if (seq_engine_running()) app_say("CHAIN: step %u %s comes next, then the chain goes on", sel + 1u, step_name(sel));
+    else                      app_say("CHAIN: PLAY begins with step %u %s", sel + 1u, step_name(sel));
+}
+
 void song_tap(int tile)
 {
     int k = first + tile;
     if (k > count()) k = count();
-    if (k != sel || k >= count()) {
-        choose(k);
-        return;
-    }
-    seq_engine_chain(sel);
-    if (seq_engine_running()) app_say("CHAIN: step %u %s comes next, then the chain goes on", sel + 1u, step_name(sel));
-    else                      app_say("CHAIN: PLAY begins with step %u %s", sel + 1u, step_name(sel));
+    if (k == sel && k < count()) go();
+    else                         choose(k);
+}
+
+/* ---- the bar in SECTIONS ----------------------------------------------------- */
+
+bool song_bar_shown(void) { return bar; }
+
+void song_bar_show(bool on)
+{
+    bar = on;
+    bar_focus = false;
+    app_say(on ? "CHAIN is under the table in SECTIONS" : "CHAIN hidden in SECTIONS, SONG has it: MENU there shows it again");
+}
+
+bool song_bar_focus(void) { return bar_focus; }
+void song_bar_leave(void) { bar_focus = false; }
+
+void song_bar_enter(void)
+{
+    if (!bar) return;
+    bar_focus = true;
+    choose(bar_first);
+}
+
+bool song_bar_pick(int tile)
+{
+    if (bar_first + tile >= count()) return false;
+    choose(bar_first + tile);
+    bar_focus = true;
+    return true;
+}
+
+void song_bar_page(int dir)
+{
+    int pages = (count() < SEQ_MAX_STEPS ? count() : SEQ_MAX_STEPS - 1u) / 8 + 1;
+    if (pages == 1) { app_say("CHAIN: one page of steps, hold to open SONG"); return; }
+    bar_focus = false;
+    bar_first = (bar_first / 8 + dir + pages) % pages * 8;
 }
 
 /* ---- changes ----------------------------------------------------------------- */
@@ -151,6 +208,27 @@ void song_add(void)
     if (!edit_chain_insert(at, s, 1u)) { failed("ADD"); return; }
     edited(at);
     app_say("CHAIN: step %u %s", at + 1u, step_name(at));
+}
+
+/* the free place of the bar: the section chosen in the table goes to the end,
+ * and the table keeps the cursor for the next one */
+static void append(void)
+{
+    uint8_t s, p, at = count();
+    sections_selected(&s, &p);
+    if (!edit_chain_insert(at, s, 1u)) { failed("CHAIN"); return; }
+    edited(at);
+    if (count() < SEQ_MAX_STEPS) bar_first = count() / 8 * 8;
+    app_say("CHAIN: step %u %s", at + 1u, step_name(at));
+}
+
+void song_bar_tap(int tile)
+{
+    int k = bar_first + tile;
+    if (k > count() || k >= (int)SEQ_MAX_STEPS) return;
+    if (k == count())               { bar_focus = false; append(); }
+    else if (bar_focus && k == sel) go();
+    else                            (void)song_bar_pick(tile);
 }
 
 void song_insert(void)
