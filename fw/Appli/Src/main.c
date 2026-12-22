@@ -260,6 +260,23 @@ static void MPU_Config(void)
   HAL_MPU_ConfigRegion(&MPU_InitStruct);
   index++;
 
+  /* Errata ES0596 2.2.17: any access to the GFXMMU range 0x25000000-0x25FFFFFF,
+     also a speculative one, hangs the whole system while GFXMMU has no clock.
+     The default memory map leaves that range cacheable, so: no access, and the clock on. */
+  __HAL_RCC_GFXMMU_CLK_ENABLE();
+  MPU_InitStruct.Number = index;
+  MPU_InitStruct.BaseAddress = 0x25000000;
+  MPU_InitStruct.Size = MPU_REGION_SIZE_16MB;
+  MPU_InitStruct.SubRegionDisable = 0u;
+  MPU_InitStruct.TypeExtField = MPU_TEX_LEVEL0;
+  MPU_InitStruct.AccessPermission = MPU_REGION_NO_ACCESS;
+  MPU_InitStruct.DisableExec = MPU_INSTRUCTION_ACCESS_DISABLE;
+  MPU_InitStruct.IsShareable = MPU_ACCESS_SHAREABLE;
+  MPU_InitStruct.IsCacheable = MPU_ACCESS_NOT_CACHEABLE;
+  MPU_InitStruct.IsBufferable = MPU_ACCESS_BUFFERABLE;       /* Device */
+  HAL_MPU_ConfigRegion(&MPU_InitStruct);
+  index++;
+
   /* Initialize the region corresponding to external RAM */
 #if defined ( __ICCARM__ )
   extern uint32_t __region_EXTRAM_start__;
