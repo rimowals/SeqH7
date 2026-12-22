@@ -73,6 +73,9 @@ typedef struct {
     uint32_t bar_len;       /* ticks in a bar */
     uint32_t beat_len;      /* ticks in a beat of the meter */
     uint32_t count_in;      /* ticks of the count-in left, 0 = none; `running` is false then */
+    bool     chain;         /* the chain plays (or starts with the next start) */
+    uint8_t  chain_step;    /* its step, valid when chain */
+    uint8_t  chain_pass;    /* 1.. repeats of that step */
 } seq_status_t;
 
 /* What comes next and when. Positions are ticks since start. */
@@ -118,6 +121,12 @@ void     seq_engine_set_clock_out(uint8_t port, bool enable);
 
 /* While stopped: selects the start section. While playing: pending section. */
 void     seq_engine_request_section(uint8_t section);
+
+/* Plays the song's chain from `step`. While stopped: the next start begins there. While
+ * playing: the section of the step comes like a requested one, then the chain goes on by
+ * itself. A request of a section or a fill, or a stop, ends it; after the last step it
+ * stops, or begins again when chain_loop. */
+void     seq_engine_chain(uint8_t step);
 
 /* Drop the waiting request (see above for a fill that already plays). */
 void     seq_engine_cancel_request(void);

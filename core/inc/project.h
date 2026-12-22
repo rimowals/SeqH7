@@ -13,6 +13,7 @@
  *     CLIP  u16 count, records: u32 length, u16 events, 11 bytes per event
  *     SECT  u16 count, records: bars, fill, name, u8 parts, u16 clip per part (0xFFFF = none),
  *           u8 1 = a fill (missing in the first files)
+ *     CHAN  u16 steps, u8 1 = it loops, then u8 section and u8 repeats per step (missing in older files)
  *   Every record starts with its u32 length; strings are u8 length + UTF-8.
  * A newer program may add chunks and fields at the end of records: they are
  * skipped here. It raises the version only when old programs must not read it.
@@ -48,6 +49,7 @@ typedef struct {
     seq_event_t   events[PROJECT_MAX_EVENTS];
     char          part_name[SEQ_MAX_PARTS][PROJECT_NAME_BYTES];
     char          section_name[SEQ_MAX_SECTIONS][PROJECT_NAME_BYTES];
+    seq_step_t    chain[SEQ_MAX_STEPS];
     char          name[PROJECT_NAME_BYTES];
 } project_pool_t;
 

@@ -19,6 +19,7 @@ typedef struct {
     seq_section_t sections[SEQ_MAX_SECTIONS];
     char          names[SEQ_MAX_SECTIONS][EDIT_NAME_BYTES];
     char          part_names[SEQ_MAX_PARTS][EDIT_NAME_BYTES];
+    seq_step_t    chain[SEQ_MAX_STEPS];
     uint8_t       map[SEQ_MAX_SECTIONS];        /* from the version before it in the history */
     uint8_t       parts[SEQ_MAX_PARTS];         /* the same for parts */
     char          label[EDIT_NAME_BYTES + 24u];
@@ -93,6 +94,9 @@ static void copy_version(version_t *v, const seq_song_t *from)
         set_name(v, i, from->sections[i].name);
     }
     for (uint8_t p = 0; p < from->part_count; p++) set_part_name(v, p, from->parts[p].name);
+    v->song.chain_count = from->chain_count <= SEQ_MAX_STEPS ? from->chain_count : SEQ_MAX_STEPS;
+    if (v->song.chain_count) memcpy(v->chain, from->chain, v->song.chain_count * sizeof v->chain[0]);
+    v->song.chain = v->chain;
     identity(v->map, SEQ_MAX_SECTIONS);
     identity(v->parts, SEQ_MAX_PARTS);
     v->label[0] = 0;
@@ -114,6 +118,14 @@ static void drop(uint8_t slot) { unused[unused_count++] = slot; }
 
 static bool commit(version_t *v, const char *what, const char *name)
 {
+    uint8_t steps = 0;                                          /* the chain follows the sections; a step of one deleted goes */
+    for (uint8_t i = 0; i < v->song.chain_count; i++) {
+        uint8_t s = v->map[v->chain[i].section];
+        if (s >= v->song.section_count) continue;
+        v->chain[steps] = v->chain[i];
+        v->chain[steps++].section = s;
+    }
+    v->song.chain_count = steps;
     if (seq_song_validate(&v->song, NULL) != SEQ_OK) return fail("not possible");
     uint8_t slot = unused[0];
     unused_count--;
@@ -286,6 +298,9 @@ bool edit_set_is_fill(uint8_t s, bool fill)
     if (fill) {
         if (v->sections[s].fill != SEQ_NONE) return fail("it has a fill of its own, set FILL to none first");
         if (seq_slot_count(current) < 2u) return fail("the song needs at least one section");
+        for (uint8_t i = 0; i < current->chain_count; i++) {
+            if (current->chain[i].section == s) return fail("the chain plays it, take it out of the chain first");
+        }
     } else {
         for (uint8_t i = 0; i < v->song.section_count; i++) {
             if (v->sections[i].fill == s) return fail("other sections use it as a fill");
@@ -381,6 +396,67 @@ bool edit_delete(uint8_t s)
     for (uint8_t i = 0; i < SEQ_MAX_SECTIONS; i++) v->map[i] = i < s ? i : i == s || i > n ? SEQ_NONE : (uint8_t)(i - 1u);
     fix_fills(v, v->map);
     return commit(v, "delete section", name_of(s));
+}
+
+/* ---- the chain --------------------------------------------------------------- */
+
+static bool step_ok(uint8_t section, uint8_t repeats)
+{
+    if (section >= current->section_count || seq_section_is_fill(current, section)) return fail("a fill is not a step of the chain");
+    if (repeats < 1u || repeats > SEQ_MAX_REPEATS) return fail("1 to 99 times");
+    return true;
+}
+
+bool edit_chain_insert(uint8_t step, uint8_t section, uint8_t repeats)
+{
+    version_t *v = begin();
+    if (v == NULL || !step_ok(section, repeats)) return false;
+    uint8_t n = v->song.chain_count;
+    if (n >= SEQ_MAX_STEPS) return fail("128 steps at most");
+    if (step > n) step = n;
+    memmove(&v->chain[step + 1u], &v->chain[step], (size_t)(n - step) * sizeof v->chain[0]);
+    v->chain[step].section = section;
+    v->chain[step].repeats = repeats;
+    v->song.chain_count = (uint8_t)(n + 1u);
+    return commit(v, "chain step", name_of(section));
+}
+
+bool edit_chain_delete(uint8_t step)
+{
+    version_t *v = begin();
+    if (v == NULL || step >= v->song.chain_count) return false;
+    uint8_t n = (uint8_t)(v->song.chain_count - 1u), s = v->chain[step].section;
+    memmove(&v->chain[step], &v->chain[step + 1u], (size_t)(n - step) * sizeof v->chain[0]);
+    v->song.chain_count = n;
+    return commit(v, "delete chain step", name_of(s));
+}
+
+bool edit_chain_set(uint8_t step, uint8_t section, uint8_t repeats)
+{
+    version_t *v = begin();
+    if (v == NULL || step >= v->song.chain_count || !step_ok(section, repeats)) return false;
+    v->chain[step].section = section;
+    v->chain[step].repeats = repeats;
+    return commit(v, "chain step", name_of(section));
+}
+
+bool edit_chain_move(uint8_t step, uint8_t to)
+{
+    version_t *v = begin();
+    if (v == NULL || step >= v->song.chain_count || to >= v->song.chain_count) return false;
+    seq_step_t st = v->chain[step];
+    if (to > step) memmove(&v->chain[step], &v->chain[step + 1u], (size_t)(to - step) * sizeof st);
+    else         memmove(&v->chain[to + 1u], &v->chain[to], (size_t)(step - to) * sizeof st);
+    v->chain[to] = st;
+    return commit(v, "move chain step", name_of(st.section));
+}
+
+bool edit_chain_loop(bool loop)
+{
+    version_t *v = begin();
+    if (v == NULL) return false;
+    v->song.chain_loop = loop;
+    return commit(v, "end of the chain", "");
 }
 
 /* ---- parts ------------------------------------------------------------------- */

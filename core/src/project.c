@@ -177,6 +177,16 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
     }
     end(&o, c0);
 
+    wtag(&o, "CHAN");
+    c0 = begin(&o);
+    w16(&o, g->chain_count);
+    w8(&o, g->chain_loop ? 1u : 0u);
+    for (uint8_t i = 0; i < g->chain_count; i++) {
+        w8(&o, g->chain[i].section);
+        w8(&o, g->chain[i].repeats);
+    }
+    end(&o, c0);
+
     if (o.full) return 0u;
     size_t total = o.at;
     o.at = 12u;
@@ -345,12 +355,26 @@ static project_err_t read_sections(in_t c, project_pool_t *m, uint32_t clips)
     return c.bad ? PROJECT_DAMAGED : PROJECT_OK;
 }
 
+static project_err_t read_chain(in_t c, project_pool_t *m)
+{
+    uint32_t n = r16(&c);
+    if (n > SEQ_MAX_STEPS) return PROJECT_TOO_BIG;
+    m->song.chain_loop = r8(&c) != 0u;
+    for (uint32_t i = 0; i < n; i++) {
+        m->chain[i].section = (uint8_t)r8(&c);
+        m->chain[i].repeats = (uint8_t)r8(&c);
+    }
+    m->song.chain = m->chain;
+    m->song.chain_count = (uint8_t)n;
+    return c.bad ? PROJECT_DAMAGED : PROJECT_OK;
+}
+
 project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, project_settings_t *set)
 {
     in_t f = { buf, n, false };
-    in_t chunk[4];
-    static const char tags[4][5] = { "SONG", "PART", "CLIP", "SECT" };
-    bool have[4] = { false, false, false, false };
+    in_t chunk[5];
+    static const char tags[5][5] = { "SONG", "PART", "CLIP", "SECT", "CHAN" };
+    bool have[5] = { false, false, false, false, false };    /* CHAN may be missing */
     project_settings_t s;
     uint32_t clips = 0u;
 
@@ -369,7 +393,7 @@ project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, proj
         f.n -= 4u;
         in_t w = window(&f);
         if (f.bad) return PROJECT_DAMAGED;
-        for (int i = 0; i < 4; i++) {
+        for (int i = 0; i < 5; i++) {
             if (memcmp(tag, tags[i], 4) == 0) { chunk[i] = w; have[i] = true; }
         }
     }
@@ -381,6 +405,7 @@ project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, proj
     if (e == PROJECT_OK) e = read_parts(chunk[1], m);
     if (e == PROJECT_OK) e = read_clips(chunk[2], m, &clips);
     if (e == PROJECT_OK) e = read_sections(chunk[3], m, clips);
+    if (e == PROJECT_OK && have[4]) e = read_chain(chunk[4], m);
     if (e == PROJECT_OK && seq_song_validate(&m->song, NULL) != SEQ_OK) e = PROJECT_DAMAGED;
     if (e == PROJECT_OK) *set = s;
     return e;

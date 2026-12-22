@@ -72,6 +72,14 @@ typedef struct {
     bool              is_fill;                  /* a fill even when no section uses it now */
 } seq_section_t;
 
+/* CHAIN: the order of the song, a section played `repeats` times (1..99) per step */
+#define SEQ_MAX_STEPS   128u
+#define SEQ_MAX_REPEATS 99u
+typedef struct {
+    uint8_t section;    /* not a fill */
+    uint8_t repeats;
+} seq_step_t;
+
 typedef struct {
     seq_part_t     parts[SEQ_MAX_PARTS];
     uint8_t        part_count;
@@ -80,6 +88,9 @@ typedef struct {
     uint8_t        meter_num;   /* beats per bar, e.g. 4 */
     uint8_t        meter_den;   /* beat unit: 2, 4, 8 or 16 */
     const char    *name;        /* project name, UTF-8; may be NULL */
+    const seq_step_t *chain;    /* may be NULL when chain_count is 0 */
+    uint8_t        chain_count;
+    bool           chain_loop;  /* after the last step the first one; false = it stops */
 } seq_song_t;
 
 typedef enum {
@@ -89,7 +100,8 @@ typedef enum {
     SEQ_ERR_METER,
     SEQ_ERR_BARS,           /* section length outside 1..64 */
     SEQ_ERR_FILL,           /* fill index invalid, points to itself, or a fill has its own fill */
-    SEQ_ERR_CLIP            /* clip length 0 or > 64 bars, unsorted, event outside length */
+    SEQ_ERR_CLIP,           /* clip length 0 or > 64 bars, unsorted, event outside length */
+    SEQ_ERR_CHAIN           /* too many steps, a step with no section, a fill or 0 repeats */
 } seq_err_t;
 
 /* Ticks in one bar for the song's meter. */
