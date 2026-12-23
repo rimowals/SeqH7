@@ -182,7 +182,7 @@ UNDO i MENU działają na każdym ekranie; SONG przyjdzie w następnych etapach 
 
 ### Ekran SECTIONS
 
-Tabela utworu: wiersz = sekcja (5 na stronie, fille na końcu listy), kolumna = partia (8 z banku), pole = pattern.
+Tabela utworu: wiersz = sekcja (4 na stronie, 5 bez paska CHAIN, fille na końcu listy), kolumna = partia (8 z banku), pole = pattern.
 W polu jest długość patternu i pasek z długością sekcji podzieloną na powtórzenia; **≠** znaczy, że pattern nie mieści
 się w sekcji całą liczbę razy. „+” to puste miejsce, partie z mute są przygaszone. Zielona nazwa = gra,
 bursztynowa = czeka, fioletowa = fill, błękitne = wybrane.
@@ -200,6 +200,14 @@ usunąć sekcji, która gra albo czeka. Zmiany zapisuje dopiero SAVE.
   i po wybraniu mówi, dlaczego.
 - **MENU** (też przytrzymanie pola): nowa sekcja, nowy fill, duplikat, start, czyszczenie, usuwanie, kopiowanie
   i wklejanie patternu, Redo, PANIC.
+- **Pasek CHAIN** pod tabelą to 8 kroków tej samej kolejności co w SONG. „+” dopisuje na końcu sekcję wybraną w tabeli,
+  a wybór zostaje w tabeli, więc utwór układa się na zmianę: sekcja, „+”, sekcja, „+”. Dotknięcie kroku wybiera go,
+  a pola u góry są wtedy polami kroku (SECTION, REPEAT, POSITION, AT END); drugie dotknięcie przechodzi do niego,
+  przytrzymanie otwiera menu kroku. Dotknięcie tabeli wraca do pól sekcji. Pole CHAIN po prawej (albo przesunięcie
+  palcem po pasku) pokazuje następne 8 kroków, przytrzymane otwiera SONG. Grający krok jest zielony, a pasek idzie za nim.
+  Z klawiatury: strzałka w dół z ostatniego wiersza wchodzi na pasek, w górę wraca. „Hide chain in SECTIONS” w menu
+  kroku chowa pasek i oddaje piąty wiersz; przywraca go „Show chain in SECTIONS” w MENU ekranu SONG (po włączeniu
+  płytki pasek jest zawsze widoczny).
 - **UNDO** cofa 32 ostatnie zmiany utworu i pisze, co cofnęło; przytrzymane ponawia. Szybka seria zmian tej samej
   wartości (przerwy poniżej 1 s) to jeden krok. Otwarcie projektu czyści historię; tempo, mute i pliki jej nie mają.
 - NAME, TRANSP., INIT sekcji, wpisywanie liczb i edycja nut: „Coming soon”.
@@ -476,6 +484,8 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | plik na liście | wybór, drugie dotknięcie = OPEN | – |
 | SECTIONS: pattern, nazwa sekcji | wybór, drugie dotknięcie = otwarcie | menu |
 | SECTIONS: przesunięcie palcem po tabeli | w górę / w dół = strona, w lewo / w prawo = bank partii | – |
+| SECTIONS, CHAIN: krok, „+” | wybór, drugie dotknięcie = przejście do kroku; „+” dopisuje wybraną sekcję | menu kroku |
+| SECTIONS, CHAIN: pole po prawej | następne 8 kroków | ekran SONG |
 | SECTIONS: pole u góry | staje się aktywne; przeciąganie zmienia wartość | TYPE, FILL: lista do wyboru |
 | PARTS: partia | wybór; „+ NEW” = nowa partia | menu |
 | PARTS: przesunięcie palcem po partiach | w lewo / w prawo = bank partii | – |

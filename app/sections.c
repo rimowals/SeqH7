@@ -2,6 +2,7 @@
  * sections.c - see sections.h.
  */
 #include "sections.h"
+#include "song.h"
 #include "app_priv.h"
 #include "song_edit.h"
 #include "board.h"
@@ -120,6 +121,7 @@ void sections_move(int dx, int dy)
         if (p >= 0 && p < (int)SEQ_MAX_PARTS) select_part(p);
         return;
     }
+    if (dy > 0 && row_of(sel) == app_song()->section_count - 1) { song_bar_enter(); return; }    /* under the table */
     if (dy) select_row(row_of(sel) + dy);
     if (dx > 0) {
         if (on_name && sel_part / 8u < 3u)  { on_name = false; select_part((sel_part / 8 + 1) * 8); }
@@ -132,11 +134,13 @@ void sections_move(int dx, int dy)
     }
 }
 
+int sections_rows(void) { return song_bar_shown() ? UI_SECTION_ROWS_BAR : UI_SECTION_ROWS; }
+
 void sections_page(int dir)
 {
     int n = app_song()->section_count, row = row_of(sel);
     if (layer) select_row((row + n + dir) % n);
-    else       select_row(row + dir * UI_SECTION_ROWS);
+    else       select_row(row + dir * sections_rows());
 }
 
 void sections_end(int dir)
@@ -288,7 +292,7 @@ void sections_undo(int dir)
 
 void sections_pick(int row, int c)
 {
-    int i = row_of(sel) / UI_SECTION_ROWS * UI_SECTION_ROWS + row;
+    int i = row_of(sel) / sections_rows() * sections_rows() + row;
     if (i >= app_song()->section_count) return;
     sel = order[i];
     on_name = c == 8;
@@ -297,7 +301,7 @@ void sections_pick(int row, int c)
 
 bool sections_tap(int row, int c)
 {
-    int n = app_song()->section_count, i = row_of(sel) / UI_SECTION_ROWS * UI_SECTION_ROWS + row;
+    int n = app_song()->section_count, i = row_of(sel) / sections_rows() * sections_rows() + row;
     if (i == n && c == 8) {                     /* the field with + */
         sel = order[seq_slot_count(app_song()) - 1];        /* after the last one that is not a fill */
         sections_do(SEC_NEW);
