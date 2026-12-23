@@ -619,6 +619,45 @@ static bool cc(uint8_t d1, uint8_t d2, uint32_t ms, ctl_action_t a, int v)
     return ctl_from_midi(0xB0, d1, d2, ms, &c) && c.action == a && c.value == v;
 }
 
+static ctl_oxygen_t ox(uint8_t cable, uint8_t s, uint8_t d1, uint8_t d2, uint32_t ms, ctl_cmd_t *c)
+{
+    const uint8_t p[4] = { (uint8_t)(cable << 4 | s >> 4), s, d1, d2 };
+    return ctl_from_oxygen(p, ms, c);
+}
+#define OX(cable, s, d1, d2, a, v) do { t += 1000u; ctl_oxygen_t r = ox(cable, s, d1, d2, t, &c); \
+    CHECK(r == CTL_OX_COMMAND && c.action == (a) && c.value == (v), "oxygen %02X %u: %d %s", s, d1, r, ctl_action_name(c.action)); } while (0)
+
+static void test_oxygen(void)
+{
+    ctl_cmd_t c;
+    uint32_t t = 0;
+    /* pads: 16 sections, on both ports; let go: nothing, and never a note */
+    OX(0, 0x99, 36, 1, CTL_SECTION, 0);
+    OX(0, 0x99, 43, 127, CTL_SECTION, 7);
+    OX(2, 0x99, 51, 90, CTL_SECTION, 15);
+    CHECK(ox(0, 0x89, 36, 0, t, &c) == CTL_OX_IGNORE && ox(0, 0x99, 36, 0, t, &c) == CTL_OX_IGNORE && ox(0, 0xA9, 36, 80, t, &c) == CTL_OX_IGNORE, "pad released, pressure");
+    CHECK(ox(0, 0x99, 36, 9, t, &c) == CTL_OX_COMMAND && ox(0, 0x99, 36, 9, t + 1, &c) == CTL_OX_COMMAND, "a pad twice fast");
+    CHECK(ox(0, 0x99, 82, 90, t, &c) == CTL_OX_UNKNOWN, "a pad of another preset is shown");
+    /* the keys stay keys, also with the notes of the pads and of Mackie */
+    CHECK(ox(0, 0x90, 36, 90, t, &c) == CTL_OX_KEYS && ox(0, 0x80, 94, 0, t, &c) == CTL_OX_KEYS && ox(0, 0x90, 94, 90, t, &c) == CTL_OX_KEYS, "keys");
+    CHECK(ox(0, 0xB0, 1, 127, t, &c) == CTL_OX_KEYS && ox(0, 0xB0, 64, 127, t, &c) == CTL_OX_KEYS && ox(0, 0xE0, 0, 70, t, &c) == CTL_OX_KEYS && ox(0, 0xB0, 20, 5, t, &c) == CTL_OX_KEYS, "wheels, pedal, knobs");
+    /* transport */
+    OX(2, 0x90, 94, 127, CTL_START, 0); OX(2, 0x90, 93, 127, CTL_STOP, 0); OX(2, 0x90, 95, 127, CTL_RECORD, 0);
+    OX(2, 0x90, 91, 127, CTL_SECTION_PREV, 0); OX(2, 0x90, 92, 127, CTL_SECTION_NEXT, 0); OX(2, 0x90, 47, 127, CTL_SECTION_BANK, 1);
+    CHECK(ox(2, 0x90, 94, 0, t, &c) == CTL_OX_IGNORE && ox(2, 0x80, 94, 0, t, &c) == CTL_OX_IGNORE, "let go");
+    OX(2, 0xBF, 115, 127, CTL_START, 0); OX(2, 0xBF, 114, 127, CTL_STOP, 0); OX(2, 0xBF, 116, 127, CTL_RECORD, 0);
+    CHECK(ox(2, 0xBF, 115, 0, t, &c) == CTL_OX_IGNORE, "CC let go");
+    OX(2, 0xB0, 118, 127, CTL_START, 0); OX(2, 0xB0, 117, 127, CTL_STOP, 0);
+    CHECK(ox(0, 0xFC, 0, 0, t + 10, &c) == CTL_OX_IGNORE, "the same STOP on port 1");
+    OX(0, 0xFA, 0, 0, CTL_START, 0); OX(0, 0xFC, 0, 0, CTL_STOP, 0);
+    CHECK(ox(0, 0xF8, 0, 0, t, &c) == CTL_OX_IGNORE, "clock");
+    static const uint8_t mmc[2][4] = { { 0x04, 0xF0, 0x7F, 0x7F }, { 0x07, 0x06, 0x02, 0xF7 } };
+    CHECK(ctl_from_oxygen(mmc[0], t + 2000, &c) == CTL_OX_IGNORE && ctl_from_oxygen(mmc[1], t + 2000, &c) == CTL_OX_COMMAND && c.action == CTL_START, "MMC play");
+    CHECK(ctl_from_oxygen(mmc[1], t + 4000, &c) == CTL_OX_IGNORE, "not MMC");
+    /* the rest of port 3 never sounds */
+    CHECK(ox(2, 0x90, 60, 100, t, &c) == CTL_OX_UNKNOWN && ox(2, 0xE0, 0, 64, t, &c) == CTL_OX_IGNORE && ox(2, 0xB0, 16, 1, t, &c) == CTL_OX_IGNORE, "port 3");
+}
+
 static void test_ctl_map(void)
 {
     ctl_cmd_t c;
@@ -1517,6 +1556,7 @@ int main(void)
     test_mute_now();
     test_panic();
     test_ctl_map();
+    test_oxygen();
     test_edit();
     test_edit_playing();
     test_parts();

@@ -542,6 +542,24 @@ Na ekranie SECTIONS inaczej działają:
 Na ekranie PARTS: strzałki, Home / End i PgUp / PgDn wybierają partię, Enter otwiera listę wartości pola,
 Insert = nowa partia, Delete = usuń partię, `[` `]` i + − jak na SECTIONS.
 
+### M-Audio Oxygen Pro Mini
+
+Klawisze, koła i pedał grają i nagrywają się jak z każdej klawiatury USB-MIDI, a pady i transport sterują sekwencerem:
+
+| Oxygen | Funkcja |
+|---|---|
+| pady, kanał MIDI 10, nuty 36–51 | sekcje 1–16 banku, jak F1–F8 |
+| PLAY, STOP, RECORD | start, stop (drugi raz: wszystkie nuty off), nagrywanie |
+| `<<`, `>>` | poprzednia, następna sekcja |
+| LOOP | SWITCH: BAR / END |
+| BANK `<`, `>` (Mackie, Ableton) | bank sekcji |
+
+To, co wysyła transport, zależy od DAW wybranego na klawiaturze (przytrzymany DAW/PRESET). Rozumiane są: Mackie Control,
+User DAW (kanał 16, CC 112–117), Ableton (CC 110–119), MMC oraz MIDI Start/Stop; nie HUI (Pro Tools). Przycisk bez
+funkcji pokazuje na dole ekranu, co wysłał, np. `Controller: port 1 channel 10 note 82 = 90`. Pady nie grają więc
+perkusji: nuty 36–51 na kanale 10 są zawsze sekcjami. Rozpoznanie: M-Audio (VID 0x0763) z co najmniej 3 portami MIDI.
+Tylko na płytce, symulator tego nie obsługuje.
+
 ### nanoKONTROL
 
 | Funkcja | nanoKONTROL (1. generacja) | nanoKONTROL2 |

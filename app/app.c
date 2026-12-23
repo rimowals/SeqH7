@@ -1297,6 +1297,11 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
     return false;
 }
 
+void app_controller_unknown(uint8_t port, uint8_t status, uint8_t d1, uint8_t d2)
+{
+    say("Controller: port %u channel %u %s %u = %u", port, (status & 0x0Fu) + 1u, (status & 0xF0u) == 0xB0u ? "CC" : "note", d1, d2);
+}
+
 void app_usb_status(uint8_t flags)
 {
     uint8_t gone = usb_flags & (uint8_t)~flags;

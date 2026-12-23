@@ -297,6 +297,88 @@ bool ctl_midi_hold(uint32_t now_ms, ctl_cmd_t *cmd)
     return none(cmd);
 }
 
+/* ---- M-Audio Oxygen Pro (Mini) ---- */
+
+typedef struct { uint8_t status, d1, action; int8_t value; } button_t;
+
+static const button_t oxygen_buttons[] = {
+    /* Mackie Control */
+    { 0x90, 94, CTL_START, 0 },         { 0x90, 93, CTL_STOP, 0 },          { 0x90, 95, CTL_RECORD, 0 },
+    { 0x90, 91, CTL_SECTION_PREV, 0 },  { 0x90, 92, CTL_SECTION_NEXT, 0 },  { 0x90, 86, CTL_SWITCH_MODE, 0 },
+    { 0x90, 46, CTL_SECTION_BANK, -1 }, { 0x90, 47, CTL_SECTION_BANK, 1 },
+    /* DAW "User" of the Mini, channel 16 */
+    { 0xBF, 115, CTL_START, 0 },        { 0xBF, 114, CTL_STOP, 0 },         { 0xBF, 116, CTL_RECORD, 0 },
+    { 0xBF, 112, CTL_SECTION_PREV, 0 }, { 0xBF, 113, CTL_SECTION_NEXT, 0 }, { 0xBF, 117, CTL_SWITCH_MODE, 0 },
+    /* Ableton */
+    { 0xB0, 118, CTL_START, 0 },        { 0xB0, 117, CTL_STOP, 0 },         { 0xB0, 119, CTL_RECORD, 0 },
+    { 0xB0, 115, CTL_SECTION_PREV, 0 }, { 0xB0, 116, CTL_SECTION_NEXT, 0 }, { 0xB0, 114, CTL_SWITCH_MODE, 0 },
+    { 0xB0, 110, CTL_SECTION_BANK, -1 }, { 0xB0, 111, CTL_SECTION_BANK, 1 },
+};
+
+/* One press may come twice, e.g. as a CC and as MIDI Start: a second STOP would be "all notes off". */
+#define OXYGEN_TWICE_MS 50u
+static ctl_action_t oxygen_last;
+static uint32_t     oxygen_at;
+static bool         oxygen_mmc;             /* F0 7F <device> has come */
+
+static ctl_oxygen_t oxygen_do(ctl_action_t a, int v, uint32_t now_ms, ctl_cmd_t *cmd)
+{
+    bool twice = a == oxygen_last && (uint32_t)(now_ms - oxygen_at) < OXYGEN_TWICE_MS;
+    oxygen_last = a;
+    oxygen_at = now_ms;
+    if (twice) return CTL_OX_IGNORE;
+    (void)set(cmd, a, v);
+    return CTL_OX_COMMAND;
+}
+
+ctl_oxygen_t ctl_from_oxygen(const uint8_t pkt[4], uint32_t now_ms, ctl_cmd_t *cmd)
+{
+    uint8_t cable = pkt[0] >> 4, cin = pkt[0] & 0x0Fu, hi = pkt[1] & 0xF0u;
+    (void)none(cmd);
+
+    if (cin == 0x4u) {                                  /* SysEx: begins or goes on */
+        oxygen_mmc = pkt[1] == 0xF0u && pkt[2] == 0x7Fu;
+        return CTL_OX_IGNORE;
+    }
+    if (cin == 0x7u) {                                  /* MMC: F0 7F dd | 06 command F7 */
+        bool mmc = oxygen_mmc && pkt[1] == 0x06u;
+        oxygen_mmc = false;
+        switch (mmc ? pkt[2] : 0u) {
+        case 1u:          return oxygen_do(CTL_STOP, 0, now_ms, cmd);
+        case 2u: case 3u: return oxygen_do(CTL_START, 0, now_ms, cmd);
+        case 4u:          return oxygen_do(CTL_SECTION_NEXT, 0, now_ms, cmd);
+        case 5u:          return oxygen_do(CTL_SECTION_PREV, 0, now_ms, cmd);
+        case 6u:          return oxygen_do(CTL_RECORD, 0, now_ms, cmd);
+        default:          return CTL_OX_IGNORE;
+        }
+    }
+    if (cin == 0xFu) {
+        if (pkt[1] == 0xFAu || pkt[1] == 0xFBu) return oxygen_do(CTL_START, 0, now_ms, cmd);
+        if (pkt[1] == 0xFCu)                    return oxygen_do(CTL_STOP, 0, now_ms, cmd);
+        return CTL_OX_IGNORE;
+    }
+    if (cin < 0x8u || cin > 0xEu) return CTL_OX_IGNORE;
+
+    bool down = (hi == 0x90u && pkt[3] != 0u) || (hi == 0xB0u && pkt[3] >= 64u);
+    uint8_t ch = pkt[1] & 0x0Fu;
+    if (ch == 9u && (hi == 0x80u || hi == 0x90u || hi == 0xA0u) && pkt[2] >= CTL_OXYGEN_PAD && pkt[2] < CTL_OXYGEN_PAD + 16u) {
+        if (!down) return CTL_OX_IGNORE;
+        (void)set(cmd, CTL_SECTION, pkt[2] - CTL_OXYGEN_PAD);
+        return CTL_OX_COMMAND;
+    }
+    for (unsigned i = 0; i < sizeof oxygen_buttons / sizeof oxygen_buttons[0]; i++) {
+        const button_t *b = &oxygen_buttons[i];
+        bool same = b->status == pkt[1] || (b->status == 0x90u && pkt[1] == 0x80u);
+        if (!same || b->d1 != pkt[2] || (hi != 0xB0u && cable == 0u)) continue;     /* notes of port 1 are keys */
+        return down ? oxygen_do((ctl_action_t)b->action, b->value, now_ms, cmd) : CTL_OX_IGNORE;
+    }
+    if (cable == 0u) {
+        bool shown = (ch == 9u && hi == 0x90u && down) || (hi == 0xB0u && pkt[3] == 127u && pkt[2] != 1u && pkt[2] != 64u);
+        return shown ? CTL_OX_UNKNOWN : CTL_OX_KEYS;                                /* not the wheel and the pedal */
+    }
+    return (hi == 0x90u && down) || (hi == 0xB0u && pkt[3] == 127u) ? CTL_OX_UNKNOWN : CTL_OX_IGNORE;
+}
+
 const char *ctl_action_name(ctl_action_t a)
 {
     switch (a) {

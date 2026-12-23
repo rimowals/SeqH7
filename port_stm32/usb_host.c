@@ -131,6 +131,7 @@ static uint8_t  midi_count;
 static uint8_t  kbd_count;
 static uint8_t  keys_count;                   /* MIDI keyboards: every device that is not from Korg */
 static bool     is_keys[CFG_TUH_MIDI];
+static bool     is_oxygen[CFG_TUH_MIDI];      /* one of them with pads and transport, see ctl_map.h */
 
 static void publish(void)
 {
@@ -271,6 +272,7 @@ void tuh_midi_mount_cb(uint8_t idx, const tuh_midi_mount_cb_t *info)
     bool known = tuh_vid_pid_get(info->daddr, &vid, &pid);
     if (idx >= CFG_TUH_MIDI) return;
     is_keys[idx] = known && vid != 0x0944u;                 /* 0x0944 = Korg */
+    is_oxygen[idx] = known && vid == CTL_OXYGEN_VID && info->rx_cable_count >= CTL_OXYGEN_PORTS;
     if (is_keys[idx]) {
         keys_count++;
     } else {
@@ -290,6 +292,21 @@ void tuh_midi_umount_cb(uint8_t idx)
     publish();
 }
 
+static void oxygen_packet(const uint8_t *p)
+{
+    ctl_cmd_t c;
+    uint8_t cable = p[0] >> 4;
+    switch (ctl_from_oxygen(p, HAL_GetTick(), &c)) {
+    case CTL_OX_COMMAND: app_command(&c); break;
+    case CTL_OX_UNKNOWN:
+        app_controller_unknown((uint8_t)(cable + 1u), p[1], p[2], p[3]);
+        if (cable == 0u) seq_engine_input(0u, p[1], p[2], p[3]);
+        break;
+    case CTL_OX_KEYS:    seq_engine_input(0u, p[1], p[2], p[3]); break;
+    default:             break;
+    }
+}
+
 void tuh_midi_rx_cb(uint8_t idx, uint32_t xferred_bytes)
 {
     (void)xferred_bytes;
@@ -297,6 +314,7 @@ void tuh_midi_rx_cb(uint8_t idx, uint32_t xferred_bytes)
     uint32_t n;
     while ((n = tuh_midi_packet_read_n(idx, pkt, sizeof pkt)) > 0u) {
         for (uint32_t i = 0; i + 4u <= n; i += 4u) {
+            if (idx < CFG_TUH_MIDI && is_oxygen[idx]) { oxygen_packet(&pkt[i]); continue; }
             uint8_t cin = pkt[i] & 0x0Fu;     /* code index number */
             if (cin >= 0x8u && cin <= 0xEu) { /* channel voice messages */
                 ctl_cmd_t c;
