@@ -1273,6 +1273,136 @@ static void test_play_fx(void)
 }
 
 
+/* ---- the chain edited while it plays: it stays with its step ---- */
+
+static void changed(void)
+{
+    seq_engine_change_song(edit_song(), edit_map(), edit_part_map());
+}
+
+#define CHAIN_IS(on, step, sec, pass) do { seq_engine_status(&st); \
+    CHECK(st.running && st.chain == (on) && (!(on) || (st.chain_step == (step) && st.chain_pass == (pass))) && st.section == (sec), \
+          "chain %d step %u pass %u section %u", st.chain, st.chain_step, st.chain_pass, st.section); } while (0)
+
+static void chain_play(uint8_t step, bool loop)
+{
+    /* A B A2 B */
+    edit_load(demo_song());
+    edit_set_fill(0, SEQ_NONE);
+    edit_set_fill(1, SEQ_NONE);
+    edit_chain_insert(0, 0, 1);
+    edit_chain_insert(1, 1, 1);
+    edit_chain_insert(2, 0, 2);
+    edit_chain_insert(3, 1, 1);
+    edit_chain_loop(loop);
+    reset(edit_song());
+    seq_engine_chain(step);
+    seq_engine_request_start();
+    run(100);
+}
+
+static void test_chain_edit(void)
+{
+    seq_status_t st;
+    void *m = malloc(edit_memory_size());
+    edit_init(m);
+    chain_play(1, false);
+    uint32_t a = seq_section_ticks(edit_song(), 0), b = seq_section_ticks(edit_song(), 1), bar = seq_song_bar_ticks(edit_song());
+    CHAIN_IS(true, 1, 1, 1);
+
+    /* before the playing one: insert, delete, undo, move */
+    CHECK(edit_chain_insert(0, 1, 7), "insert"); changed(); run(1); CHAIN_IS(true, 2, 1, 1);
+    CHECK(edit_chain_delete(0) && edit_chain_delete(0), "two edits"); changed(); run(1); CHAIN_IS(true, 0, 1, 1);
+    CHECK(edit_undo(-1) != NULL, "undo"); changed(); run(1); CHAIN_IS(true, 1, 1, 1);
+    CHECK(edit_chain_move(0, 3), "move"); changed(); run(1); CHAIN_IS(true, 0, 1, 1);
+    run(b); CHAIN_IS(true, 1, 0, 1);                            /* A2 comes, not another one */
+
+    /* the playing step itself: repeats, moved */
+    CHECK(edit_chain_set(1, 0, 3), "repeats"); changed(); run(a); CHAIN_IS(true, 1, 0, 2);
+    CHECK(edit_chain_set(1, 0, 1), "fewer"); changed(); run(1); CHAIN_IS(true, 1, 0, 1);
+    CHECK(edit_chain_move(1, 0), "move it"); changed(); run(1); CHAIN_IS(true, 0, 0, 1);
+    run(a); CHAIN_IS(true, 1, 1, 1);
+
+    /* deleted while it plays: the pass ends, the next one follows; undo brings it back */
+    chain_play(2, false);
+    CHECK(edit_chain_delete(2), "delete it"); changed(); run(1); CHAIN_IS(true, SEQ_NONE, 0, 0);
+    CHECK(edit_chain_insert(0, 0, 1), "and one before"); changed(); run(1);
+    run(a); CHAIN_IS(true, 3, 1, 1);
+    chain_play(2, false);
+    CHECK(edit_chain_delete(2), "delete"); changed(); run(1);
+    CHECK(edit_undo(-1) != NULL, "undo"); changed(); run(a); CHAIN_IS(true, 2, 0, 2);
+
+    /* the last one deleted: the end, the beginning in a loop, or a step added meanwhile */
+    chain_play(3, false);
+    edit_chain_delete(3); changed(); run(b);
+    seq_engine_status(&st); CHECK(!st.running, "the end");
+    chain_play(3, true);
+    edit_chain_delete(3); changed(); run(b); CHAIN_IS(true, 0, 0, 1);
+    chain_play(3, false);
+    edit_chain_delete(3); changed(); run(1);
+    edit_chain_insert(3, 0, 1); changed(); run(b); CHAIN_IS(true, 3, 0, 1);
+
+    /* all deleted: the section plays on */
+    chain_play(1, false);
+    for (int i = 0; i < 4; i++) edit_chain_delete(0);
+    changed(); run(b); CHAIN_IS(false, 0, 1, 0);
+
+    /* another section of the step: with the next pass */
+    chain_play(2, false);
+    edit_chain_set(2, 1, 2); changed(); run(1); CHAIN_IS(true, 2, 0, 1);
+    run(a); CHAIN_IS(true, 2, 1, 2);
+
+    /* a request, and the edit before the tick takes it or while it waits */
+    chain_play(0, false);
+    seq_engine_chain(3);
+    edit_chain_delete(1); changed(); run(1);
+    seq_engine_status(&st); CHECK(st.chain_step == 2 && st.pending == 1, "waits: step %u %u", st.chain_step, st.pending);
+    edit_chain_delete(2); changed(); run(1);
+    seq_engine_status(&st); CHECK(!st.chain && st.pending == SEQ_NONE, "deleted: no request");
+    chain_play(0, false);
+    seq_engine_chain(1); run(1);
+    edit_chain_delete(1); changed(); run(1);
+    seq_engine_status(&st); CHECK(st.chain && st.chain_step == 1 && st.pending == 0, "the next one instead: %u %u", st.chain_step, st.pending);
+    run(bar); CHAIN_IS(true, 1, 0, 1);
+
+    /* stopped: the start stays with the step */
+    chain_play(1, false);
+    seq_engine_request_stop(); run(2);
+    seq_engine_chain(1);
+    edit_chain_insert(0, 0, 1); changed(); run(1);
+    seq_engine_status(&st); CHECK(st.chain && st.chain_step == 2 && st.section == 1, "stopped: %u", st.chain_step);
+    edit_chain_delete(2); changed(); run(1);
+    seq_engine_request_start(); run(10); CHAIN_IS(true, 2, 0, 1);
+
+    /* random edits, also several in one tick: the step is always the same one */
+    chain_play(1, true);
+    for (int i = 0; i < 3000; i++) {
+        seq_engine_status(&st);
+        uint16_t id = st.chain && st.chain_step != SEQ_NONE ? edit_song()->chain[st.chain_step].id : 0u;
+        for (uint32_t n = 1u + rnd(3); n > 0u; n--) {
+            uint8_t k = (uint8_t)rnd(edit_song()->chain_count + 1u), to = (uint8_t)rnd(edit_song()->chain_count + 1u);
+            switch (rnd(5)) {
+            case 0: if (edit_song()->chain_count < 20u) edit_chain_insert(k, (uint8_t)rnd(2), 1); break;
+            case 1: if (edit_song()->chain_count > 1u) edit_chain_delete(k); break;
+            case 2: edit_chain_move(k, to); break;
+            case 3: edit_undo(-1); break;
+            default: edit_undo(1); break;
+            }
+        }
+        changed(); run(1);
+        seq_engine_status(&st);
+        bool there = false;
+        for (uint8_t k = 0; k < edit_song()->chain_count; k++) there |= id != 0u && edit_song()->chain[k].id == id;
+        if (there && st.chain) CHECK(st.chain_step != SEQ_NONE && edit_song()->chain[st.chain_step].id == id, "edit %d: another step", i);
+        if (!st.chain && edit_song()->chain_count) { seq_engine_chain(0); run(bar + 1u); }
+        else run(rnd(bar));
+    }
+    seq_engine_request_stop(); run(2);
+    edit_init(NULL);
+    seq_engine_init();
+    free(m);
+}
+
 /* ---- the chain: steps of sections, repeats, the end, a request takes over ---- */
 
 static void test_chain(void)
@@ -1391,6 +1521,7 @@ int main(void)
     test_edit_playing();
     test_parts();
     test_chain();
+    test_chain_edit();
     printf(failures ? "%d FAILURE(S)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }

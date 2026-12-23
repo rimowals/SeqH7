@@ -74,8 +74,8 @@ typedef struct {
     uint32_t beat_len;      /* ticks in a beat of the meter */
     uint32_t count_in;      /* ticks of the count-in left, 0 = none; `running` is false then */
     bool     chain;         /* the chain plays (or starts with the next start) */
-    uint8_t  chain_step;    /* its step, valid when chain */
-    uint8_t  chain_pass;    /* 1.. repeats of that step */
+    uint8_t  chain_step;    /* its step, valid when chain; SEQ_NONE: it was deleted, the next one follows */
+    uint8_t  chain_pass;    /* 1.. repeats of that step; 0 when deleted */
 } seq_status_t;
 
 /* What comes next and when. Positions are ticks since start. */
@@ -125,7 +125,9 @@ void     seq_engine_request_section(uint8_t section);
 /* Plays the song's chain from `step`. While stopped: the next start begins there. While
  * playing: the section of the step comes like a requested one, then the chain goes on by
  * itself. A request of a section or a fill, or a stop, ends it; after the last step it
- * stops, or begins again when chain_loop. */
+ * stops, or begins again when chain_loop. It stays with its step when steps come, go or
+ * move: a step deleted while it plays ends its pass, and what came after it is next. A new
+ * section of the step comes with the next pass. */
 void     seq_engine_chain(uint8_t step);
 
 /* Drop the waiting request (see above for a fill that already plays). */

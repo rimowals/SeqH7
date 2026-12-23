@@ -76,8 +76,9 @@ typedef struct {
 #define SEQ_MAX_STEPS   128u
 #define SEQ_MAX_REPEATS 99u
 typedef struct {
-    uint8_t section;    /* not a fill */
-    uint8_t repeats;
+    uint8_t  section;   /* not a fill */
+    uint8_t  repeats;
+    uint16_t id;        /* of this step in all versions of an edited song (song_edit.c), not in the file; 0 = none */
 } seq_step_t;
 
 typedef struct {
