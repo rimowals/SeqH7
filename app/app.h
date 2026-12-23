@@ -29,6 +29,10 @@ void     app_command(const struct ctl_cmd *cmd);
 const char *app_message(void);
 
 /* USB host state for the top bar, set by the port (0 when there is no USB). */
+/* A channel message of a USB-MIDI device, before the maps of ctl_map.h and the instruments:
+ * true when it is taken (MIDI learn, or it does what was learned). `port` 0 = its first. */
+bool app_midi(uint16_t vid, uint16_t pid, uint8_t port, uint8_t status, uint8_t d1, uint8_t d2);
+
 #define APP_USB_VBUS  0x01u      /* host port powered                */
 #define APP_USB_DEV   0x02u      /* at least one device enumerated   */
 #define APP_USB_MIDI  0x04u      /* MIDI controller connected        */

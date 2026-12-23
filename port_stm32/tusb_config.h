@@ -22,7 +22,7 @@
 #define CFG_TUH_MEM_SECTION
 #define CFG_TUH_MEM_ALIGN          __attribute__((aligned(4)))
 
-#define CFG_TUH_ENUMERATION_BUFSIZE 256
+#define CFG_TUH_ENUMERATION_BUFSIZE 1024     /* a keyboard with 4 MIDI ports has long descriptors */
 #define CFG_TUH_HUB                1
 #define CFG_TUH_DEVICE_MAX         6          /* hub + 5 devices */
 

@@ -22,6 +22,7 @@
 #include "song.h"
 #include "pattern.h"
 #include "sounds.h"
+#include "mapping.h"
 #include "song_edit.h"
 #include "app_priv.h"
 #include <stdio.h>
@@ -73,7 +74,7 @@ static int          file_sel;
 static const seq_song_t  *opening;
 static project_settings_t opening_set;
 
-static enum { ASK_NOTHING = 0, ASK_OPEN, ASK_DELETE } ask;
+static enum { ASK_NOTHING = 0, ASK_OPEN, ASK_DELETE, ASK_UNLEARN } ask;
 static bool         ask_destructive;
 static char         ask_name[PROJECT_NAME_BYTES], ask_title[96];
 static const char  *ask_line1, *ask_line2;
@@ -529,7 +530,9 @@ static void answer(bool yes)
     int what = ask;
     ask = ASK_NOTHING;
     if (!yes || what == ASK_NOTHING) return;
-    if (what == ASK_OPEN) {
+    if (what == ASK_UNLEARN) {
+        mapping_clear_all();
+    } else if (what == ASK_OPEN) {
         if (card_ready("OPEN")) open_project(ask_name);
     } else if (card_ready("DELETE")) {
         bool ok = projects_delete(ask_name);
@@ -541,6 +544,25 @@ static void answer(bool yes)
         if (ok) say("Deleted: %s", ask_name);
         else    failed("DELETE", "card error");
     }
+}
+
+static void ask_unlearn(void)
+{
+    int n = mapping_used();
+    if (n == 0) { say("MAPPING: nothing learned"); return; }
+    mapping_learn(false);
+    snprintf(ask_title, sizeof ask_title, "Clear all %d learned control%s?", n, n == 1 ? "" : "s");
+    ask_line1 = "UNDO cannot restore them.";
+    ask_line2 = "The built-in functions of the controllers stay.";
+    ask_destructive = true;
+    ask = ASK_UNLEARN;
+}
+
+static void map_action(int a)
+{
+    if (a == 0)      mapping_learn(!mapping_learning());
+    else if (a == 1) mapping_clear();
+    else             ask_unlearn();
 }
 
 static void move_file(int d)
@@ -582,6 +604,7 @@ static void check_card(uint32_t now)
         else if (n)           say("Card ready: %d list%s of sounds", n, n == 1 ? "" : "s");
         else                  say("Card ready");
         read_list(project);
+        mapping_card();
     } else if (s == STORAGE_ERROR) {
         failed("Card", "cannot be read, FAT32 or exFAT needed");
     } else {
@@ -841,7 +864,8 @@ static void back(void)
 {
     if (ask != ASK_NOTHING) answer(false);
     else if (menu_open)     menu_open = false;
-    else                    show_tab(screen == UI_SCREEN_SECTION ? 1 : screen == UI_SCREEN_INIT ? 4 : 0);
+    else if (screen == UI_SCREEN_MAPPING && mapping_learning()) mapping_learn(false);
+    else                    show_tab(screen == UI_SCREEN_SECTION ? 1 : screen == UI_SCREEN_INIT ? 4 : screen == UI_SCREEN_MAPPING ? 5 : 0);
 }
 
 static void open_layer(void)
@@ -1004,6 +1028,21 @@ static void part_key(const struct ctl_cmd *cmd)
     }
 }
 
+static void map_key(const struct ctl_cmd *cmd)
+{
+    switch (cmd->action) {
+    case CTL_UP:     mapping_move(0, -1); break;
+    case CTL_DOWN:   mapping_move(0, 1); break;
+    case CTL_LEFT:   mapping_move(-1, 0); break;
+    case CTL_RIGHT:  mapping_move(1, 0); break;
+    case CTL_FIRST:  mapping_select(0); break;
+    case CTL_LAST:   mapping_select(MAPPING_COUNT - 1); break;
+    case CTL_ENTER:  map_action(0); break;
+    case CTL_DELETE: map_action(1); break;
+    default:         break;
+    }
+}
+
 /* Keys that depend on the screen. */
 static void key(const struct ctl_cmd *cmd)
 {
@@ -1016,6 +1055,7 @@ static void key(const struct ctl_cmd *cmd)
     if (on_parts())    { part_key(cmd); return; }
     if (on_pattern())  { pattern_keys(cmd); return; }
     if (on_song())     { song_key(cmd); return; }
+    if (screen == UI_SCREEN_MAPPING) { map_key(cmd); return; }
     bool play = screen == UI_SCREEN_PLAY;
     switch (cmd->action) {
     case CTL_VALUE_DELTA: nudge_tempo(cmd->value); break;
@@ -1137,7 +1177,9 @@ static void on_tap(ui_target_t target, int arg)
     }
     case UI_FILE_PAGE:    next_page(); break;
     case UI_FILE_ACTION:  file_action(arg); break;
-    case UI_VIEW:         if (arg) say("%s: Coming soon", ui_view_name[arg]); break;
+    case UI_MAP:          if (arg == mapping_selected()) map_action(0); else mapping_select(arg); break;
+    case UI_MAP_ACTION:   map_action(arg); break;
+    case UI_VIEW:         if (arg == 0) show_tab(5); else if (arg == 3) screen = UI_SCREEN_MAPPING; else say("%s: Coming soon", ui_view_name[arg]); break;
     case UI_CONFIRM:      answer(arg == 1); break;
     case UI_CHAIN_STEP:   song_tap(arg); break;
     case UI_SONG_VIEW:    if (arg) say("%s: Coming soon", ui_song_view_name[arg]); break;
@@ -1297,6 +1339,16 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
     return false;
 }
 
+bool app_midi(uint16_t vid, uint16_t pid, uint8_t port, uint8_t status, uint8_t d1, uint8_t d2)
+{
+    const mapping_source_t from = { vid, pid, port };
+    const uint8_t m[3] = { status, d1, d2 };
+    ctl_cmd_t c;
+    mapping_result_t r = mapping_midi(&from, m, board_millis(), &c);
+    if (r == MAPPING_COMMAND) app_command(&c);
+    return r != MAPPING_PASS;
+}
+
 void app_usb_status(uint8_t flags)
 {
     uint8_t gone = usb_flags & (uint8_t)~flags;
@@ -1386,7 +1438,7 @@ static void draw(uint32_t now)
     model.confirm.title = ask != ASK_NOTHING ? ask_title : 0;
     model.confirm.line1 = ask_line1;
     model.confirm.line2 = ask_line2;
-    model.confirm.button = ask == ASK_DELETE ? "DELETE FILE" : ask_destructive ? "DISCARD AND OPEN" : "OPEN";
+    model.confirm.button = ask == ASK_DELETE ? "DELETE FILE" : ask == ASK_UNLEARN ? "CLEAR ALL" : ask_destructive ? "DISCARD AND OPEN" : "OPEN";
     model.confirm.destructive = ask_destructive;
     model.project = project;
     model.saved = saved;
@@ -1470,6 +1522,7 @@ static void setup_card(void)
     if (card == STORAGE_READY) {
         read_list("");
         (void)read_lists();
+        mapping_card();
     }
 }
 
@@ -1553,6 +1606,7 @@ void app_poll(void)
     pattern_poll(on_parts() ? model.part : part);
     if (sections_open_pattern()) show_tab(2);
     check_card(now);
+    mapping_task(now, card == STORAGE_READY, screen == UI_SCREEN_MAPPING);
     finish_open();
     start_waiting();
 

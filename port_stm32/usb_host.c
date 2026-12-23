@@ -131,6 +131,8 @@ static uint8_t  midi_count;
 static uint8_t  kbd_count;
 static uint8_t  keys_count;                   /* MIDI keyboards: every device that is not from Korg */
 static bool     is_keys[CFG_TUH_MIDI];
+static bool     is_oxygen[CFG_TUH_MIDI];      /* one of them with a transport, see ctl_map.h */
+static uint16_t midi_vid[CFG_TUH_MIDI], midi_pid[CFG_TUH_MIDI];
 
 static void publish(void)
 {
@@ -271,6 +273,9 @@ void tuh_midi_mount_cb(uint8_t idx, const tuh_midi_mount_cb_t *info)
     bool known = tuh_vid_pid_get(info->daddr, &vid, &pid);
     if (idx >= CFG_TUH_MIDI) return;
     is_keys[idx] = known && vid != 0x0944u;                 /* 0x0944 = Korg */
+    midi_vid[idx] = vid;
+    midi_pid[idx] = pid;
+    is_oxygen[idx] = known && vid == CTL_OXYGEN_VID && info->rx_cable_count >= CTL_OXYGEN_PORTS;
     if (is_keys[idx]) {
         keys_count++;
     } else {
@@ -290,6 +295,16 @@ void tuh_midi_umount_cb(uint8_t idx)
     publish();
 }
 
+static void oxygen_packet(const uint8_t *p)
+{
+    ctl_cmd_t c;
+    switch (ctl_from_oxygen(p, HAL_GetTick(), &c)) {
+    case CTL_OX_COMMAND: app_command(&c); break;
+    case CTL_OX_KEYS:    seq_engine_input(0u, p[1], p[2], p[3]); break;
+    default:             break;
+    }
+}
+
 void tuh_midi_rx_cb(uint8_t idx, uint32_t xferred_bytes)
 {
     (void)xferred_bytes;
@@ -298,6 +313,11 @@ void tuh_midi_rx_cb(uint8_t idx, uint32_t xferred_bytes)
     while ((n = tuh_midi_packet_read_n(idx, pkt, sizeof pkt)) > 0u) {
         for (uint32_t i = 0; i + 4u <= n; i += 4u) {
             uint8_t cin = pkt[i] & 0x0Fu;     /* code index number */
+            if (idx < CFG_TUH_MIDI) {
+                if (cin >= 0x8u && cin <= 0xEu &&
+                    app_midi(midi_vid[idx], midi_pid[idx], pkt[i] >> 4, pkt[i + 1], pkt[i + 2], pkt[i + 3])) continue;    /* MIDI learn */
+                if (is_oxygen[idx]) { oxygen_packet(&pkt[i]); continue; }
+            }
             if (cin >= 0x8u && cin <= 0xEu) { /* channel voice messages */
                 ctl_cmd_t c;
                 if (cin != 0xBu || (idx < CFG_TUH_MIDI && is_keys[idx])) {      /* notes from any device */

@@ -101,6 +101,24 @@ ctl_midi_map_t ctl_midi_map_for_usb(uint16_t vid, uint16_t pid);
  * last position, so the first movement of each only tells where it stands. */
 bool ctl_from_midi(uint8_t status, uint8_t d1, uint8_t d2, uint32_t now_ms, ctl_cmd_t *cmd);
 
+/* ---- M-Audio Oxygen Pro (Mini) ----
+ * A keyboard and a controller in one: port 1 has the keys, the pads and what
+ * the controls send in Preset mode, port 3 the controls in DAW mode. The pads are for
+ * MIDI learn (app/mapping.h). What the transport
+ * sends depends on the DAW chosen on the device, so all of these are understood: Mackie
+ * Control, the CCs of the DAW "User" and of Ableton, MMC, MIDI Start/Stop. */
+#define CTL_OXYGEN_VID   0x0763u    /* M-Audio */
+#define CTL_OXYGEN_PORTS 3u         /* with at least so many MIDI ports it is an Oxygen Pro */
+
+typedef enum {
+    CTL_OX_IGNORE,      /* e.g. a button let go */
+    CTL_OX_KEYS,        /* a message of the keyboard, to play and record */
+    CTL_OX_COMMAND      /* *cmd is filled */
+} ctl_oxygen_t;
+
+/* One USB-MIDI packet (cable and code index, 3 bytes) of it. */
+ctl_oxygen_t ctl_from_oxygen(const uint8_t pkt[4], uint32_t now_ms, ctl_cmd_t *cmd);
+
 /* Call every main loop pass: gives the command of a button that has just
  * been held for CTL_HOLD_MS. */
 bool ctl_midi_hold(uint32_t now_ms, ctl_cmd_t *cmd);
