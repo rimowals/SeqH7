@@ -40,6 +40,7 @@ static uint8_t  count, at;                      /* versions, the current one */
 static uint8_t  unused[SLOTS], unused_count;    /* the longest unused first */
 static uint8_t  map[SEQ_MAX_SECTIONS], part_map[SEQ_MAX_PARTS];
 static bool     join;
+static uint16_t step_id;                        /* the last one given to a step of the chain */
 static const seq_clip_t *keep[EDIT_KEEP];
 static const seq_clip_t *batch[SEQ_MAX_PARTS];  /* for the next version */
 static uint32_t clip_at, clip_room;             /* the place edit_clip_space() gave */
@@ -180,6 +181,7 @@ const seq_song_t *edit_load(const seq_song_t *s)
     at = 0u;
     version_t *v = &mem->slot[0];
     copy_version(v, s);
+    for (step_id = 0u; step_id < v->song.chain_count; step_id++) v->chain[step_id].id = (uint16_t)(step_id + 1u);
     for (uint8_t i = 0; i < s->section_count; i++) {            /* files from before the flag */
         if (seq_section_is_fill(s, i)) v->sections[i].is_fill = true;
     }
@@ -407,6 +409,17 @@ static bool step_ok(uint8_t section, uint8_t repeats)
     return true;
 }
 
+/* The engine finds the playing step by it, so no two steps have the same one. */
+static uint16_t new_step_id(void)
+{
+    uint8_t i;
+    do {
+        step_id = (uint16_t)(step_id + 1u);
+        for (i = 0; i < current->chain_count && current->chain[i].id != step_id; i++) { }
+    } while (step_id == 0u || i < current->chain_count);
+    return step_id;
+}
+
 bool edit_chain_insert(uint8_t step, uint8_t section, uint8_t repeats)
 {
     version_t *v = begin();
@@ -417,6 +430,7 @@ bool edit_chain_insert(uint8_t step, uint8_t section, uint8_t repeats)
     memmove(&v->chain[step + 1u], &v->chain[step], (size_t)(n - step) * sizeof v->chain[0]);
     v->chain[step].section = section;
     v->chain[step].repeats = repeats;
+    v->chain[step].id = new_step_id();
     v->song.chain_count = (uint8_t)(n + 1u);
     return commit(v, "chain step", name_of(section));
 }

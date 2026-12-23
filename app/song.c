@@ -75,7 +75,7 @@ void song_model(ui_model_t *m)
     m->song_param = param;
     seq_status_t st;
     seq_engine_status(&st);
-    int plays = st.running && st.chain ? st.chain_step : -1;
+    int plays = st.running && st.chain && st.chain_step != SEQ_NONE ? st.chain_step : -1;
     if (plays != bar_played && plays >= 0 && !bar_focus) bar_first = plays / 8 * 8;
     bar_played = plays;
     if (bar_first > g->chain_count) bar_first = g->chain_count / 8 * 8;

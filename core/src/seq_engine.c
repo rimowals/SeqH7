@@ -31,7 +31,7 @@ static volatile uint16_t tempo_x100 = 12000u;
 #define REQ_CANCEL 0xFEu
 #define REQ_FILL   0xFDu
 #define REQ_CHAIN  0xFCu
-static volatile uint8_t  req_chain_step;
+static volatile uint16_t req_chain_id;         /* the step may move before the tick takes the request */
 static volatile uint8_t  req_section_val;
 static volatile uint32_t req_section_seq;      /* bumped after req_section_val is written */
 static uint32_t          req_section_seen;
@@ -87,7 +87,9 @@ static volatile uint8_t  pending = SEQ_NONE;
 static volatile bool     in_fill;
 static volatile uint8_t  fill_target;
 static volatile bool     chain_on, chain_started;    /* started: the section of chain_step plays */
-static volatile uint8_t  chain_step, chain_left;     /* left: passes of the step, this one too */
+static volatile uint8_t  chain_step, chain_pass;     /* pass: 1.. repeats of the step */
+static volatile bool     chain_gone;          /* the playing step was deleted, chain_step comes next (may be the count) */
+static uint16_t          chain_id;            /* of the playing step, also of a deleted one: undo brings it back */
 static volatile uint8_t  fill_from;           /* section before the fill */
 static volatile uint32_t state_seq;           /* odd while a tick changes the state */
 static volatile uint32_t sec_pos;
@@ -217,11 +219,74 @@ static void switch_to(uint8_t t)
 
 static uint8_t moved(uint8_t s) { return s < SEQ_MAX_SECTIONS ? new_map[s] : SEQ_NONE; }
 
+static uint8_t find_step(const seq_song_t *s, uint16_t id)
+{
+    for (uint8_t i = 0; i < s->chain_count; i++) if (s->chain[i].id == id) return i;
+    return SEQ_NONE;
+}
+
+static void chain_at(const seq_song_t *s, uint8_t step)
+{
+    chain_step = step;
+    chain_id = s->chain[step].id;
+    chain_pass = 1u;
+    chain_gone = false;
+}
+
+/* `song` is the changed one: the chain stays with its step. `cur`, `pending` and the
+ * others are already sections of the new song. */
+static void follow_chain(const seq_song_t *old)
+{
+    if (!chain_on) return;
+    bool waits = !running || !chain_started;                    /* the section of the step is still to come */
+    uint8_t before = !chain_gone && chain_step < old->chain_count ? moved(old->chain[chain_step].section) : SEQ_NONE;
+    uint8_t k = find_step(song, chain_id);
+    if (k != SEQ_NONE) {
+        chain_step = k;
+        chain_gone = false;
+    } else {
+        uint8_t i = chain_gone ? chain_step : (uint8_t)(chain_step + 1u);
+        for (; i < old->chain_count && k == SEQ_NONE; i++) k = find_step(song, old->chain[i].id);
+        for (i = old->chain_count; i > 0u && k == SEQ_NONE; i--) {      /* nothing after it: what is added now is next */
+            k = find_step(song, old->chain[i - 1u].id);
+            if (k != SEQ_NONE) k = (uint8_t)(k + 1u);
+        }
+        chain_step = k != SEQ_NONE ? k : 0u;
+        chain_gone = true;
+    }
+    if (waits && chain_gone) {
+        if (chain_step < song->chain_count) {
+            chain_at(song, chain_step);                         /* the next one instead */
+        } else {
+            chain_on = false;
+            if (running && in_fill) fill_target = fill_from;
+            else if (running)       pending = SEQ_NONE;
+            return;
+        }
+    }
+    if (song->chain_count == 0u) {
+        chain_on = false;                                       /* the section plays on */
+        return;
+    }
+    if (chain_gone) return;
+    uint8_t s = song->chain[chain_step].section;
+    if (s == before) return;
+    if (!running) {
+        cur = start_section = s;
+        sec_pos = 0u;
+    } else if (in_fill) {
+        fill_target = s;
+    } else if (waits) {
+        pending = s;
+    }
+}
+
 static void take_song(void)
 {
     if (!new_ready) return;
     new_ready = false;
     new_taken = new_seq;
+    const seq_song_t *old = song;
     const seq_section_t *was = &song->sections[cur];
     bool m[SEQ_MAX_PARTS] = { false };
     for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) if (new_parts[p] < SEQ_MAX_PARTS) m[new_parts[p]] = mute[p];
@@ -244,7 +309,6 @@ static void take_song(void)
     rec.section = moved(rec.section);
     if (rec.part < SEQ_MAX_PARTS) rec.part = new_parts[rec.part];
     start_section = moved(start_section);
-    if (chain_step >= song->chain_count) chain_on = false;
     if (start_section >= song->section_count) start_section = now;
     pending = moved(pending);
     if (in_fill) {
@@ -253,6 +317,7 @@ static void take_song(void)
         fill_target = moved(fill_target);
         if (fill_target >= song->section_count) fill_target = fill_from;
     }
+    follow_chain(old);
     sec_len = seq_section_ticks(song, cur);
     bool wrap = sec_pos >= sec_len;
     if (wrap) sec_pos = sec_pos % sec_len;
@@ -270,12 +335,11 @@ static void take_request(void)
     uint8_t t = req_section_val;
     if (song == NULL) return;
     if (t == REQ_CHAIN) {
-        uint8_t k = req_chain_step;
-        if (k >= song->chain_count) return;
+        uint8_t k = find_step(song, req_chain_id);
+        if (k == SEQ_NONE) return;
         chain_on = true;
         chain_started = false;
-        chain_step = k;
-        chain_left = song->chain[k].repeats;
+        chain_at(song, k);
         t = song->chain[k].section;
         if (in_fill) fill_target = t; else pending = t;
         return;
@@ -665,20 +729,21 @@ void seq_engine_request_section(uint8_t s)
 
 void seq_engine_chain(uint8_t step)
 {
-    if (song == NULL || step >= song->chain_count) return;
+    if (song == NULL) return;
+    const seq_song_t *g = running && new_ready ? new_song : song;       /* the step is one of the newest version */
+    if (step >= g->chain_count) return;
     if (!running) {
         uint8_t s = song->chain[step].section;
         start_section = s;
         cur = s;
         sec_len = seq_section_ticks(song, s);
         sec_pos = 0u;
-        chain_step = step;
-        chain_left = song->chain[step].repeats;
+        chain_at(song, step);
         chain_started = true;
         chain_on = true;
         return;
     }
-    req_chain_step = step;
+    req_chain_id = g->chain[step].id;
     req_section_val = REQ_CHAIN;
     req_section_seq = req_section_seq + 1u;
 }
@@ -811,12 +876,14 @@ static void stop_now(void)
 /* The section of the chain has played once more. */
 static void chain_next(void)
 {
-    if (chain_left > 1u) {
-        chain_left = (uint8_t)(chain_left - 1u);
-        sec_pos = 0u;
+    if (!chain_gone && chain_pass < song->chain[chain_step].repeats) {
+        uint8_t s = song->chain[chain_step].section;
+        chain_pass = (uint8_t)(chain_pass + 1u);
+        if (s == cur) sec_pos = 0u;
+        else          switch_to(s);         /* the step got another section */
         return;
     }
-    uint8_t next = (uint8_t)(chain_step + 1u);
+    uint8_t next = chain_gone ? chain_step : (uint8_t)(chain_step + 1u);
     if (next >= song->chain_count) {
         if (!song->chain_loop || song->chain_count == 0u) {
             sec_pos = 0u;
@@ -825,8 +892,7 @@ static void chain_next(void)
         }
         next = 0u;
     }
-    chain_step = next;
-    chain_left = song->chain[next].repeats;
+    chain_at(song, next);
     switch_to(song->chain[next].section);
 }
 
@@ -945,8 +1011,9 @@ void seq_engine_status(seq_status_t *st)
         st->position    = counting ? 0u : pos;
         st->count_in    = counting ? 0u - pos : 0u;
         st->chain       = chain_on;
-        st->chain_step  = chain_step;
-        st->chain_pass  = chain_on && song && chain_step < song->chain_count ? (uint8_t)(song->chain[chain_step].repeats - chain_left + 1u) : 0u;
+        st->chain_step  = chain_gone ? SEQ_NONE : chain_step;
+        st->chain_pass  = chain_on && !chain_gone ? chain_pass : 0u;
+        if (st->chain_pass && st->chain_pass > song->chain[chain_step].repeats) st->chain_pass = song->chain[chain_step].repeats;
     } while ((s & 1u) != 0u || s != state_seq);
     st->bar_len     = bar_len;
     st->beat_len    = song ? (4u * SEQ_PPQN) / song->meter_den : SEQ_PPQN;

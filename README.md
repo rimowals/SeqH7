@@ -435,6 +435,9 @@ którego krok się zaczyna. Za ostatnim krokiem jest wolne miejsce „+”.
   zacznie od tego kroku, a w trakcie grania ten krok przyjdzie w następnym momencie zmiany (SWITCH).
 - **START** gra chain od wybranego kroku: przy zatrzymanym od razu, w trakcie grania krok przychodzi jak zwykłe
   żądanie sekcji. Grający krok jest zielony i pokazuje, które to powtórzenie (`1/2`).
+- **Zmiany podczas grania:** chain trzyma się grającego kroku, także gdy wstawisz, usuniesz lub przesuniesz kroki przed nim
+  albo użyjesz UNDO. Usunięty grający krok kończy bieżące powtórzenie, a po nim gra ten, który był następny. Nowa sekcja
+  grającego kroku wchodzi od następnego powtórzenia.
 - Żądanie sekcji albo fill-in z PLAY, klawiszy lub kontrolera przejmuje granie i kończy chain; START wznawia go.
 - **ADD** wstawia za wybranym krokiem sekcję wybraną na SECTIONS. Insert wstawia kopię wybranego kroku przed nim,
   a Delete usuwa krok. Przytrzymanie kafelka otwiera menu: kopia, usunięcie, przesunięcie wcześniej lub później, ADD.
