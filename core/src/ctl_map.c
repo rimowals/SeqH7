@@ -360,23 +360,13 @@ ctl_oxygen_t ctl_from_oxygen(const uint8_t pkt[4], uint32_t now_ms, ctl_cmd_t *c
     if (cin < 0x8u || cin > 0xEu) return CTL_OX_IGNORE;
 
     bool down = (hi == 0x90u && pkt[3] != 0u) || (hi == 0xB0u && pkt[3] >= 64u);
-    uint8_t ch = pkt[1] & 0x0Fu;
-    if (ch == 9u && (hi == 0x80u || hi == 0x90u || hi == 0xA0u) && pkt[2] >= CTL_OXYGEN_PAD && pkt[2] < CTL_OXYGEN_PAD + 16u) {
-        if (!down) return CTL_OX_IGNORE;
-        (void)set(cmd, CTL_SECTION, pkt[2] - CTL_OXYGEN_PAD);
-        return CTL_OX_COMMAND;
-    }
     for (unsigned i = 0; i < sizeof oxygen_buttons / sizeof oxygen_buttons[0]; i++) {
         const button_t *b = &oxygen_buttons[i];
         bool same = b->status == pkt[1] || (b->status == 0x90u && pkt[1] == 0x80u);
         if (!same || b->d1 != pkt[2] || (hi != 0xB0u && cable == 0u)) continue;     /* notes of port 1 are keys */
         return down ? oxygen_do((ctl_action_t)b->action, b->value, now_ms, cmd) : CTL_OX_IGNORE;
     }
-    if (cable == 0u) {
-        bool shown = (ch == 9u && hi == 0x90u && down) || (hi == 0xB0u && pkt[3] == 127u && pkt[2] != 1u && pkt[2] != 64u);
-        return shown ? CTL_OX_UNKNOWN : CTL_OX_KEYS;                                /* not the wheel and the pedal */
-    }
-    return (hi == 0x90u && down) || (hi == 0xB0u && pkt[3] == 127u) ? CTL_OX_UNKNOWN : CTL_OX_IGNORE;
+    return cable == 0u ? CTL_OX_KEYS : CTL_OX_IGNORE;
 }
 
 const char *ctl_action_name(ctl_action_t a)

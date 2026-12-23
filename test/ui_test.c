@@ -11,6 +11,7 @@
 #include "board.h"
 #include "gfx.h"
 #include "ui.h"
+#include "mapping.h"
 #include "ctl_map.h"
 #include "midi_out.h"
 #include "seq_engine.h"
@@ -2035,6 +2036,89 @@ static void test_chain_bar(void)
     key(0x29, 0); run(5);
 }
 
+/* SYSTEM / MAPPING: MIDI learn, the file, the priority over the notes */
+#define OXY 0x0763, 0x0042
+static bool midi(uint8_t port, uint8_t s, uint8_t a, uint8_t b)
+{
+    bool r = app_midi(OXY, port, s, a, b);
+    poll(150);
+    return r;
+}
+
+static void test_mapping_screen(void)
+{
+    int arg;
+    uint8_t f[2000];
+    char want[400];
+    n_fingers = 0;
+    card_state = STORAGE_READY;
+    storage_remove("midimap.txt");
+    app_init_song(mock_song(10));
+    run(20);
+    CHECK(!midi(0, 0x99, 40, 100), "nothing learned: the pad plays");
+    tap(488, 450); tap(750, 280); poll(10);                        /* SYSTEM, MAPPING */
+    CHECK(ui_hit(100, 130, &arg) == UI_MAP && arg == 1 && ui_hit(690, 340, &arg) == UI_MAP && arg == 39, "the functions");
+    CHECK(ui_hit(100, 370, &arg) == UI_MAP_ACTION && arg == 0 && ui_hit(500, 370, &arg) == UI_MAP_ACTION && arg == 2, "the buttons");
+    run(2500); check_screen("m0-mapping"); resync();
+
+    /* 8 pads one after another, in an odd order of notes; also let go, pressure, pressed twice */
+    static const uint8_t pad[8] = { 40, 41, 42, 43, 36, 37, 38, 82 };
+    tap(100, 370);
+    for (int i = 0; i < 8; i++) {
+        CHECK(midi(0, 0x99, pad[i], 90) && midi(0, 0xA9, pad[i], 50) && midi(0, 0x89, pad[i], 0), "pad %d is taken", i + 1);
+        if (i == 0) { SAYS("SECTION 1: n40 ch10"); (void)midi(0, 0x99, 40, 90); SAYS("SECTION 1 has this one, press another for SECTION 2"); }
+        if (i == 2) { run(2500); check_screen("m1-learning"); resync(); }
+    }
+    SAYS("SECTION 8: n82 ch10");
+    CHECK(!mapping_learning() && mapping_used() == 8, "the row is full: it ends");
+    tap(48, 180); tap(48, 180);                                    /* PLAY: the second tap learns */
+    CHECK(mapping_learning() && app_midi(OXY, 2, 0xBF, 115, 127) && app_midi(OXY, 2, 0xBF, 115, 0), "a CC");
+    CHECK(app_midi(OXY, 0, 0x90, 60, 90), "a second message at once is not the next one"); SAYS("PLAY: CC115 ch16");
+    /* a control that did something else moves */
+    tap(136, 230); (void)midi(0, 0x99, 82, 90); SAYS("CANCEL: n82 ch10, taken from SECTION 8");
+    key(0x29, 0); CHECK(!mapping_learning() && ui_hit(100, 130, &arg) == UI_MAP, "Esc ends learning only");
+    run(2500); check_screen("m2-learned"); resync();
+
+    /* it works, on all screens; the same note on other channels, ports and devices plays */
+    key(0x29, 0); key(0x29, 0); poll(10); CHECK(ui_hit(48, 170, &arg) == UI_SECTION, "BACK: FILES, PLAY");
+    seq_status_t st;
+    seq_engine_status(&st);
+    if (st.running) { key(0x2C, 0); run(5); }
+    CHECK(midi(0, 0x99, 41, 100), "pad 2"); run(5);
+    seq_engine_status(&st); CHECK(st.section == 1, "section 2: %u", st.section);
+    CHECK(midi(0, 0x99, 41, 0) && midi(0, 0x89, 41, 0), "let go: nothing");
+    CHECK(!midi(0, 0x90, 41, 100) && !midi(1, 0x99, 41, 100) && !app_midi(0x0944, 1, 0, 0x99, 41, 100) && !midi(0, 0xE0, 0, 64), "not ours");
+    (void)midi(2, 0xBF, 115, 127); run(5); seq_engine_status(&st); CHECK(st.running, "PLAY");
+    (void)midi(0, 0x99, 42, 100); run(3); seq_engine_status(&st); CHECK(st.pending == 2, "waits for section 3");
+    (void)midi(0, 0x99, 82, 100); run(3); seq_engine_status(&st); CHECK(st.pending == SEQ_NONE, "CANCEL");
+    key(0x2C, 0); run(5);
+
+    /* the file; a bad line does no harm; read at power-up */
+    poll(1200);
+    int32_t n = storage_read("midimap.txt", f, sizeof f - 1u);
+    f[n > 0 ? n : 0] = 0;
+    snprintf(want, sizeof want, "SECTION 1=0763:0042 0 99 28\r\nSECTION 2=0763:0042 0 99 29\r\n");
+    CHECK(n > 0 && strncmp((char *)f, want, strlen(want)) == 0 && strstr((char *)f, "PLAY=0763:0042 2 BF 73\r\n") && !mapping_unsaved(), "file: %s", f);
+    static const char file[] = "FILL=0763:0042 0 99 24\nSTOP=1:2 0 20 1\nPLAY=\nXYZ=0 0 0 99 1\nMUTE 1=0763:0042 0 99 FF\nrubbish";
+    storage_write("midimap.txt", (const uint8_t *)file, sizeof file - 1u);
+    app_init_song(mock_song(10)); run(20);
+    CHECK(mapping_used() == 1 && midi(0, 0x99, 0x24, 100), "one good line: %d", mapping_used());
+
+    /* without a card it waits for one */
+    card_state = STORAGE_NO_CARD; poll(300);
+    tap(488, 450); tap(750, 280); tap(48, 130); tap(48, 130); (void)midi(0, 0x99, 50, 90); tap(100, 370);
+    poll(1500); CHECK(mapping_unsaved(), "no card: not saved");
+    card_state = STORAGE_READY; poll(300); poll(1200);
+    CHECK(!mapping_unsaved() && mapping_used() == 2, "a card: saved, not replaced");
+    /* CLEAR, CLEAR ALL */
+    tap(48, 130); tap(300, 370); SAYS("SECTION 1: cleared");
+    tap(500, 370); poll(10); CHECK(ui_hit(500, 300, &arg) == UI_CONFIRM, "asks"); key(0x4C, 0);
+    SAYS("MAPPING: all cleared"); CHECK(!midi(0, 0x99, 0x24, 100), "the pad plays again");
+    /* leaving the screen ends learning */
+    tap(100, 370); CHECK(mapping_learning(), "on"); tap(48, 450); poll(10); CHECK(!mapping_learning(), "off");
+    poll(1200); storage_remove("midimap.txt");
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -2059,6 +2143,7 @@ int main(int argc, char **argv)
     test_select_notes();
     test_chain_screen();
     test_chain_bar();
+    test_mapping_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

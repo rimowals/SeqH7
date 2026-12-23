@@ -1,0 +1,234 @@
+/*
+ * mapping.c - MIDI learn, see mapping.h.
+ *
+ * The file midimap.txt has a line per function:
+ *   SECTION 1=0763:0042 0 99 24
+ * vendor and product, port, status and number (of the note or controller), all hexadecimal.
+ */
+#include "mapping.h"
+#include "app_priv.h"
+#include "storage.h"
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#define FILE_NAME "midimap.txt"
+#define FILE_NEW  "midimap.tmp"
+#define SAVE_MS   1000u
+#define TWICE_MS  100u              /* one press may come on two ports */
+
+static const struct { const char *name; uint8_t action; int8_t value; } functions[MAPPING_COUNT] = {
+    { "SECTION 1", CTL_SECTION, 0 }, { "SECTION 2", CTL_SECTION, 1 }, { "SECTION 3", CTL_SECTION, 2 }, { "SECTION 4", CTL_SECTION, 3 },
+    { "SECTION 5", CTL_SECTION, 4 }, { "SECTION 6", CTL_SECTION, 5 }, { "SECTION 7", CTL_SECTION, 6 }, { "SECTION 8", CTL_SECTION, 7 },
+    { "PLAY", CTL_START, 0 }, { "STOP", CTL_STOP, 0 }, { "PLAY/STOP", CTL_START_STOP, 0 }, { "RECORD", CTL_RECORD, 0 },
+    { "SECTION <", CTL_SECTION_PREV, 0 }, { "SECTION >", CTL_SECTION_NEXT, 0 }, { "BANK <", CTL_SECTION_BANK, -1 }, { "BANK >", CTL_SECTION_BANK, 1 },
+    { "FILL", CTL_FILL, 0 }, { "CANCEL", CTL_CANCEL, 0 }, { "SWITCH", CTL_SWITCH_MODE, 0 }, { "CLICK", CTL_CLICK_TOGGLE, 0 },
+    { "PARTS <", CTL_PART_BANK, -1 }, { "PARTS >", CTL_PART_BANK, 1 }, { "UNDO", CTL_UNDO, 0 }, { "ALL OFF", CTL_PANIC, 0 },
+    { "MUTE 1", CTL_MUTE_TOGGLE, 0 }, { "MUTE 2", CTL_MUTE_TOGGLE, 1 }, { "MUTE 3", CTL_MUTE_TOGGLE, 2 }, { "MUTE 4", CTL_MUTE_TOGGLE, 3 },
+    { "MUTE 5", CTL_MUTE_TOGGLE, 4 }, { "MUTE 6", CTL_MUTE_TOGGLE, 5 }, { "MUTE 7", CTL_MUTE_TOGGLE, 6 }, { "MUTE 8", CTL_MUTE_TOGGLE, 7 },
+    { "PART 1", CTL_PART_SELECT, 0 }, { "PART 2", CTL_PART_SELECT, 1 }, { "PART 3", CTL_PART_SELECT, 2 }, { "PART 4", CTL_PART_SELECT, 3 },
+    { "PART 5", CTL_PART_SELECT, 4 }, { "PART 6", CTL_PART_SELECT, 5 }, { "PART 7", CTL_PART_SELECT, 6 }, { "PART 8", CTL_PART_SELECT, 7 },
+};
+
+typedef struct { mapping_source_t from; uint8_t status, number; } control_t;    /* status 0 = nothing */
+
+static control_t map[MAPPING_COUNT];
+static int       sel;
+static bool      learning;
+static int       learned = -1;      /* the one before `sel` in this run */
+static uint32_t  learned_at, changed_at;
+static bool      changed;           /* not on the card yet */
+static bool      touched;           /* changed_at waits for the time of the next task */
+
+static bool same(const control_t *a, const control_t *b)
+{
+    return a->status == b->status && a->number == b->number && a->from.vid == b->from.vid && a->from.pid == b->from.pid
+        && a->from.port == b->from.port;
+}
+
+static int find(const control_t *c)
+{
+    for (int i = 0; i < MAPPING_COUNT; i++) if (map[i].status != 0u && same(&map[i], c)) return i;
+    return -1;
+}
+
+static void edited(void) { changed = touched = true; }
+
+const char *mapping_name(int i)   { return functions[i].name; }
+int  mapping_selected(void)       { return sel; }
+bool mapping_learning(void)       { return learning; }
+bool mapping_unsaved(void)        { return changed; }
+
+int mapping_used(void)
+{
+    int n = 0;
+    for (int i = 0; i < MAPPING_COUNT; i++) n += map[i].status != 0u;
+    return n;
+}
+
+bool mapping_text(int i, char *b, size_t n)
+{
+    const control_t *c = &map[i];
+    if (c->status == 0u) { snprintf(b, n, "-"); return false; }
+    unsigned ch = (c->status & 0x0Fu) + 1u, hi = c->status & 0xF0u;
+    snprintf(b, n, "%s%u ch%u", hi == 0x90u ? "n" : hi == 0xB0u ? "CC" : "PC", c->number, ch);
+    return true;
+}
+
+void mapping_info(int i, char port[24], char channel[8], char type[12], char number[8])
+{
+    const control_t *c = &map[i];
+    if (c->status == 0u) {
+        strcpy(port, "-"); strcpy(channel, "-"); strcpy(type, "-"); strcpy(number, "-");
+        return;
+    }
+    const char *who = c->from.vid == CTL_OXYGEN_VID ? "M-Audio" : c->from.vid == 0x0944u ? "Korg" : "USB";
+    unsigned hi = c->status & 0xF0u;
+    snprintf(port, 24, "%s %u", who, c->from.port + 1u);
+    snprintf(channel, 8, "%u", (c->status & 0x0Fu) + 1u);
+    snprintf(type, 12, "%s", hi == 0x90u ? "note" : hi == 0xB0u ? "CC" : "program");
+    snprintf(number, 8, "%u", c->number);
+}
+
+void mapping_select(int i)
+{
+    if (i < 0 || i >= MAPPING_COUNT) return;
+    sel = i;
+    learned = -1;
+}
+
+void mapping_move(int dx, int dy)
+{
+    int x = sel % MAPPING_COLUMNS + dx, y = sel / MAPPING_COLUMNS + dy;
+    if (x < 0 || x >= MAPPING_COLUMNS || y < 0 || y >= MAPPING_COUNT / MAPPING_COLUMNS) return;
+    mapping_select(y * MAPPING_COLUMNS + x);
+}
+
+void mapping_learn(bool on)
+{
+    learning = on;
+    learned = -1;
+}
+
+void mapping_clear(void)
+{
+    if (map[sel].status == 0u) { app_say("%s: nothing learned", functions[sel].name); return; }
+    map[sel].status = 0u;
+    edited();
+    app_say("%s: cleared", functions[sel].name);
+}
+
+void mapping_clear_all(void)
+{
+    memset(map, 0, sizeof map);
+    learning = false;
+    edited();
+    app_say("MAPPING: all cleared");
+}
+
+static void learn(const control_t *c, uint32_t now)
+{
+    if (learned >= 0) {
+        if ((uint32_t)(now - learned_at) < TWICE_MS) return;
+        if (same(&map[learned], c)) {
+            app_say("%s has this one, press another for %s", functions[learned].name, functions[sel].name);
+            return;
+        }
+    }
+    int was = find(c);
+    if (was >= 0 && was != sel) map[was].status = 0u;
+    map[sel] = *c;
+    edited();
+    char b[24];
+    (void)mapping_text(sel, b, sizeof b);
+    bool last = sel % MAPPING_COLUMNS == MAPPING_COLUMNS - 1;       /* a row at a time */
+    if (was >= 0 && was != sel) app_say("%s: %s, taken from %s", functions[sel].name, b, functions[was].name);
+    else                        app_say("%s: %s", functions[sel].name, b);
+    learned = sel;
+    learned_at = now;
+    if (last) mapping_learn(false);
+    else      sel++;
+}
+
+mapping_result_t mapping_midi(const mapping_source_t *from, const uint8_t m[3], uint32_t now, ctl_cmd_t *cmd)
+{
+    uint8_t hi = m[0] & 0xF0u;
+    if (hi < 0x80u || hi > 0xC0u) return MAPPING_PASS;
+    bool note = hi <= 0xA0u;
+    bool press = (hi == 0x90u && m[2] != 0u) || (hi == 0xB0u && m[2] >= 64u) || hi == 0xC0u;
+    control_t c = { *from, (uint8_t)((note ? 0x90u : hi) | (m[0] & 0x0Fu)), m[1] };
+    if (learning) {
+        if (press) { learn(&c, now); return MAPPING_TAKEN; }
+        return find(&c) >= 0 ? MAPPING_TAKEN : MAPPING_PASS;        /* a key held since before is let go */
+    }
+    int i = find(&c);
+    if (i < 0) return MAPPING_PASS;
+    if (!press) return MAPPING_TAKEN;
+    cmd->action = (ctl_action_t)functions[i].action;
+    cmd->value = functions[i].value;
+    cmd->index = 0u;
+    return MAPPING_COMMAND;
+}
+
+/* ---- the file ---------------------------------------------------------------- */
+
+static char text[MAPPING_COUNT * 48];
+
+static bool save(void)
+{
+    size_t n = 0;
+    for (int i = 0; i < MAPPING_COUNT; i++) {
+        const control_t *c = &map[i];
+        if (c->status == 0u) continue;
+        n += (size_t)snprintf(text + n, sizeof text - n, "%s=%04X:%04X %X %02X %02X\r\n", functions[i].name,
+                              c->from.vid, c->from.pid, c->from.port, c->status, c->number);
+    }
+    return storage_write(FILE_NEW, (const uint8_t *)text, (uint32_t)n) && storage_remove(FILE_NAME) && storage_rename(FILE_NEW, FILE_NAME);
+}
+
+static void load(void)
+{
+    memset(map, 0, sizeof map);
+    int32_t n = storage_read(storage_exists(FILE_NAME) ? FILE_NAME : FILE_NEW, (uint8_t *)text, sizeof text - 1u);
+    if (n <= 0) return;
+    text[n] = 0;
+    for (char *line = text; *line; ) {
+        char *end = line + strcspn(line, "\r\n"), *p = strchr(line, '=');
+        char *next = end + strspn(end, "\r\n");
+        *end = 0;
+        if (p != NULL && p < end) {
+            *p++ = 0;
+            unsigned long v[5];
+            int got = 0;
+            for (; got < 5; got++) {
+                char *q;
+                v[got] = strtoul(p, &q, 16);
+                if (q == p) break;
+                p = *q ? q + 1 : q;
+            }
+            unsigned hi = got == 5 ? v[3] & 0xF0u : 0u;
+            for (int i = 0; i < MAPPING_COUNT; i++) {
+                if (strcmp(functions[i].name, line) != 0) continue;
+                if ((hi != 0x90u && hi != 0xB0u && hi != 0xC0u) || v[0] > 0xFFFFu || v[1] > 0xFFFFu || v[2] > 15u || v[3] > 0xFFu || v[4] > 127u) continue;
+                map[i] = (control_t){ { (uint16_t)v[0], (uint16_t)v[1], (uint8_t)v[2] }, (uint8_t)v[3], (uint8_t)v[4] };
+            }
+        }
+        line = next;
+    }
+}
+
+void mapping_card(void)
+{
+    if (!changed) load();
+}
+
+void mapping_task(uint32_t now, bool card, bool shown)
+{
+    if (!shown && learning) mapping_learn(false);
+    if (!changed) return;
+    if (touched) { touched = false; changed_at = now; }
+    if (!card || (uint32_t)(now - changed_at) < SAVE_MS) return;
+    if (save()) { changed = false; return; }
+    changed_at = now + 10000u - SAVE_MS;                /* again in 10 s */
+    app_say("MAPPING: cannot be saved, card error");
+}

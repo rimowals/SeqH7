@@ -841,6 +841,7 @@ static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         return 0;
     case MM_MIM_DATA: {
         ctl_cmd_t c;
+        if (app_midi(0, 0, 0, (uint8_t)lp, (uint8_t)(lp >> 8), (uint8_t)(lp >> 16))) return 0;
         if ((lp & 0xF0) != 0xB0) seq_engine_input(0u, (uint8_t)lp, (uint8_t)(lp >> 8), (uint8_t)(lp >> 16));
         else if (ctl_from_midi((uint8_t)lp, (uint8_t)(lp >> 8), (uint8_t)(lp >> 16), board_millis(), &c)) app_command(&c);
         return 0;

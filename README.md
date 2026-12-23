@@ -459,7 +459,7 @@ patterny, partie (port, kanał, INIT, transpozycja, mute), metrum, tempo, tryb z
 - **SAVE AS** zapisuje kopię z następnym numerem, np. „Bossa 02”. Nazwy wpisywać się jeszcze nie da.
 - **OPEN** zatrzymuje granie, a gdy utwór gra albo są niezapisane zmiany, najpierw pyta. Samo mute nie liczy się jako zmiana.
 - **DELETE** po potwierdzeniu kasuje plik razem z `.bak`.
-- NEW, IMPORT, EXPORT, RENAME, COPY i pozostałe widoki: „Coming soon”.
+- NEW, IMPORT, EXPORT, RENAME, COPY i pozostałe widoki poza MAPPING: „Coming soon”.
 
 Po włączeniu otwiera się ostatnio używany projekt i czeka na start. Bez karty gra wbudowane demo.
 Wyjęcie karty nie przerywa grania. Nowa wersja powstaje obok starej (`.tmp`), jest odczytywana do sprawdzenia i dopiero
@@ -542,23 +542,40 @@ Na ekranie SECTIONS inaczej działają:
 Na ekranie PARTS: strzałki, Home / End i PgUp / PgDn wybierają partię, Enter otwiera listę wartości pola,
 Insert = nowa partia, Delete = usuń partię, `[` `]` i + − jak na SECTIONS.
 
+### Ekran MAPPING (zakładka SYSTEM): MIDI learn
+
+Pad, przycisk albo klawisz dowolnego urządzenia USB-MIDI może dostać jedną z 40 funkcji: sekcje 1–8 banku, transport,
+bank sekcji, FILL, CANCEL, SWITCH, CLICK, bank partii, UNDO, wszystkie nuty off, mute i wybór partii 1–8.
+
+1. SYSTEM → MAPPING, dotknij funkcji, np. SECTION 1 (cyjan).
+2. LEARN albo drugie dotknięcie funkcji: pole robi się bursztynowe („press it”).
+3. Naciskaj pady po kolei: każdy trafia do następnej funkcji, po ósmej nauka sama się kończy. Można też dotknąć innej
+   funkcji i nauczyć tylko ją. STOP LEARNING, BACK albo wyjście z ekranu kończy naukę.
+
+- Uczą się nuty, CC (przycisk: wartość od 64) i Program Change; liczy się też kanał, port i urządzenie. Pokręteł i suwaków
+  nauczyć się nie da.
+- Nauczony pad już nie gra i nie nagrywa się; pozostałe grają jak dotąd. Ma pierwszeństwo przed wbudowaną mapą.
+- Jeden pad ma jedną funkcję: nauczony ponownie przechodzi do nowej. CLEAR kasuje wybraną, CLEAR ALL wszystkie (pyta).
+- Zapis jest na karcie (`midimap.txt`), wspólny dla wszystkich projektów, sekundę po zmianie. Bez karty mapa działa do
+  wyłączenia i zapisze się po jej włożeniu.
+- Symulator uczy się z wejścia kontrolera (`--in NAZWA`).
+
 ### M-Audio Oxygen Pro Mini
 
-Klawisze, koła i pedał grają i nagrywają się jak z każdej klawiatury USB-MIDI, a pady i transport sterują sekwencerem:
+Klawisze, koła i pedał grają i nagrywają się jak z każdej klawiatury USB-MIDI, a transport steruje sekwencerem. Pady grają nuty,
+dopóki nie dostaną funkcji w SYSTEM → MAPPING.
 
 | Oxygen | Funkcja |
 |---|---|
-| pady, kanał MIDI 10, nuty 36–51 | sekcje 1–16 banku, jak F1–F8 |
 | PLAY, STOP, RECORD | start, stop (drugi raz: wszystkie nuty off), nagrywanie |
 | `<<`, `>>` | poprzednia, następna sekcja |
 | LOOP | SWITCH: BAR / END |
 | BANK `<`, `>` (Mackie, Ableton) | bank sekcji |
 
 To, co wysyła transport, zależy od DAW wybranego na klawiaturze (przytrzymany DAW/PRESET). Rozumiane są: Mackie Control,
-User DAW (kanał 16, CC 112–117), Ableton (CC 110–119), MMC oraz MIDI Start/Stop; nie HUI (Pro Tools). Przycisk bez
-funkcji pokazuje na dole ekranu, co wysłał, np. `Controller: port 1 channel 10 note 82 = 90`. Pady nie grają więc
-perkusji: nuty 36–51 na kanale 10 są zawsze sekcjami. Rozpoznanie: M-Audio (VID 0x0763) z co najmniej 3 portami MIDI.
-Tylko na płytce, symulator tego nie obsługuje.
+User DAW (kanał 16, CC 112–117), Ableton (CC 110–119), MMC oraz MIDI Start/Stop; nie HUI (Pro Tools).
+Inne przyciski przypisuje się w MAPPING. Rozpoznanie: M-Audio (VID 0x0763) z co najmniej 3 portami MIDI.
+Wbudowana mapa działa tylko na płytce.
 
 ### nanoKONTROL
 
@@ -598,4 +615,4 @@ wybór wyjść: L (MIDI + słuchawki → MIDI → słuchawki).
 2. FreeRTOS: zadania UI / pliki / USB, sekwencer zostaje w przerwaniu timera.
 3. Import i eksport SMF na karcie.
 4. Ekran: etapy 2–4 z `Othernfo/ux-claude/SeqH7-UX.md`.
-5. USB: device MIDI na CN17 (FS); mapa kontrolera MIDI do edycji (learn).
+5. USB: device MIDI na CN17 (FS).
