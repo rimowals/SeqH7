@@ -550,8 +550,8 @@ Enkoder z przyciskiem obsługuje cały ekran bez dotyku. Ramka chodzi po tych sa
 | masa (GND, w EC11 też drugi styk przycisku) | GND |
 | + (tylko KY-040) | **3,3 V**, nie 5 V |
 
-Piny mają włączone podciąganie, więc sam EC11 nie potrzebuje rezystorów. Gdy obrót działa odwrotnie, zamień A z B albo ustaw
-`ENC_REVERSED` w `port_stm32/seq_app.c`; gdy trzeba obrócić o dwa ząbki na jeden krok, ustaw tam `ENC_COUNTS` na 2.
+Piny mają włączone podciąganie, więc sam EC11 nie potrzebuje rezystorów. Gdy obrót działa odwrotnie, zamień A z B albo przestaw
+`ENC_REVERSED` (teraz 1) w `port_stm32/seq_app.c`; gdy trzeba obrócić o dwa ząbki na jeden krok, ustaw tam `ENC_COUNTS` na 2.
 Jeśli MIDI shield ma własne przyciski na D2–D4, przycisk na D4 działa też jak przycisk enkodera.
 
 ### Klawiatura

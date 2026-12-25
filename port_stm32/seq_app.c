@@ -102,7 +102,7 @@ static void board_gpio_init(void)
  * B = D5 = PD13 = TIM4_CH2, button = D4 = PF2 to GND. TIM4 counts both edges of both
  * signals, without interrupts. */
 #define ENC_COUNTS    4             /* per detent; 2 for encoders with half as many pulses as detents */
-#define ENC_REVERSED  0             /* 1: A and B are the other way round */
+#define ENC_REVERSED  1             /* 1: right turn counts down in the timer with the encoder in use; 0: the other way */
 #define ENC_REST_MS   300u
 
 static void encoder_init(void)
