@@ -90,7 +90,7 @@ static void z_project(int arg)
     if (m->screen == UI_SCREEN_PLAY) {
         gfx_text(364, 6, 24, C_WHITE, GFX_LEFT, 13, m->project);
         gfx_text(364, 30, 16, C_DIM, GFX_LEFT, 0,
-                 m->unsaved ? "not saved" : m->saved ? "saved" : "built-in song");
+                 m->unsaved ? "not saved" : m->saved ? "saved" : "not a file yet");
         return;
     }
     gfx_text(364, 6, 24, !m->st.running ? C_WHITE : m->st.in_fill ? C_VIOLET : C_GREEN, GFX_LEFT, 13,
@@ -412,7 +412,7 @@ static void z_file_action(int i)
 {
     int x = 532 + 88 * (i % 2), y = 112 + 56 * (i / 2);
     bool file = m->card == STORAGE_READY && projects_entry(m->file) != 0;
-    bool on = i == UI_OPEN || i == UI_DELETE ? file : (i == UI_SAVE || i == UI_SAVE_AS) && m->card == STORAGE_READY;
+    bool on = i == UI_NEW || i == UI_OPEN || i == UI_DELETE ? file : (i == UI_SAVE || i == UI_SAVE_AS) && m->card == STORAGE_READY;
     uint16_t c = !on ? C_EMPTY : i == UI_DELETE ? C_RED : C_WHITE;
     gfx_frame(x, y, 84, 52, 2, !on ? C_PANEL2 : i == UI_DELETE ? C_RED : C_DIM);
     gfx_text(x + 42, y + 18, 16, c, GFX_CENTER, 0, ui_file_action_name[i]);

@@ -179,6 +179,34 @@ const seq_song_t *projects_load(const char *name, project_settings_t *set, const
     return &p->song;
 }
 
+const seq_song_t *projects_empty(project_settings_t *set)
+{
+    static const char *const part[8] = { "Drums", "Part 2", "Part 3", "Part 4", "Part 5", "Part 6", "Part 7", "Part 8" };
+    static seq_section_t section;
+    static seq_song_t song;
+    static char name[PROJECT_NAME_BYTES];
+    memset(&section, 0, sizeof section);
+    section.name = "Sec 1";
+    section.bars = 4u;
+    section.fill = SEQ_NONE;
+    memset(&song, 0, sizeof song);
+    for (uint8_t p = 0; p < 8u; p++) {
+        song.parts[p].name = part[p];
+        song.parts[p].port = SEQ_PORT_OUT_A;
+        song.parts[p].channel = p == 0u ? 9u : p;
+    }
+    song.part_count = 8u;
+    song.sections = &section;
+    song.section_count = 1u;
+    song.meter_num = song.meter_den = 4u;
+    projects_free_name("New project", false, name);
+    song.name = name;
+    set->tempo_x100 = 12000u;
+    set->switch_mode = SEQ_SWITCH_BAR;
+    seq_engine_get_click(&set->click);
+    return &song;
+}
+
 void projects_use(void) { loaded ^= 1u; }
 
 bool projects_delete(const char *name)

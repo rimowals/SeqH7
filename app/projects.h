@@ -37,6 +37,10 @@ const char *projects_save(const char *name, const seq_song_t *song, const projec
  * NULL and *error. The song played before stays valid until projects_use(). */
 const seq_song_t *projects_load(const char *name, project_settings_t *set, const char **error);
 
+/* A project with nothing in it: 8 parts (Drums on channel 10), a section of 4 bars, 4/4,
+ * no patterns. Not on the card yet; the settings but the metronome are the usual ones. */
+const seq_song_t *projects_empty(project_settings_t *set);
+
 /* The loaded song is played from now on: the memory of the old one is free. */
 void projects_use(void);
 

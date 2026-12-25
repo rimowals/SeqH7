@@ -76,8 +76,9 @@ static int          file_sel;
 /* a project read from the card waits for the engine to stop */
 static const seq_song_t  *opening;
 static project_settings_t opening_set;
+static bool                opening_new;             /* an empty one, not from the card */
 
-static enum { ASK_NOTHING = 0, ASK_OPEN, ASK_DELETE, ASK_UNLEARN } ask;
+static enum { ASK_NOTHING = 0, ASK_OPEN, ASK_DELETE, ASK_UNLEARN, ASK_NEW } ask;
 static bool         ask_destructive;
 static char         ask_name[PROJECT_NAME_BYTES], ask_title[96];
 static const char  *ask_line1, *ask_line2;
@@ -464,8 +465,15 @@ static void open_project(const char *name)
 {
     const char *error;
     const seq_song_t *s = projects_load(name, &opening_set, &error);
-    if (s == 0) failed(name, error);
-    else        opening = s;                /* finish_open() goes on when the engine has stopped */
+    if (s == 0) { failed(name, error); return; }
+    opening = s;                            /* finish_open() goes on when the engine has stopped */
+    opening_new = false;
+}
+
+static void new_project(void)
+{
+    opening = projects_empty(&opening_set);
+    opening_new = true;
 }
 
 static void use_settings(const project_settings_t *s)
@@ -489,7 +497,7 @@ static void finish_open(void)
         failed("OPEN", "cannot play this project");
         return;
     }
-    projects_use();
+    if (!opening_new) projects_use();
     song = edit_load(s);                    /* s is in use until here, not the version this overwrites */
     (void)seq_engine_set_song(song);
     sections_reset();
@@ -504,9 +512,10 @@ static void finish_open(void)
     menu_open = false;
     use_settings(&opening_set);
     snprintf(project, sizeof project, "%s", s->name);
-    saved = true;
+    saved = !opening_new;
     unsaved = false;
     section_bank = part_bank = 0u;
+    if (opening_new) { say("%s: empty, SAVE makes the file", project); return; }
     projects_set_last(project);
     say("Opened: %s", project);
 }
@@ -526,6 +535,17 @@ static void ask_open(void)
     ask_line2 = unsaved && seq_engine_running() ? "The song will stop." : "";
     ask_destructive = unsaved;
     ask = ASK_OPEN;
+}
+
+static void ask_new(void)
+{
+    if (opening) return;
+    if (!unsaved && !seq_engine_running()) { new_project(); return; }
+    snprintf(ask_title, sizeof ask_title, "New empty project?");
+    ask_line1 = unsaved ? "Changes of the project that is open now are not saved and will be lost." : "The song will stop.";
+    ask_line2 = unsaved && seq_engine_running() ? "The song will stop." : "";
+    ask_destructive = unsaved;
+    ask = ASK_NEW;
 }
 
 static void ask_delete(void)
@@ -548,6 +568,8 @@ static void answer(bool yes)
     if (!yes || what == ASK_NOTHING) return;
     if (what == ASK_UNLEARN) {
         mapping_clear_all();
+    } else if (what == ASK_NEW) {
+        new_project();
     } else if (what == ASK_OPEN) {
         if (card_ready("OPEN")) open_project(ask_name);
     } else if (card_ready("DELETE")) {
@@ -601,6 +623,7 @@ static void file_action(int a)
     case UI_SAVE:    save_project(false); break;
     case UI_SAVE_AS: save_project(true); break;
     case UI_DELETE:  ask_delete(); break;
+    case UI_NEW:     ask_new(); break;
     default:         say("%s: Coming soon", ui_file_action_name[a]); break;
     }
 }
@@ -710,6 +733,7 @@ static void toggle_menu(void)
         menu_add("Save project", card == STORAGE_READY);
         menu_add("Save as a new project", card == STORAGE_READY);
         menu_add("Open a project", card == STORAGE_READY);
+        menu_add("New empty project", true);
         menu_add("Unmute all parts", true);
     }
     menu_add("Redo", edit_undo_map(1) != 0);
@@ -846,6 +870,8 @@ static void menu_do(int i)
         save_project(true);
     } else if (i == 2) {
         show_tab(5);
+    } else if (i == 3) {
+        ask_new();
     } else {
         for (uint8_t p = 0; p < song->part_count; p++) seq_engine_set_mute(p, false);
         say("All parts play");
@@ -1657,7 +1683,7 @@ static void draw(uint32_t now)
     model.confirm.title = ask != ASK_NOTHING ? ask_title : 0;
     model.confirm.line1 = ask_line1;
     model.confirm.line2 = ask_line2;
-    model.confirm.button = ask == ASK_DELETE ? "DELETE FILE" : ask == ASK_UNLEARN ? "CLEAR ALL" : ask_destructive ? "DISCARD AND OPEN" : "OPEN";
+    model.confirm.button = ask == ASK_DELETE ? "DELETE FILE" : ask == ASK_UNLEARN ? "CLEAR ALL" : ask == ASK_NEW ? (ask_destructive ? "DISCARD, NEW" : "NEW PROJECT") : ask_destructive ? "DISCARD AND OPEN" : "OPEN";
     model.confirm.destructive = ask_destructive;
     model.project = project;
     model.saved = saved;
