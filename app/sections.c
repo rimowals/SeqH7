@@ -299,6 +299,8 @@ void sections_pick(int row, int c)
     if (!on_name) sel_part = (uint8_t)(app_part_bank() * 8 + c);
 }
 
+int sections_cell(void) { return row_of(sel) % sections_rows() * 9 + (on_name ? 8 : sel_part % 8); }
+
 bool sections_tap(int row, int c)
 {
     int n = app_song()->section_count, i = row_of(sel) / sections_rows() * sections_rows() + row;

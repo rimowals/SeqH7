@@ -22,6 +22,7 @@ void sections_do(section_op_t op);              /* with what is chosen */
 void sections_undo(int dir);                    /* -1 undo, +1 redo */
 
 void sections_move(int dx, int dy);             /* arrows */
+int  sections_cell(void);                       /* the chosen one as sections_tap() counts: row * 9 + c */
 int  sections_rows(void);                       /* on one page of the table */
 void sections_page(int dir);                    /* a page of sections; in the layer: next section */
 void sections_end(int dir);                     /* first (-1) or last (+1) row */

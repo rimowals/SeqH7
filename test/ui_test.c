@@ -23,6 +23,7 @@
 #include "demo_pattern.h"
 #include "song.h"
 #include "tracks.h"
+#include "encoder.h"
 #include "song_edit.h"
 
 #define BAR (4u * SEQ_PPQN)
@@ -39,6 +40,9 @@ static int      n_fingers = -1;             /* -1 = no touch panel */
 
 void      board_led(uint8_t i, bool on) { led[i] = on; }
 bool      board_button(void) { return button; }
+static int  enc_turned;
+static bool enc_down;
+int       board_encoder(bool *pressed) { int d = enc_turned; enc_turned = 0; *pressed = enc_down; return d; }
 int       board_touch(board_touch_t t[BOARD_TOUCH_MAX])
 {
     for (int i = 0; i < n_fingers; i++) t[i] = finger[i];
@@ -2099,6 +2103,110 @@ static void test_tracks_screen(void)
     key(0x29, 0); key(0x29, 0); run(5);
 }
 
+/* the encoder: areas, places, values, without a touch */
+static void enc(int d) { for (; d != 0; d += d > 0 ? -1 : 1) { enc_turned = d > 0 ? 1 : -1; poll(50); } ticks(2); }
+static void enc_button(bool on) { enc_down = on; poll(10); poll(30); }
+static void push(void) { enc_button(true); poll(50); enc_button(false); poll(20); ticks(2); }
+static void push_long(void) { enc_button(true); poll(ENCODER_HOLD_MS); enc_button(false); poll(20); ticks(2); }
+static ui_model_t *enc_now(void) { static ui_model_t m; memset(&m, 0, sizeof m); m.pat_cursor = pattern_edits(); encoder_model(&m); return &m; }
+#define HINT(text) CHECK(enc_now()->hint && strstr(enc_now()->hint, text), "hint: %s", enc_now()->hint ? enc_now()->hint : "-")
+static ui_target_t under(int *arg) { ui_focus_t f = enc_now()->focus; return ui_hit(f.x + f.w / 2, f.y + f.h / 2, arg); }
+
+static void test_encoder(void)
+{
+    seq_status_t st;
+    int arg;
+    n_fingers = 0;
+    app_usb_status(0);
+    app_init_song(mock_song(10));
+    run(20);
+    CHECK(enc_now()->focus.w == 0 && !enc_now()->hint, "nothing before it is used");
+    enc(1); HINT("area"); run(2500); check_screen("e0-enc-play"); resync();
+
+    /* PLAY: a section and the mute of part 10: rows, then places */
+    push(); HINT("like a touch");
+    enc(2); CHECK(under(&arg) == UI_SECTION && arg == 1, "section 2: %d", arg);
+    push(); CHECK(strstr(app_message(), "Verse") != 0, "%s", app_message());
+    push_long(); HINT("area"); enc(1); push(); HINT("row"); enc(1); push(); enc(1);
+    CHECK(under(&arg) == UI_PART && arg == 9, "part 10: %d", arg);
+    run(2500); check_screen("e1-enc-part"); resync();
+    push(); CHECK(seq_engine_muted(9), "muted: %s", app_message()); push();
+    enc(40); CHECK(under(&arg) == UI_PART && arg == 15, "it stays in the row: %d", arg);
+    push_long(); push_long(); HINT("area");
+
+    /* the tempo, slowly and with a quick turn */
+    uint16_t t = app_tempo();
+    enc(-2); push(); enc(2); CHECK(under(&arg) == UI_TEMPO, "TEMPO"); push(); HINT("change");
+    enc(3); CHECK(app_tempo() == t + 300, "3 BPM: %u", app_tempo());
+    enc_turned = -2; poll(50); CHECK(app_tempo() == t - 500, "quick: %u", app_tempo());
+    push(); HINT("field"); push_long();
+    enc(-1); push(); enc(1); CHECK(under(&arg) == UI_TAB && arg == 1, "tab %d", arg);
+    push(); CHECK(ui_hit(48, 160, &arg) == UI_CELL, "SECTIONS"); HINT("area");
+
+    /* SECTIONS: open the pattern of Verse, part 3; make the section longer */
+    uint8_t s, p;
+    push(); HINT("row"); enc(1); push(); enc(-8); enc(2); push();
+    sections_selected(&s, &p); CHECK(s == 1 && p == 2, "chosen: %u %u", s, p);
+    push_long(); push_long(); enc(-1); push(); enc(1); push();
+    uint8_t bars = SEC(1)->bars;
+    enc(2); CHECK(SEC(1)->bars == bars + 2, "LENGTH %u, %s", SEC(1)->bars, app_message());
+    run(2500); check_screen("e2-enc-value"); resync();
+    push(); push_long(); enc(1); push(); push(); push(); run(5);
+    CHECK(pattern_edits() && ui_hit(300, 200, &arg) == UI_ROLL, "PATTERN");
+
+    /* ROLL: time, pitch, a note there and back */
+    unsigned n = SEC(1)->pattern[2]->count;
+    push(); HINT("time"); enc(2); push(); HINT("pitch"); enc(5);
+    run(2500); check_screen("e3-enc-roll"); resync();
+    push(); CHECK(SEC(1)->pattern[2]->count == n + 1, "a note: %s", app_message()); HINT("time");
+    push(); push(); CHECK(SEC(1)->pattern[2]->count == n, "and without");
+    push_long(); HINT("area");
+
+    /* the menu, and BACK from the areas */
+    enc(-3); if (under(&arg) != UI_TAB) { while (enc_now()->focus.y != 432) enc(1); }
+    push(); enc(8); enc(-1); CHECK(under(&arg) == UI_TAB && arg == 7, "MENU %d", arg);
+    push(); HINT("do it"); enc(1); run(2500); check_screen("e4-enc-menu"); resync();
+    push_long(); HINT("like a touch"); push_long(); push_long(); run(5);
+    CHECK(ui_hit(48, 220, &arg) == UI_PART, "PLAY");
+
+    /* a touch hides it, the first turn only shows it again */
+    tap(136, 450); run(5); CHECK(enc_now()->focus.w == 0, "hidden");
+    enc(1); HINT("area"); CHECK(under(&arg) == UI_CELL, "the middle");
+
+    /* CHAIN and TRACKS */
+    CHECK(edit_chain_insert(0, 0, 1) && edit_chain_insert(1, 1, 2), "a chain"); app_edited();
+    tap(312, 450); tap(750, 226); run(5); enc(1); push(); HINT("part"); enc(1); push(); HINT("bar"); enc(6);
+    CHECK(tracks_now()->track_part == 3 && tracks_now()->track_from == 6, "part 4 bar 7: %d %d", tracks_now()->track_part, tracks_now()->track_from);
+    run(2500); check_screen("e5-enc-tracks"); resync();
+    push(); run(5); CHECK(ui_hit(300, 200, &arg) == UI_ROLL, "its pattern");
+
+    /* anything, on every screen: there is always a frame inside the screen or a menu */
+    unsigned r = 3, seen = 0;
+    seq_engine_status(&st);
+    if (!st.running) { key(0x2C, 0); run(5); }
+    for (int i = 0; i < 6000; i++) {
+        r = r * 1103515245u + 12345u;
+        unsigned v = r >> 16;
+        if (v % 97 == 0)      tap(48 + 88 * (int)(v / 97 % 6), 450);
+        else if (v % 11 == 0) push_long();
+        else if (v % 3 == 0)  push();
+        else                  { enc_turned = (int)(v / 3 % 7) - 3; poll(20 + v % 30); }
+        if (i % 16 == 0) run(1);
+        ui_model_t *e = enc_now();
+        if (e->focus.w) {
+            ui_focus_t f = e->focus;
+            if (f.x < 0 || f.y < 0 || f.w < 8 || f.h < 8 || f.x + f.w > 800 || f.y + f.h > 480) { CHECK(0, "step %d: frame %d %d %d %d", i, f.x, f.y, f.w, f.h); break; }
+        }
+        seen |= 1u << (ui_layout() & 31);
+    }
+    CHECK(seq_song_validate(edit_song(), &s) == SEQ_OK, "the song is still good");
+    int screens = 0;
+    for (; seen; seen &= seen - 1) screens++;
+    CHECK(screens >= 11, "only %d screens were visited", screens);
+    printf("encoder: %d screens\n", screens);
+    check_screen("e9-enc-random"); resync();
+}
+
 /* SECTIONS: the bar CHAIN under the table */
 static void test_chain_bar(void)
 {
@@ -2274,6 +2382,7 @@ int main(int argc, char **argv)
     test_chain_screen();
     test_chain_bar();
     test_tracks_screen();
+    test_encoder();
     test_mapping_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */

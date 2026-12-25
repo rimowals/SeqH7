@@ -20,6 +20,9 @@ void      board_led(uint8_t idx, bool on);
 bool      board_button(void);        /* raw USER button level, true = pressed */
 uint32_t  board_millis(void);
 
+/* The encoder: detents since the last call, > 0 = clockwise; *pressed: raw level of its button. */
+int       board_encoder(bool *pressed);
+
 /* RGB565 frame buffer BOARD_FB_W x BOARD_FB_H to draw into, or NULL when there
  * is no display or the previous frame is not shown yet (try again later).
  * Every buffer keeps what was drawn into it: only changes are redrawn. */

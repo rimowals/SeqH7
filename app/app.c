@@ -24,6 +24,7 @@
 #include "pattern.h"
 #include "sounds.h"
 #include "mapping.h"
+#include "encoder.h"
 #include "song_edit.h"
 #include "app_priv.h"
 #include <stdio.h>
@@ -1329,7 +1330,7 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
     static int list_y;                      /* LIST: where the finger was when the rows moved last */
     int x, y;
     switch (e) {
-    case TOUCH_DOWN: painting = false; touch_point(&x, &list_y); return on_down(target, arg);
+    case TOUCH_DOWN: encoder_hide(); painting = false; touch_point(&x, &list_y); return on_down(target, arg);
     case TOUCH_MOVE:
         if (target == UI_LIST_ROW) {          /* a row of the screen = a row of the list */
             touch_point(&x, &y);
@@ -1394,6 +1395,100 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
         return true;
     }
     return false;
+}
+
+/* ---- encoder ---------------------------------------------------------------- */
+
+void encoder_do_tap(ui_target_t target, int arg)
+{
+    if (target == UI_TRANSPORT) transport(!seq_engine_running());
+    else                        on_tap(target, arg);
+}
+
+void encoder_do_key(int row, bool down) { pattern_key(row, down); }
+void encoder_do_back(void)              { back(); }
+
+void encoder_do_value(ui_target_t target, int arg, int steps)
+{
+    if (target == UI_TEMPO)  nudge_tempo(steps * 100);
+    if (target != UI_PARAM)  return;
+    if (on_parts())          parts_change(part_field(arg), steps, VALUE_KEY);
+    else if (on_pattern())   pattern_change(arg, steps, VALUE_KEY);
+    else if (on_tracks())    tracks_change(arg, steps, VALUE_KEY);
+    else if (on_song())      song_change(arg, steps, VALUE_KEY);
+    else                     sections_change(arg, steps, VALUE_KEY);
+}
+
+bool encoder_do_page(ui_target_t target, int dir)
+{
+    int page = file_sel / UI_FILE_ROWS + dir;
+    switch (target) {
+    case UI_CELL: {
+        int row = sections_cell() / 9, here = 0;
+        uint8_t order[SEQ_MAX_SECTIONS], s, p;
+        seq_section_order(song, order);
+        sections_selected(&s, &p);
+        while (order[here] != s) here++;
+        here = here - row + dir * sections_rows();          /* the first one of that page */
+        if (here < 0 || here >= song->section_count) return false;
+        song_bar_leave();
+        sections_page(dir);
+        return true;
+    }
+    case UI_CHAIN_STEP: {
+        int first = model.chain_first + dir * UI_CHAIN_TILES;
+        if (first < 0 || first > song->chain_count || first >= (int)SEQ_MAX_STEPS) return false;
+        song_page(dir);
+        return true;
+    }
+    case UI_FILE:
+        if (page < 0 || page * UI_FILE_ROWS >= projects_count()) return false;
+        file_sel = page * UI_FILE_ROWS;
+        return true;
+    case UI_PART_CELL:
+        if (part_bank + dir < 0 || (part_bank + dir) * 8 > song->part_count || part_bank + dir >= (int)PART_BANKS) return false;
+        set_part_bank(part_bank + dir);
+        return true;
+    default: return false;
+    }
+}
+
+int encoder_do_selected(ui_target_t target)
+{
+    switch (target) {
+    case UI_CELL:       return sections_cell();
+    case UI_CHAIN_STEP: return model.chain_sel - model.chain_first;
+    case UI_PART_CELL:  return model.part % 8;
+    case UI_FILE:       return file_sel % UI_FILE_ROWS;
+    case UI_MAP:        return mapping_selected();
+    default:            return -1;
+    }
+}
+
+void encoder_do_cursor(ui_target_t target, int axis, int steps)
+{
+    if (target == UI_LIST_ROW)      pattern_list_move(steps);
+    else if (target == UI_TRACK)    tracks_move(axis ? 0 : steps, axis ? steps : 0, false);
+    else if (!pattern_edits())      pattern_page(steps > 0 ? 1 : -1);
+    else                            pattern_cursor(axis ? 0 : steps, 0, axis ? steps : 0);
+}
+
+bool encoder_do_cursor_press(ui_target_t target, int axis)
+{
+    if (axis == 0) return target == UI_TRACK || pattern_edits();
+    if (target == UI_TRACK) { leave_tracks(false); return true; }
+    pattern_toggle();
+    return false;
+}
+
+int encoder_do_modal(void) { return ask != ASK_NOTHING ? 2 : menu_open ? 1 : 0; }
+
+void encoder_do_menu(int steps, bool press)
+{
+    menu_sel += steps;
+    if (menu_sel < 0) menu_sel = 0;
+    if (menu_sel >= menu_count) menu_sel = menu_count - 1;
+    if (press) menu_do(menu_sel);
 }
 
 bool app_midi(uint16_t vid, uint16_t pid, uint8_t port, uint8_t status, uint8_t d1, uint8_t d2)
@@ -1528,6 +1623,7 @@ static void draw(uint32_t now)
     model.message = message;
     model.notice = notice;
     model.notice2 = notice2;
+    encoder_model(&model);
     ui_draw(&model);
 }
 
@@ -1562,6 +1658,7 @@ static void setup(const seq_song_t *s)
         board_led(i, false);
     }
     touch_reset();
+    encoder_reset();
     ui_invalidate();
 }
 
@@ -1658,6 +1755,10 @@ void app_poll(void)
     if (n < 0) touch_reset();                   /* a panel that stops answering is not a tap */
     touch_panel = n >= 0;
     touch_update(fingers, n > 0 ? n : 0, now, on_touch);
+
+    bool pressed = false;
+    int detents = board_encoder(&pressed);
+    encoder_poll(now, detents, pressed);
 
     uint8_t sec, part;
     sections_selected(&sec, &part);

@@ -91,8 +91,13 @@ typedef struct {
     bool        destructive;        /* red, confirmed with Delete instead of Enter */
 } ui_confirm_t;
 
+/* the frame of the encoder, w 0 = none */
+typedef struct { int x, y, w, h; bool active; } ui_focus_t;     /* active: turning changes what is in it */
+
 typedef struct {
     ui_screen_t   screen;
+    ui_focus_t    focus;
+    const char   *hint;             /* what the encoder does now, NULL = it is not used */
     ui_confirm_t  confirm;
     const ui_menu_item_t *menu;     /* commands or values over the screen, NULL = none */
     const char   *menu_title;       /* what the values are for, NULL = commands */
@@ -254,5 +259,12 @@ extern const char *const ui_song_view_name[4];
 
 /* The zone at a point of the screen; *arg is 0 when the zone has none. */
 ui_target_t ui_hit(int x, int y, int *arg);
+
+/* The zones of the screen drawn last, in order; false: there is no zone i. A place drawn
+ * in several strips comes several times. */
+typedef struct { ui_target_t target; int arg, x, y, w, h; } ui_place_t;
+bool ui_place(int i, ui_place_t *p);
+int  ui_layout(void);                           /* which one it is, other zones = another number */
+bool ui_layout_modal(void);                     /* the menu or a question */
 
 #endif /* UI_H */

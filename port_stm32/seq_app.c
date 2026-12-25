@@ -98,6 +98,59 @@ static void board_gpio_init(void)
     HAL_GPIO_Init(GPIOE, &g);
 }
 
+/* Encoder with a button (EC11, KY-040) at 3.3 V: A = Arduino D3 = PD12 = TIM4_CH1,
+ * B = D5 = PD13 = TIM4_CH2, button = D4 = PF2 to GND. TIM4 counts both edges of both
+ * signals, without interrupts. */
+#define ENC_COUNTS    4             /* per detent; 2 for encoders with half as many pulses as detents */
+#define ENC_REVERSED  0             /* 1: A and B are the other way round */
+#define ENC_REST_MS   300u
+
+static void encoder_init(void)
+{
+    GPIO_InitTypeDef g = { 0 };
+    __HAL_RCC_GPIOD_CLK_ENABLE();
+    __HAL_RCC_GPIOF_CLK_ENABLE();
+    __HAL_RCC_TIM4_CLK_ENABLE();
+    g.Pin       = GPIO_PIN_12 | GPIO_PIN_13;
+    g.Mode      = GPIO_MODE_AF_PP;
+    g.Pull      = GPIO_PULLUP;              /* nothing connected = quiet */
+    g.Speed     = GPIO_SPEED_FREQ_LOW;
+    g.Alternate = GPIO_AF2_TIM4;
+    HAL_GPIO_Init(GPIOD, &g);
+    g.Pin       = GPIO_PIN_2;
+    g.Mode      = GPIO_MODE_INPUT;
+    HAL_GPIO_Init(GPIOF, &g);
+
+    TIM4->CR1   = TIM_CR1_CKD_1;                            /* the filter samples at a quarter of the clock */
+    TIM4->PSC   = 0u;
+    TIM4->ARR   = 0xFFFFu;
+    TIM4->CCMR1 = TIM_CCMR1_CC1S_0 | TIM_CCMR1_CC2S_0 | TIM_CCMR1_IC1F | TIM_CCMR1_IC2F;    /* the longest filter */
+    TIM4->CCER  = 0u;
+    TIM4->SMCR  = TIM_SMCR_SMS_0 | TIM_SMCR_SMS_1;          /* encoder mode 3 */
+    TIM4->EGR   = TIM_EGR_UG;
+    TIM4->CR1  |= TIM_CR1_CEN;
+}
+
+int board_encoder(bool *pressed)
+{
+    static uint16_t last;
+    static int      sum;
+    static uint32_t moved_at;
+    uint16_t now = (uint16_t)TIM4->CNT;
+    int d = (int16_t)(uint16_t)(now - last);
+    last = now;
+    *pressed = HAL_GPIO_ReadPin(GPIOF, GPIO_PIN_2) == GPIO_PIN_RESET;
+    if (d != 0) {
+        moved_at = HAL_GetTick();
+        sum += ENC_REVERSED ? -d : d;
+    } else if ((uint32_t)(HAL_GetTick() - moved_at) >= ENC_REST_MS) {
+        sum = 0;                                            /* it rests in a detent: a lost count does not stay */
+    }
+    int detents = sum / ENC_COUNTS;
+    sum -= detents * ENC_COUNTS;
+    return detents;
+}
+
 static bool lcd_ok;
 
 /* ---- board.h ---------------------------------------------------------------- */
@@ -201,6 +254,7 @@ void HAL_TIM_PeriodElapsedCallback(TIM_HandleTypeDef *htim)
 void seq_app_init(void)
 {
     board_gpio_init();
+    encoder_init();
     lcd_ok = lcd_init();                     /* 800x480 RGB565, frame buffers in PSRAM */
     app_init();                              /* same call as in the simulator */
     usb_host_init();                         /* CN18: hub, MIDI controller, keyboard */

@@ -1422,6 +1422,11 @@ static void z_ribbon(int arg)
         gfx_text(12, 406, 24, C_BLACK, GFX_LEFT, 65, m->message);
         return;
     }
+    if (m->hint) {
+        gfx_rect(4, 406, 792, 24, C_PANEL1);
+        gfx_text(12, 410, 16, C_DIM, GFX_LEFT, 0, m->hint);
+        return;
+    }
     bool table = m->screen == UI_SCREEN_SECTIONS, layer = m->screen == UI_SCREEN_SECTION;
     bool pattern = m->screen == UI_SCREEN_PATTERN;
     bool init = m->screen == UI_SCREEN_INIT, parts = init || m->screen == UI_SCREEN_PARTS;
@@ -1771,7 +1776,7 @@ static zone_t zone(int i, int *arg)
     return z;
 }
 
-ui_target_t ui_hit(int x, int y, int *arg)
+static ui_target_t target_of(void (*draw)(int))
 {
     static const struct { void (*draw)(int); ui_target_t target; } map[] = {
         { z_transport, UI_TRANSPORT }, { z_position, UI_POSITION }, { z_tempo, UI_TEMPO }, { z_project, UI_PROJECT },
@@ -1786,14 +1791,34 @@ ui_target_t ui_hit(int x, int y, int *arg)
         { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_LANE }, { z_step, UI_STEP }, { z_job, UI_JOB }, { z_execute, UI_EXECUTE }, { z_voice, UI_KEY }, { z_step_row, UI_STEP_ROW }, { z_ruler, UI_RULER }, { z_list_row, UI_LIST_ROW }, { z_list_button, UI_LIST_BUTTON },
         { z_chain_step, UI_CHAIN_STEP }, { z_track, UI_TRACK }, { z_bar_step, UI_BAR_STEP }, { z_bar_page, UI_BAR_PAGE }, { z_song_view, UI_SONG_VIEW }, { z_song_op, UI_SONG_OP },
     };
+    for (unsigned k = 0; k < sizeof map / sizeof map[0]; k++) if (map[k].draw == draw) return map[k].target;
+    return UI_NONE;
+}
+
+int  ui_layout(void)       { return layout; }
+bool ui_layout_modal(void) { return layout == L_MENU || layout == L_CONFIRM; }
+
+bool ui_place(int i, ui_place_t *p)
+{
+    if (i >= zone_count()) return false;
+    zone_t z = zone(i, &p->arg);
+    p->target = target_of(z.draw);
+    p->x = z.x;
+    p->y = z.y;
+    p->w = z.w;
+    p->h = z.h;
+    return true;
+}
+
+ui_target_t ui_hit(int x, int y, int *arg)
+{
     if (x < 4) x = 4;                               /* the margins belong to columns 1 and 9 */
     if (x > 795) x = 795;
     for (int i = 0; i < zone_count(); i++) {
         zone_t z = zone(i, arg);
         if (x < z.x || x >= z.x + z.w || y < z.y || y >= z.y + z.h) continue;
-        for (unsigned k = 0; k < sizeof map / sizeof map[0]; k++) {
-            if (map[k].draw == z.draw) return map[k].target;
-        }
+        ui_target_t t = target_of(z.draw);
+        if (t != UI_NONE) return t;
         break;
     }
     *arg = 0;
@@ -1823,6 +1848,15 @@ static buffer_t *buffer_for(const uint16_t *fb)
     b->fb = fb;
     b->valid = false;
     return b;
+}
+
+/* the frame of the encoder, over what the zone shows */
+static void draw_focus(void)
+{
+    const ui_focus_t *f = &m->focus;
+    if (f->w == 0) return;
+    gfx_frame(f->x, f->y, f->w, f->h, 3, f->active ? C_WHITE : C_CYAN);
+    gfx_frame(f->x + 3, f->y + 3, f->w - 6, f->h - 6, 1, C_BLACK);
 }
 
 void ui_draw(const ui_model_t *model)
@@ -1857,6 +1891,7 @@ void ui_draw(const ui_model_t *model)
         zone_t z = zone(i, &arg);
         gfx_begin(0, z.x, z.y, z.w, z.h);
         z.draw(arg);
+        draw_focus();
         want[i] = gfx_hash();
         if (want[i] != shown[i]) changed = true;
     }
@@ -1877,6 +1912,7 @@ void ui_draw(const ui_model_t *model)
         gfx_begin(fb, z.x, z.y, z.w, z.h);
         gfx_rect(z.x, z.y, z.w, z.h, C_BG);
         z.draw(arg);
+        draw_focus();
         b->hash[i] = want[i];
     }
     b->valid = true;
