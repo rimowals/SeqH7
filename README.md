@@ -178,7 +178,7 @@ takcie, END = na końcu sekcji), metronom (CLICK), urządzenia. Pod nią: co gra
 miar takty) i FILL; dalej 8 sekcji banku i wszystkie 32 partie: nazwa, aktywność MIDI, pasek pętli (tyle pól, ile taktów
 ma pattern). Kolory: zielony = gra, bursztynowy = czeka, fioletowy = fill, błękitny = wybór i bank kontrolera.
 Każda akcja daje komunikat na 2 s. Fill nie ma numeru w rzędzie sekcji; litera F oznacza sekcję, która ma fill.
-UNDO i MENU działają na każdym ekranie; SONG przyjdzie w następnych etapach („Coming soon”).
+UNDO i MENU działają na każdym ekranie; w SONG widoki CONTROL i CHORDS przyjdą w następnych etapach („Coming soon”).
 
 ### Ekran SECTIONS
 
@@ -446,9 +446,24 @@ którego krok się zaczyna. Za ostatnim krokiem jest wolne miejsce „+”.
   - REPEAT: 1–99 razy.
   - POSITION: takt początku kroku, tylko do odczytu.
   - AT END: po ostatnim kroku Stop albo Loop (od pierwszego kroku).
-  - FILL, TRANSP., INIT, TEMPO oraz widoki CONTROL, TRACKS i CHORDS: „Coming soon”.
+  - FILL, TRANSP., INIT, TEMPO oraz widoki CONTROL i CHORDS: „Coming soon”.
 - Chain zapisuje się w pliku projektu (blok `CHAN`); starsze pliki otwierają się z pustym. Każda zmiana idzie do UNDO.
   Usunięcie sekcji usuwa jej kroki, a sekcji grającej w chain nie da się zmienić w fill-in.
+
+### Ekran SONG / TRACKS
+
+Przycisk TRACKS w SONG pokazuje, co gra każda partia w każdym takcie chain. To podgląd: nic tu się nie zapisuje.
+
+- Osiem wierszy to partie z banku, kolumny to takty (16, 32 lub 64 na stronie). U góry każdy krok chain ma numer pierwszego
+  taktu i nazwę sekcji. Pole taktu znaczy, że partia ma tam pattern, a jasne kreski pokazują ćwierci taktu, w których zaczynają
+  się nuty. Wyciszona partia jest przygaszona. Grający takt jest zielony, a strona idzie za nim.
+- **Wybór:** dotknięcie taktu wybiera partię i takt (cyan), drugie otwiera jego pattern w PATTERN. Klawisze: strzałki, Enter,
+  Home, End, PgUp, PgDn. CHAIN ma potem wybrany ten sam krok, a START gra od początku tego kroku.
+- **Zakres taktów:** przytrzymaj takt i przesuń palec, użyj Shift + strzałek albo pól FROM i TO.
+- **JOB** otwiera PATTERN / JOB z tym zakresem. Takty utworu są przeliczane na takty patternu, więc zakres musi leżeć w jednym
+  kroku; gdy pattern jest krótszy od zakresu albo zakres przechodzi do następnego powtórzenia, JOB dostaje cały pattern.
+  Zmiana działa wszędzie, gdzie ten pattern gra.
+- **Pola u góry:** PART, BAR, FROM, TO, MUTE i VIEW można zmieniać. STEP i PATTERN tylko pokazują krok i długość patternu.
 
 ### Ekran FILES (zakładka SYSTEM) i karta SD
 
@@ -499,6 +514,9 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | SONG: krok | wybór, drugie dotknięcie = chain gra od niego | wybór i menu |
 | SONG: przesunięcie palcem po krokach | w górę / w dół = rząd | – |
 | SONG: START, ADD | chain od wybranego kroku; dodaj sekcję z SECTIONS | – |
+| TRACKS: takt | wybór, drugie dotknięcie = PATTERN | i przesunięcie: zakres taktów |
+| TRACKS: przesunięcie palcem | w bok = strona taktów, w górę / w dół = bank partii | – |
+| TRACKS: pole BARS | następna strona | poprzednia strona |
 | UNDO | cofnij | ponów |
 | MENU | otwórz / zamknij menu | – |
 | BACK | zamknij pytanie, menu albo warstwę, potem wróć do PLAY | – |

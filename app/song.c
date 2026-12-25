@@ -126,6 +126,9 @@ void song_page(int dir)
 
 void song_end(int dir) { choose(dir < 0 ? 0 : count()); }
 
+int  song_selected(void) { fix(); return sel; }
+void song_select(int step) { choose(step); }
+
 void song_pick(int tile) { choose(first + tile); }
 
 /* the chain goes to the chosen step */

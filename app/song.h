@@ -19,6 +19,8 @@ void song_move(int dx, int dy);                 /* arrows: step, row of 8 */
 void song_page(int dir);                        /* 40 steps */
 void song_end(int dir);                         /* first (-1) or the free place after the last (+1) */
 void song_tap(int tile);                        /* choose, the second time: the chain goes there */
+int  song_selected(void);                       /* the chosen step; chain_count = the free place */
+void song_select(int step);
 void song_pick(int tile);                       /* only choose */
 
 bool song_start(void);                          /* START; true: start playing */
