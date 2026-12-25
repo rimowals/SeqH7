@@ -22,6 +22,7 @@ set(SHARED_SRC
     ${ROOT}/app/parts.c
     ${ROOT}/app/song.c
     ${ROOT}/app/tracks.c
+    ${ROOT}/app/encoder.c
     ${ROOT}/app/mapping.c
     ${ROOT}/app/pattern.c
     ${ROOT}/app/sounds.c

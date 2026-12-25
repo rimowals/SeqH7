@@ -522,6 +522,38 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | BACK | zamknij pytanie, menu albo warstwę, potem wróć do PLAY | – |
 | pozycja, urządzenia, pozostałe zakładki | „Coming soon” | – |
 
+### Enkoder
+
+Enkoder z przyciskiem obsługuje cały ekran bez dotyku. Ramka chodzi po tych samych miejscach, których używa palec:
+
+| Poziom | Obrót | Naciśnięcie | Przytrzymanie (0,6 s) |
+|---|---|---|---|
+| obszar: górna belka, pola, środek, prawa kolumna, zakładki | następny obszar | wejście | BACK |
+| wiersz (gdy miejsc jest ponad 20, np. partie, tabela, chain) | następny wiersz, na końcu następna strona | wejście | obszary |
+| miejsce | następne miejsce | jak dotknięcie; na polu i na tempie: zmiana wartości | poziom wyżej |
+| wartość (biała ramka) | zmiana, szybki obrót ×4 | koniec | koniec |
+
+- **ROLL:** obrót przesuwa kursor w czasie, po naciśnięciu wybiera wysokość, a następne naciśnięcie wstawia albo usuwa nutę.
+- **TRACKS:** obrót wybiera partię, po naciśnięciu takt, a następne naciśnięcie otwiera pattern. Zakres taktów: pola FROM i TO.
+- **LIST:** obrót wybiera zdarzenie, naciśnięcie przechodzi do jego pól.
+- **Menu, listy i pytania:** obrót wybiera, naciśnięcie wykonuje, przytrzymanie zamyka. Pytanie zaczyna się na CANCEL.
+- Pasek na dole mówi, co enkoder teraz robi. Dotknięcie ekranu chowa ramkę, a pierwszy obrót albo naciśnięcie tylko ją pokazuje.
+- W symulatorze enkoderem jest kółko myszy, a jego przyciskiem środkowy przycisk.
+
+**Podłączenie** (EC11 albo KY-040, złącze Arduino):
+
+| Enkoder | Płytka |
+|---|---|
+| A (CLK) | D3 = PD12 (TIM4_CH1) |
+| B (DT) | D5 = PD13 (TIM4_CH2) |
+| przycisk (SW) | D4 = PF2 |
+| masa (GND, w EC11 też drugi styk przycisku) | GND |
+| + (tylko KY-040) | **3,3 V**, nie 5 V |
+
+Piny mają włączone podciąganie, więc sam EC11 nie potrzebuje rezystorów. Gdy obrót działa odwrotnie, zamień A z B albo przestaw
+`ENC_REVERSED` (teraz 1) w `port_stm32/seq_app.c`; gdy trzeba obrócić o dwa ząbki na jeden krok, ustaw tam `ENC_COUNTS` na 2.
+Jeśli MIDI shield ma własne przyciski na D2–D4, przycisk na D4 działa też jak przycisk enkodera.
+
 ### Klawiatura
 
 | Klawisz | Funkcja |

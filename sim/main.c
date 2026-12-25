@@ -87,6 +87,15 @@ void     *board_memory(uint32_t n)
     if (!mem) mem = calloc(1, n);
     return mem;
 }
+static int  wheel;                          /* the mouse wheel is the encoder, its button too */
+static bool wheel_down;
+int board_encoder(bool *pressed)
+{
+    int d = wheel / WHEEL_DELTA;
+    wheel -= d * WHEEL_DELTA;
+    *pressed = wheel_down;
+    return d;
+}
 uint32_t  board_millis(void)   { return (uint32_t)GetTickCount64(); }
 uint16_t *board_fb(void)       { return fb; }
 void      board_fb_flush(void) { fb_dirty = true; }
@@ -859,6 +868,17 @@ static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         }
         return 0;
     }
+    case WM_MOUSEWHEEL:                     /* towards you = clockwise, like going down a page */
+        wheel -= (short)HIWORD(wp);
+        return 0;
+    case WM_MBUTTONDOWN:
+        wheel_down = true;
+        SetCapture(w);
+        return 0;
+    case WM_MBUTTONUP:
+        wheel_down = false;
+        ReleaseCapture();
+        return 0;
     case WM_MOUSEMOVE:
         if (finger_down) finger_at(lp);
         return 0;
@@ -868,7 +888,7 @@ static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
         ReleaseCapture();                   /* WM_CAPTURECHANGED follows */
         return 0;
     case WM_CAPTURECHANGED:
-        button_down = false;
+        button_down = wheel_down = false;
         if (finger_down) {
             finger_down = false;
             app_poll();
