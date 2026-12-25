@@ -495,7 +495,10 @@ patterny, partie (port, kanał, INIT, transpozycja, mute), metrum, tempo, tryb z
 - **SAVE AS** zapisuje kopię z następnym numerem, np. „Bossa 02”. Nazwy wpisywać się jeszcze nie da.
 - **OPEN** zatrzymuje granie, a gdy utwór gra albo są niezapisane zmiany, najpierw pyta. Samo mute nie liczy się jako zmiana.
 - **DELETE** po potwierdzeniu kasuje plik razem z `.bak`.
-- NEW, IMPORT, EXPORT, RENAME, COPY i pozostałe widoki poza MAPPING: „Coming soon”.
+- **NEW** (też MENU na PLAY i FILES → „New empty project”) zakłada pusty projekt: 8 partii (Drums na kanale 10, pozostałe na 2–8),
+  jedna sekcja 4 takty, 4/4, 120 BPM, bez patternów. Gdy utwór gra albo są niezapisane zmiany, najpierw pyta. Plik „New project”
+  powstaje dopiero po SAVE i nigdy nie zastępuje innego. Działa też bez karty.
+- IMPORT, EXPORT, RENAME, COPY i pozostałe widoki poza MAPPING: „Coming soon”.
 
 Po włączeniu otwiera się ostatnio używany projekt i czeka na start. Bez karty gra wbudowane demo.
 Wyjęcie karty nie przerywa grania. Nowa wersja powstaje obok starej (`.tmp`), jest odczytywana do sprawdzenia i dopiero

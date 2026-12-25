@@ -205,7 +205,7 @@ static int diff(const uint16_t *a, const uint16_t *b)
 static void check_screen(const char *name)
 {
     poll(10);                               /* show the last command */
-    while (ms + 10u - act_at >= 50u) poll(10);
+    while (ms + 10u - act_at >= 50u || (ms + 10u) / 50u != (ms - 10u) / 50u) poll(10);      /* nothing blinks in between */
     redirect = true;                        /* same state, 10 ms later, into a third buffer */
     ui_invalidate();
     ms += 10u;
@@ -607,6 +607,24 @@ static void test_projects(void)
     app_init(); run(20); SAYS("Opened: Bossa 02");
     seq_engine_status(&st);
     CHECK(!st.running && app_tempo() == tempo && app_track_count() == 12, "opened after power-up");
+
+    /* a new empty project: from MENU on PLAY and from FILES, it asks when something would be lost */
+    cmd(CTL_TEMPO_DELTA, 700);
+    tap(660, 450); check_screen("15-menu-new"); resync(); tap(500, 140); run(5); check_screen("16-new-confirm"); resync();
+    key(0x28, 0); key(0x29, 0); run(20); CHECK(app_track_count() == 12, "not without Delete");
+    tap(660, 450); tap(500, 140); key(0x4C, 0); run(20); SAYS("New project: empty, SAVE makes the file");
+    const seq_song_t *g = edit_song();
+    CHECK(app_track_count() == 8 && g->section_count == 1 && g->chain_count == 0 && g->tempo_count == 0 && app_tempo() == 12000 && g->parts[0].channel == 9, "it is empty");
+    for (int p = 0; p < 8; p++) CHECK(g->sections[0].pattern[p] == NULL, "no pattern in part %d", p + 1);
+    CHECK(edit_undo_map(-1) == NULL, "nothing to undo");
+    run(2500); check_screen("17-new"); resync();
+    CHECK(projects_list() == 1, "no file yet");
+    key(0x2C, 0); run(20); tap(440, 20); tap(660, 190); run(5); key(0x28, 0); run(20); SAYS("New project: empty, SAVE makes the file");      /* it played: asks */
+    seq_engine_status(&st); CHECK(!st.running, "stopped");
+    key(0x16, 0x01); SAYS("Saved: New project");
+    tap(660, 190); run(20); SAYS("New project 01: empty, SAVE makes the file");
+    app_init(); run(20); SAYS("Opened: New project"); CHECK(app_track_count() == 8, "opened again");
+    projects_delete("New project"); projects_set_last("Bossa 02");
     card_state = STORAGE_NO_CARD;
 }
 
