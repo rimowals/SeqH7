@@ -23,6 +23,7 @@
 #include "demo_pattern.h"
 #include "song.h"
 #include "tracks.h"
+#include "control.h"
 #include "encoder.h"
 #include "song_edit.h"
 
@@ -1997,7 +1998,7 @@ static void test_tracks_screen(void)
     run(20);
     seq_engine_status(&st);
     if (st.running) { key(0x2C, 0); run(5); }
-    tap(312, 450); tap(750, 180); SAYS("CONTROL: Coming soon");
+    tap(312, 450); tap(750, 274); SAYS("CHORDS: Coming soon");
     tap(750, 226); run(2500); check_screen("d0-tracks-empty"); resync();
     CHECK(ui_hit(300, 200, &arg) == UI_TRACK && arg == 1, "TRACKS is open");
     tap(300, 200); key(0x4F, 0); key(0x28, 0); SAYS("TRACKS: the chain is empty");
@@ -2111,6 +2112,129 @@ static void push_long(void) { enc_button(true); poll(ENCODER_HOLD_MS); enc_butto
 static ui_model_t *enc_now(void) { static ui_model_t m; memset(&m, 0, sizeof m); m.pat_cursor = pattern_edits(); encoder_model(&m); return &m; }
 #define HINT(text) CHECK(enc_now()->hint && strstr(enc_now()->hint, text), "hint: %s", enc_now()->hint ? enc_now()->hint : "-")
 static ui_target_t under(int *arg) { ui_focus_t f = enc_now()->focus; return ui_hit(f.x + f.w / 2, f.y + f.h / 2, arg); }
+
+/* SONG / CONTROL: the same chain, tempo changes */
+static ui_model_t *control_now(void)
+{
+    static ui_model_t m;
+    memset(&m, 0, sizeof m);
+    control_model(&m);
+    return &m;
+}
+#define CFIELD(i, text) CHECK(strcmp(control_now()->song_value[i], text) == 0, "field %d: %s", i, control_now()->song_value[i])
+static unsigned tempo_now(void) { seq_status_t st; seq_engine_status(&st); return st.tempo_x100; }
+
+static void test_control_screen(void)
+{
+    seq_status_t st;
+    int arg;
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(20);
+    seq_engine_status(&st);
+    if (st.running) { key(0x2C, 0); run(5); }
+    unsigned base = app_tempo();
+    tap(312, 450); tap(750, 180); run(2500); check_screen("f0-control-empty"); resync();
+    CHECK(ui_hit(300, 160, &arg) == UI_CONTROL && arg == 0, "CONTROL is open");
+    tap(300, 160); SAYS("CONTROL: the chain is empty");
+    key(0x28, 0); key(0x4C, 0); key(0x4F, 0); key(0x4D, 0); key(0x57, 0); field_to(CONTROL_P_TEMPO, 3); tap(750, 370); SAYS("CONTROL: the chain is empty");
+    CHECK(edit_song()->tempo_count == 0, "nothing made");
+    CHECK(edit_chain_insert(0, 0, 1) && edit_chain_insert(1, 1, 2) && edit_chain_insert(2, 3, 1), "a chain");
+    app_edited(); run(5);
+    const seq_song_t *g = edit_song();
+    uint32_t len = seq_song_bar_ticks(g);
+    int intro = SEC(0)->bars, verse = SEC(1)->bars, all = intro + 2 * verse + SEC(3)->bars;
+    CHECK(control_now()->track_total == all && control_now()->track_from == 0, "%d bars", control_now()->track_total);
+
+    /* touch: choose a bar, again: a change there; the field changes it as one undo step */
+    tap(TX(5), 160); CFIELD(CONTROL_P_BAR, "6"); CFIELD(CONTROL_P_BEAT, "1"); CFIELD(CONTROL_P_CHANGE, "—/0"); CFIELD(CONTROL_P_STEP, "2 Verse");
+    CHECK(edit_song()->tempo_count == 0, "only chosen");
+    tap(TX(5), 160); CHECK(edit_song()->tempo_count == 1 && edit_song()->tempos[0].tempo_x100 == base, "a change, the same tempo");
+    CFIELD(CONTROL_P_CHANGE, "1/1");
+    run(3000);
+    field_to(CONTROL_P_FINE, 25); field_to(CONTROL_P_TEMPO, -20); field_to(CONTROL_P_TEMPO, -10);
+    CHECK(edit_song()->tempos[0].tempo_x100 == base - 3000 + 25, "%u", edit_song()->tempos[0].tempo_x100);
+    CHECK(edit_song()->tempos[0].step == 1 && edit_song()->tempos[0].pass == 1 && edit_song()->tempos[0].bar == 5 - intro, "its place");
+    key(0x1D, 0x01); run(5); CHECK(edit_song()->tempos[0].tempo_x100 == base, "one undo step");
+    key(0x1C, 0x01); run(5); CHECK(edit_song()->tempos[0].tempo_x100 == base - 2975, "redo");
+    CHECK(app_tempo() == base, "the tempo of the project stays");
+
+    /* keys: beat, a new change by + -, DELETE, from change to change */
+    key(0x4F, 0); key(0x4F, 0); key(0x4F, 0x02); key(0x4F, 0x02); CFIELD(CONTROL_P_BAR, "8"); CFIELD(CONTROL_P_BEAT, "3");
+    key(0x57, 0x02); CHECK(edit_song()->tempo_count == 2 && edit_song()->tempos[1].beat == 2 && edit_song()->tempos[1].tempo_x100 == base - 1975, "+10 BPM");
+    key(0x4F, 0x02); key(0x4F, 0x02); CFIELD(CONTROL_P_BAR, "9"); CFIELD(CONTROL_P_BEAT, "1");
+    key(0x52, 0); CFIELD(CONTROL_P_CHANGE, "2/2"); key(0x52, 0); CFIELD(CONTROL_P_CHANGE, "1/2");
+    key(0x52, 0); SAYS("TEMPO: no change before this place");
+    key(0x4A, 0); key(0x51, 0); CFIELD(CONTROL_P_BAR, "6"); key(0x51, 0); CFIELD(CONTROL_P_BAR, "8");
+    tap(TX(12), 160); field_to(CONTROL_P_TEMPO, 40);
+    run(3000); check_screen("f1-control"); resync();
+    field_list(CONTROL_P_VIEW, 0); run(2500); check_screen("f2-control-16"); resync();
+    field_list(CONTROL_P_VIEW, 2); run(2500); check_screen("f3-control-64"); resync();
+    field_list(CONTROL_P_VIEW, 1);
+    tap(TX(7), 160); CFIELD(CONTROL_P_BEAT, "3");               /* the change in that bar */
+    hold(TX(7), 160, 650); up(); run(5); check_screen("f4-control-menu"); resync(); tap(500, 80);
+    SAYS("TEMPO: change at bar 8 beat 3 deleted"); CHECK(edit_song()->tempo_count == 2, "2 left");
+    tap(TX(12), 160); tap(750, 370); SAYS("TEMPO: change at bar 13 beat 1 deleted");
+    tap(750, 370); CHECK(edit_song()->tempo_count == 2 && edit_song()->tempos[1].tempo_x100 == base - 2975, "ADD: the tempo that rules there");
+    field_to(CONTROL_P_TEMPO, 50);
+    tap(300, 210); tap(300, 262); SAYS("SECTIONS: change them in CHAIN"); tap(300, 310); SAYS("CHORDS: Coming soon"); tap(48, 80); SAYS("TRACK: only TEMPO can be changed now, the others: Coming soon");
+
+    /* it plays */
+    tap(TX(0), 262); tap(750, 320);
+    while (seq_engine_status(&st), !st.running) run(1);
+    CHECK(tempo_now() == base && !st.tempo_own, "the beginning");
+    for (uint32_t i = 0; i < 40u * len && control_now()->track_play < 5; i++) ticks(1);
+    ticks(1);      /* fills come between */
+    CHECK(tempo_now() == base - 2975, "bar 6: %u", tempo_now());
+    run(300); check_screen("f5-control-play"); resync();
+    cmd(CTL_TEMPO_DELTA, 500); run(5); CHECK(tempo_now() == base - 2475 && app_tempo() == base && edit_song()->tempos[0].tempo_x100 == base - 2975, "by hand: only now: %u %u", tempo_now(), app_tempo());
+    for (uint32_t i = 0; i < 40u * len && control_now()->track_play < 12; i++) ticks(1);
+    ticks(1);
+    CHECK(tempo_now() == base + 2025, "bar 13: %u", tempo_now());
+    key(0x2C, 0); run(5); CHECK(tempo_now() == base, "stopped: %u, not %u", tempo_now(), base);
+    cmd(CTL_TEMPO_DELTA, 100); run(5); CHECK(app_tempo() == base + 100, "the project again");
+    cmd(CTL_TEMPO_DELTA, -100); run(5);
+
+    /* CHAIN shows it */
+    key(0x29, 0); run(5);
+    CHECK(ui_hit(100, 140, &arg) == UI_CHAIN_STEP, "CHAIN");
+    tap(312, 140); tap(48 + 88 * SONG_P_TEMPO, 80); SAYS("TEMPO: the tempo where the step begins, change it in CONTROL");
+
+    /* the encoder: bar, beat, press: a change and its tempo */
+    tap(750, 180); tap(TX(1), 160); run(5);
+    enc(1); push(); HINT("encoder: bar");
+    enc(2); CFIELD(CONTROL_P_BAR, "4"); push(); enc(1); CFIELD(CONTROL_P_BEAT, "2");
+    run(3000); check_screen("f6-control-enc"); resync();
+    int n = edit_song()->tempo_count;
+    push(); CHECK(edit_song()->tempo_count == n + 1, "a change"); HINT("change, quick");
+    enc(-3); CHECK(edit_song()->tempos[0].tempo_x100 == base - 300 && edit_song()->tempos[0].beat == 1, "%u", edit_song()->tempos[0].tempo_x100);
+    CHECK(under(&arg) == UI_PARAM && arg == CONTROL_P_TEMPO, "on its field");
+    push(); push_long(); key(0x1D, 0x01); run(5);
+
+    /* any keys and touches, the chain changes under it */
+    unsigned r = 9;
+    static const uint8_t keys[] = { 0x4F, 0x50, 0x51, 0x52, 0x4B, 0x4E, 0x4A, 0x4D, 0x2E, 0x2D, 0x2F, 0x30, 0x28, 0x4C, 0x57, 0x56, 0x2C };
+    for (int i = 0; i < 3000; i++) {
+        r = r * 1103515245u + 12345u;
+        unsigned v = r >> 16;
+        if (v % 23 == 0) { if (edit_chain_delete(0)) app_edited(); }
+        else if (v % 19 == 0) { if (edit_chain_insert(0, (uint8_t)(v & 1), (uint8_t)(1 + v % 9))) app_edited(); }
+        else if (v % 29 == 0) key(v & 256 ? 0x1D : 0x1C, 0x01);
+        else if (v % 5 == 0) tap(10 + (int)(v % 690), 142 + (int)(v / 3 % 258));
+        else key(keys[v % sizeof keys], v & 256 ? 0x02 : 0);
+        run(1);
+        ui_model_t *t = control_now();
+        int total = t->track_total ? t->track_total : 1;
+        if (ui_hit(300, 160, &arg) != UI_CONTROL || t->track_from < 0 || t->track_from >= total || t->track_first >= total || t->control_beat >= 4
+            || seq_song_validate(edit_song(), NULL) != SEQ_OK) { CHECK(0, "step %d: out of the chain", i); break; }
+        for (int k = 0; k < t->tempo_changes; k++) if (t->tempos[k].bar >= t->track_total) { CHECK(0, "a change after the end"); break; }
+    }
+    check_screen("f9-control-random"); resync();
+    if (seq_engine_running()) key(0x2C, 0);
+    key(0x29, 0); key(0x29, 0); run(5);
+}
+
 
 static void test_encoder(void)
 {
@@ -2382,6 +2506,7 @@ int main(int argc, char **argv)
     test_chain_screen();
     test_chain_bar();
     test_tracks_screen();
+    test_control_screen();
     test_encoder();
     test_mapping_screen();
     card_state = STORAGE_NO_CARD;

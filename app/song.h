@@ -21,6 +21,13 @@ void song_end(int dir);                         /* first (-1) or the free place 
 void song_tap(int tile);                        /* choose, the second time: the chain goes there */
 int  song_selected(void);                       /* the chosen step; chain_count = the free place */
 void song_select(int step);
+/* Places in the chain, bars from 0 at its beginning; pass: 1.. repeat of the step, bar: in the section. */
+typedef struct { int step, start, pass, bar; uint8_t section; } song_place_t;       /* start: the first bar of the step */
+int  song_bars(void);
+int  song_first_bar(int step);
+bool song_place(int bar, song_place_t *p);      /* false: the chain is empty or ends before */
+int  song_play_bar(void);                       /* the bar that plays, -1 = the chain does not */
+
 void song_pick(int tile);                       /* only choose */
 
 bool song_start(void);                          /* START; true: start playing */

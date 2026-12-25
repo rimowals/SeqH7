@@ -2,6 +2,7 @@
  * encoder.c - see encoder.h.
  */
 #include "encoder.h"
+#include "control.h"
 
 #define DEBOUNCE_MS  20u
 #define FAST_MS      30u            /* detents closer than this are a quick turn */
@@ -35,7 +36,7 @@ static int group_of(ui_target_t t)
     case UI_PARAM: case UI_CORNER:
         return G_FIELDS;
     case UI_NEXT: case UI_SECTION: case UI_CELL: case UI_LAYER_PART: case UI_FILE: case UI_MAP: case UI_PART_CELL:
-    case UI_ROLL: case UI_STEP: case UI_LIST_ROW: case UI_JOB: case UI_SOUND_GROUP: case UI_CHAIN_STEP: case UI_TRACK: case UI_CONFIRM:
+    case UI_ROLL: case UI_STEP: case UI_LIST_ROW: case UI_JOB: case UI_SOUND_GROUP: case UI_CHAIN_STEP: case UI_TRACK: case UI_CONTROL: case UI_CONFIRM:
         return G_WORK;
     case UI_PART: case UI_BAR_STEP: case UI_BAR_PAGE: case UI_SECTION_OP: case UI_PART_OP: case UI_MAP_ACTION: case UI_EXECUTE:
     case UI_LIST_BUTTON: case UI_KEY: case UI_SOUND: case UI_FILE_PAGE: case UI_FILE_ACTION:
@@ -50,7 +51,7 @@ static int group_of(ui_target_t t)
     }
 }
 
-static bool has_cursor(ui_target_t t) { return t == UI_ROLL || t == UI_TRACK || t == UI_LIST_ROW; }
+static bool has_cursor(ui_target_t t) { return t == UI_ROLL || t == UI_TRACK || t == UI_CONTROL || t == UI_LIST_ROW; }
 
 /* the places of area g */
 static int find(int g)
@@ -221,6 +222,14 @@ static void press(uint32_t now)
             level = PLACES;
             break;
         }
+        if (p.target == UI_CONTROL && axis == 1) {
+            if (!encoder_do_cursor_press(p.target, axis)) break;
+            group = G_FIELDS;               /* there is a change now: its tempo */
+            at[group] = CONTROL_P_TEMPO;
+            encoder_do_tap(UI_PARAM, CONTROL_P_TEMPO);
+            level = VALUE;
+            break;
+        }
         axis = encoder_do_cursor_press(items[0].target, axis) ? 1 : 0;
         break;
     }
@@ -308,6 +317,7 @@ void encoder_model(ui_model_t *m)
     case CURSOR:
         m->hint = p->target == UI_LIST_ROW ? "encoder: event | press: its fields | hold: areas"
                 : p->target == UI_TRACK ? (axis ? "encoder: bar | press: PATTERN | hold: part" : "encoder: part | press: then bars | hold: areas")
+                : p->target == UI_CONTROL ? (axis ? "encoder: beat | press: a tempo change there | hold: bar" : "encoder: bar | press: then beat | hold: areas")
                 : !m->pat_cursor ? "encoder: bars | hold: areas"
                 : axis ? "encoder: pitch | press: note on, off | hold: time" : "encoder: time | press: then pitch | hold: areas";
         break;
