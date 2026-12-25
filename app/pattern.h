@@ -41,6 +41,7 @@ void pattern_delete(void);
 
 /* The view JOB: what is done to a range of bars */
 bool pattern_jobs(void);                        /* it is open */
+void pattern_job_range(int first, int last);    /* open it with these bars, from 0 */
 void pattern_job(int i);                        /* choose one of job_kind_t */
 void pattern_job_move(int dx, int dy);
 void pattern_execute(void);

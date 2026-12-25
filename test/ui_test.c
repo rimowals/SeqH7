@@ -8,6 +8,7 @@
 #include <string.h>
 #include <stdlib.h>
 #include "app.h"
+#include "app_priv.h"
 #include "board.h"
 #include "gfx.h"
 #include "ui.h"
@@ -21,6 +22,7 @@
 #include "pattern.h"
 #include "demo_pattern.h"
 #include "song.h"
+#include "tracks.h"
 #include "song_edit.h"
 
 #define BAR (4u * SEQ_PPQN)
@@ -1969,6 +1971,134 @@ static void test_chain_screen(void)
     key(0x29, 0); run(5);
 }
 
+/* SONG / TRACKS: Intro 4 bars, Verse 8 bars twice, Bridge */
+static ui_model_t *tracks_now(void)
+{
+    static ui_model_t m;
+    memset(&m, 0, sizeof m);
+    tracks_model(&m);
+    return &m;
+}
+#define TX(bar) (96 + 19 * (bar) + 9)      /* the middle of a bar on the first page of 32 */
+#define TY(row) (140 + 33 * (row) + 16)
+#define FIELD(i, text) CHECK(strcmp(tracks_now()->song_value[i], text) == 0, "field %d: %s", i, tracks_now()->song_value[i])
+
+static void test_tracks_screen(void)
+{
+    seq_status_t st;
+    int arg;
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10));
+    run(20);
+    seq_engine_status(&st);
+    if (st.running) { key(0x2C, 0); run(5); }
+    tap(312, 450); tap(750, 180); SAYS("CONTROL: Coming soon");
+    tap(750, 226); run(2500); check_screen("d0-tracks-empty"); resync();
+    CHECK(ui_hit(300, 200, &arg) == UI_TRACK && arg == 1, "TRACKS is open");
+    tap(300, 200); key(0x4F, 0); key(0x28, 0); SAYS("TRACKS: the chain is empty");
+    tap(750, 370); SAYS("JOB: the chain is empty");
+    tap(750, 320); SAYS("CHAIN is empty: choose a section in SECTIONS, then ADD");
+
+    CHECK(edit_chain_insert(0, 0, 1) && edit_chain_insert(1, 1, 2) && edit_chain_insert(2, 3, 1), "a chain");
+    app_edited(); run(5);
+    const seq_song_t *g = edit_song();
+    int all = SEC(0)->bars + 2 * SEC(1)->bars + SEC(3)->bars;
+    CHECK(tracks_now()->track_total == all, "%d bars", tracks_now()->track_total);
+    /* what is shown is what is in the patterns, in every bar and each view */
+    uint32_t len = seq_song_bar_ticks(g);
+    for (int v = 0; v < 3; v++) {
+        tracks_choose(TRACKS_P_VIEW, v);
+        tracks_move(0, -99, false);
+        ui_model_t *m = tracks_now();
+        for (int r = 0; r < 8; r++) for (int b = 0; b < m->track_bars; b++) {
+            int k = b < 4 ? 0 : b < 20 ? 1 : 2, at = b < 4 ? b : b < 20 ? (b - 4) % 8 : b - 20;
+            const seq_clip_t *c = b < all ? g->sections[g->chain[k].section].pattern[r] : NULL;
+            uint8_t hits = 0;
+            for (int e = 0; c && e < c->count; e++)
+                for (uint32_t t = c->events[e].tick; t < (uint32_t)(at + 1) * len; t += c->length)
+                    if (t >= (uint32_t)at * len && (c->events[e].status & 0xF0) == 0x90 && c->events[e].d2) hits |= (uint8_t)(1u << ((t - (uint32_t)at * len) * 4 / len));
+            CHECK(m->tracks[r][b].pattern == (c != NULL) && m->tracks[r][b].hits == hits, "part %d bar %d: %x, not %x", r + 1, b + 1, m->tracks[r][b].hits, hits);
+        }
+    }
+    tracks_choose(TRACKS_P_VIEW, 1);
+
+    /* choose, a range by a held finger, by Shift and by the fields */
+    int row = 0;
+    while (row < 7 && !SEC(1)->pattern[row]) row++;
+    tap(TX(5), TY(row)); FIELD(TRACKS_P_BAR, "6"); FIELD(TRACKS_P_STEP, "2 Verse");
+    hold(TX(5), TY(row), 650); down(0, TX(7), TY(row)); SAYS("Bars 6–8");
+    up(); run(5); FIELD(TRACKS_P_FROM, "6"); FIELD(TRACKS_P_TO, "8");
+    run(2500); check_screen("d1-tracks"); resync();
+    key(0x4F, 0x02); FIELD(TRACKS_P_TO, "9"); FIELD(TRACKS_P_FROM, "6");
+    key(0x4F, 0); FIELD(TRACKS_P_FROM, "10");
+    field_to(TRACKS_P_FROM, -4); FIELD(TRACKS_P_FROM, "6"); FIELD(TRACKS_P_TO, "10");
+    field_to(TRACKS_P_TO, -8); FIELD(TRACKS_P_FROM, "2"); FIELD(TRACKS_P_TO, "2");
+    tap(48 + 88 * TRACKS_P_STEP, 80); SAYS("STEP: the step of the chain at this bar, change it in CHAIN");
+    field_list(TRACKS_P_VIEW, 0); FIELD(TRACKS_P_VIEW, "16 bar");
+    run(2500); check_screen("d2-tracks-16"); resync();
+    tap(750, 80); run(2); CHECK(tracks_now()->track_first == 16, "the next page");
+    field_list(TRACKS_P_VIEW, 1); FIELD(TRACKS_P_VIEW, "32 bar");
+    field_list(TRACKS_P_MUTE, 1); CHECK(seq_engine_muted((uint8_t)row), "muted");
+    run(2500); check_screen("d3-tracks-mute"); resync();
+    field_list(TRACKS_P_MUTE, 0); CHECK(!seq_engine_muted((uint8_t)row), "plays again");
+
+    /* JOB gets the bars of the pattern: bar 14 is bar 2 of the second Verse */
+    int bars = (int)(SEC(1)->pattern[row]->length / len), a = 9 % 8 % bars;
+    tap(TX(1), TY(row)); hold(TX(3), TY(row), 650); down(0, TX(4), TY(row)); up(); run(5);
+    tap(750, 370); SAYS("JOB: choose bars of one step");
+    tap(TX(13), TY(row)); tap(750, 370); run(5);
+    CHECK(pattern_jobs() && ui_hit(100, 140, &arg) != UI_TRACK, "JOB is open");
+    uint8_t s, p;
+    sections_selected(&s, &p);
+    CHECK(s == 1 && p == row, "Verse and the part: %u %u", s, p);
+    ui_model_t m;
+    memset(&m, 0, sizeof m); pattern_model(&m);
+    CHECK(strstr(app_message(), "it changes everywhere it plays") && atoi(app_message() + 9) == a + 1, "bar %d: %s", a + 1, app_message());
+    run(2500); check_screen("d4-tracks-job"); resync();
+    pattern_view(UI_PV_ROLL);
+
+    /* back: the same bar; again = the pattern, BACK goes to CHAIN with the step */
+    tap(312, 450); tap(750, 226); run(5); FIELD(TRACKS_P_BAR, "14");
+    tap(TX(13), TY(row)); run(5); CHECK(ui_hit(300, 200, &arg) != UI_TRACK, "PATTERN");
+    tap(312, 450); tap(750, 226); run(5); key(0x4D, 0); key(0x29, 0); run(5);
+    memset(&m, 0, sizeof m); song_model(&m);
+    CHECK(ui_hit(100, 140, &arg) == UI_CHAIN_STEP && m.chain_sel == 2, "CHAIN has step 3: %d", m.chain_sel);
+
+    /* it plays: START from the step under the cursor, the green bar */
+    tap(750, 226); tap(TX(5), TY(row)); tap(750, 320); SAYS("Play: Verse");
+    seq_engine_status(&st);
+    while (seq_engine_status(&st), !st.running) run(1);
+    CHECK(tracks_now()->track_play == 4, "bar 5 plays: %d", tracks_now()->track_play + 1);
+    run((unsigned)(len * 2)); 
+    seq_engine_status(&st);
+    CHECK(tracks_now()->track_play == 4 + (st.chain_pass - 1) * 8 + (int)(st.section_pos / st.bar_len), "it follows");
+    run(300); check_screen("d5-tracks-play"); resync();
+    key(0x2C, 0); run(5);
+    CHECK(tracks_now()->track_play == -1, "stopped");
+
+    /* the parts of the other bank, a chain that gets shorter, any keys and touches */
+    tap(48, 80); down(0, 300, 380); down(0, 300, 300); up(); run(5);
+    CHECK(app_part_bank() == 1 && tracks_now()->track_part >= 8, "parts 9-16");
+    unsigned r = 5;
+    static const uint8_t keys[] = { 0x4F, 0x50, 0x51, 0x52, 0x4B, 0x4E, 0x4A, 0x4D, 0x2E, 0x2D, 0x2F, 0x30 };
+    for (int i = 0; i < 2000; i++) {
+        r = r * 1103515245u + 12345u;
+        unsigned v = r >> 16;
+        if (v % 23 == 0) { if (edit_chain_delete(0)) app_edited(); }
+        else if (v % 19 == 0) { if (edit_chain_insert(0, (uint8_t)(v & 1), (uint8_t)(1 + v % 9))) app_edited(); }
+        else if (v % 5 == 0) { tap(10 + (int)(v % 690), 142 + (int)(v / 3 % 258)); if (!(ui_hit(300, 200, &arg) == UI_TRACK)) { tap(312, 450); tap(750, 226); } }
+        else key(keys[v % sizeof keys], v & 256 ? 0x02 : 0);
+        run(1);
+        ui_model_t *t = tracks_now();
+        int n = t->track_total ? t->track_total : 1;
+        if (t->track_from < 0 || t->track_from > t->track_to || t->track_to >= n || t->track_first >= n || t->track_part >= edit_song()->part_count + 8) { CHECK(0, "step %d: out of the chain", i); break; }
+    }
+    check_screen("d9-tracks-random"); resync();
+    app_show_part_bank(0);
+    key(0x29, 0); key(0x29, 0); run(5);
+}
+
 /* SECTIONS: the bar CHAIN under the table */
 static void test_chain_bar(void)
 {
@@ -2143,6 +2273,7 @@ int main(int argc, char **argv)
     test_select_notes();
     test_chain_screen();
     test_chain_bar();
+    test_tracks_screen();
     test_mapping_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */

@@ -20,6 +20,7 @@
 #include "sections.h"
 #include "parts.h"
 #include "song.h"
+#include "tracks.h"
 #include "pattern.h"
 #include "sounds.h"
 #include "mapping.h"
@@ -141,6 +142,7 @@ void app_edited(void)
     seq_engine_change_song(song, edit_map(), edit_part_map());
     unsaved = true;
     pattern_edited(edit_map(), edit_part_map());
+    tracks_edited();
     /* the instruments get a new sound, volume... at once */
     const uint8_t *moved = edit_part_map();
     for (uint8_t p = 0; p < song->part_count; p++) {
@@ -481,6 +483,7 @@ static void finish_open(void)
     sections_reset();
     parts_reset();
     song_reset();
+    tracks_reset();
     pattern_reset();
     send_all_levels();
     if (screen == UI_SCREEN_SECTION) screen = UI_SCREEN_SECTIONS;
@@ -635,6 +638,7 @@ static int  part_field(int i) { return screen == UI_SCREEN_INIT ? ui_init_row[i]
 static bool on_pattern(void) { return screen == UI_SCREEN_PATTERN; }
 /* a step chosen in the bar of SECTIONS works like one in SONG */
 static bool on_bar(void) { return screen == UI_SCREEN_SECTIONS && song_bar_focus(); }
+static bool on_tracks(void) { return screen == UI_SCREEN_TRACKS; }
 static bool on_song(void) { return screen == UI_SCREEN_SONG || on_bar(); }
 static bool on_sections(void) { return !on_bar() && (screen == UI_SCREEN_SECTIONS || screen == UI_SCREEN_SECTION); }
 
@@ -702,6 +706,7 @@ static void choice_get(int param, int i, ui_menu_item_t *item)
 {
     if (on_parts())        parts_choice(param, i, item);
     else if (on_pattern()) pattern_choice(param, i, item);
+    else if (on_tracks())  tracks_choice(param, i, item);
     else if (on_song())    song_choice(param, i, item);
     else                   sections_choice(param, i, item);
 }
@@ -730,6 +735,10 @@ static bool open_choices(int param)
         choice_count = pattern_choices(param);
         if (choice_count == 0) return false;
         pattern_param(param);
+    } else if (on_tracks()) {
+        choice_count = tracks_choices(param);
+        if (choice_count == 0) return false;
+        tracks_param(param);
     } else if (on_song()) {
         choice_count = song_choices(param);
         if (choice_count == 0) return false;
@@ -776,6 +785,7 @@ static void menu_do(int i)
         i += choice_page * CHOICE_ROWS;
         if (on_parts())        parts_choose(choice, i);
         else if (on_pattern()) pattern_choose(choice, i);
+        else if (on_tracks())  tracks_choose(choice, i);
         else if (on_song())    song_choose(choice, i);
         else                   sections_choose(choice, i);
         return;
@@ -865,7 +875,7 @@ static void back(void)
     if (ask != ASK_NOTHING) answer(false);
     else if (menu_open)     menu_open = false;
     else if (screen == UI_SCREEN_MAPPING && mapping_learning()) mapping_learn(false);
-    else                    show_tab(screen == UI_SCREEN_SECTION ? 1 : screen == UI_SCREEN_INIT ? 4 : screen == UI_SCREEN_MAPPING ? 5 : 0);
+    else                    show_tab(screen == UI_SCREEN_SECTION ? 1 : screen == UI_SCREEN_INIT ? 4 : screen == UI_SCREEN_MAPPING ? 5 : screen == UI_SCREEN_TRACKS ? 3 : 0);
 }
 
 static void open_layer(void)
@@ -1028,6 +1038,31 @@ static void part_key(const struct ctl_cmd *cmd)
     }
 }
 
+/* the pattern under the cursor, or JOB with the chosen bars */
+static void leave_tracks(bool job)
+{
+    if (job ? tracks_job() : tracks_open_pattern()) screen = UI_SCREEN_PATTERN;
+}
+
+static void tracks_key(const struct ctl_cmd *cmd)
+{
+    int v = cmd->value;
+    switch (cmd->action) {
+    case CTL_UP:          tracks_move(-1, 0, false); break;
+    case CTL_DOWN:        tracks_move(1, 0, false); break;
+    case CTL_LEFT:        tracks_move(0, -1, v != 0); break;
+    case CTL_RIGHT:       tracks_move(0, 1, v != 0); break;
+    case CTL_PAGE:        tracks_page(v); break;
+    case CTL_FIRST:       tracks_end(-1); break;
+    case CTL_LAST:        tracks_end(1); break;
+    case CTL_ENTER:       leave_tracks(false); break;
+    case CTL_PARAM:       tracks_next_param(v); break;
+    case CTL_KNOB:        tracks_change(cmd->index, v, VALUE_KNOB); break;
+    case CTL_VALUE_DELTA: tracks_change(-1, v / 100 ? v / 100 : v > 0 ? 1 : -1, VALUE_KEY); break;
+    default:              break;
+    }
+}
+
 static void map_key(const struct ctl_cmd *cmd)
 {
     switch (cmd->action) {
@@ -1055,6 +1090,7 @@ static void key(const struct ctl_cmd *cmd)
     if (on_parts())    { part_key(cmd); return; }
     if (on_pattern())  { pattern_keys(cmd); return; }
     if (on_song())     { song_key(cmd); return; }
+    if (on_tracks())   { tracks_key(cmd); return; }
     if (screen == UI_SCREEN_MAPPING) { map_key(cmd); return; }
     bool play = screen == UI_SCREEN_PLAY;
     switch (cmd->action) {
@@ -1182,9 +1218,14 @@ static void on_tap(ui_target_t target, int arg)
     case UI_VIEW:         if (arg == 0) show_tab(5); else if (arg == 3) screen = UI_SCREEN_MAPPING; else say("%s: Coming soon", ui_view_name[arg]); break;
     case UI_CONFIRM:      answer(arg == 1); break;
     case UI_CHAIN_STEP:   song_tap(arg); break;
-    case UI_SONG_VIEW:    if (arg) say("%s: Coming soon", ui_song_view_name[arg]); break;
-    case UI_SONG_OP:      if (arg) song_add(); else if (song_start()) transport(true); break;
-    case UI_PARAM:        if (on_parts()) parts_param(part_field(arg)); else if (on_pattern()) pattern_param(arg); else if (on_song()) song_param(arg); else sections_param(arg); break;
+    case UI_SONG_VIEW:
+        if (arg == 0)      show_tab(3);
+        else if (arg == 2) { if (!on_tracks()) tracks_open(); screen = UI_SCREEN_TRACKS; }
+        else               say("%s: Coming soon", ui_song_view_name[arg]);
+        break;
+    case UI_TRACK:        touch_point(&x, &y); if (tracks_tap(arg, x)) screen = UI_SCREEN_PATTERN; break;
+    case UI_SONG_OP:      if (arg) { if (on_tracks()) leave_tracks(true); else song_add(); } else if (song_start()) transport(true); break;
+    case UI_PARAM:        if (on_parts()) parts_param(part_field(arg)); else if (on_pattern()) pattern_param(arg); else if (on_tracks()) tracks_param(arg); else if (on_song()) song_param(arg); else sections_param(arg); break;
     case UI_PATTERN_VIEW: pattern_view(arg); break;
     case UI_RULER:        pattern_page(arg < UI_ROLL_COLUMNS / 2 ? -1 : 1); break;
     case UI_ROLL:
@@ -1218,7 +1259,7 @@ static void on_tap(ui_target_t target, int arg)
     case UI_INIT_OP:      parts_do(arg ? PART_NO_SOUND : PART_SEND); break;
     case UI_BAR_STEP:     song_bar_tap(arg); break;
     case UI_BAR_PAGE:     song_bar_page(1); break;
-    case UI_CORNER:       if (screen == UI_SCREEN_SONG) song_page(1); else if (screen == UI_SCREEN_SECTION) sections_page(1); else if (screen == UI_SCREEN_INIT) parts_next(1); else if (on_pattern()) pattern_next_part(1); else set_part_bank(part_bank + 1); break;
+    case UI_CORNER:       if (on_tracks()) tracks_page(1); else if (screen == UI_SCREEN_SONG) song_page(1); else if (screen == UI_SCREEN_SECTION) sections_page(1); else if (screen == UI_SCREEN_INIT) parts_next(1); else if (on_pattern()) pattern_next_part(1); else set_part_bank(part_bank + 1); break;
     case UI_CELL:
         if (on_bar()) { song_bar_leave(); sections_pick(arg / 9, arg % 9); break; }      /* back to the table */
         if (sections_tap(arg / 9, arg % 9)) open_layer();
@@ -1243,6 +1284,12 @@ static bool on_hold(ui_target_t target, int arg)
         (void)pattern_select_hold(x, y);
         return false;                       /* the finger goes on: TOUCH_MOVE draws the frame */
     }
+    case UI_TRACK: {
+        int x, y;
+        touch_point(&x, &y);
+        tracks_mark(arg, x);
+        return false;                       /* the same */
+    }
     case UI_CLICK:        cycle_click_output(); return true;
     case UI_STEP:         pattern_step_accent(arg); return true;
     case UI_LIST_ROW:     if (!pattern_list_tap(arg, -1)) return false; toggle_menu(); return true;
@@ -1255,7 +1302,8 @@ static bool on_hold(ui_target_t target, int arg)
     case UI_PARAM:        return open_choices(on_parts() ? part_field(arg) : arg);
     case UI_CORNER:
         if (screen == UI_SCREEN_SONG)      song_page(-1);
-        else         if (on_pattern())                  pattern_next_part(-1);
+        else if (on_tracks())              tracks_page(-1);
+        else if (on_pattern())             pattern_next_part(-1);
         else if (screen == UI_SCREEN_INIT) parts_next(-1);
         else                               return false;
         return true;
@@ -1292,6 +1340,11 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
             painting = true;
             return true;
         }
+        if (target == UI_TRACK && tracks_marking()) {
+            touch_point(&x, &y);
+            tracks_mark_drag(x);
+            return true;
+        }
         if (target == UI_ROLL && pattern_boxing()) {
             touch_point(&x, &y);
             pattern_select_drag(x, y);
@@ -1307,19 +1360,22 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
     case TOUCH_UP:
         if (target == UI_KEY) pattern_key(arg, false);
         if (pattern_boxing()) pattern_select_end(true);
+        tracks_mark_end();
         return true;
     case TOUCH_SWIPE_Y:
         if (target == UI_ROLL || target == UI_LANE) { pattern_scroll(-6 * steps); return true; }
         if (target == UI_STEP || target == UI_STEP_ROW) { pattern_voices(10 * steps); return true; }
         if (target == UI_SOUND) { parts_sound_page(steps); return true; }
         if (target == UI_CHAIN_STEP) { song_move(0, steps); return true; }
-        if (target != UI_CELL) return false;
+        if (target != UI_CELL && target != UI_TRACK) return false;
+        if (target == UI_TRACK) { set_part_bank(part_bank + steps); return true; }
         song_bar_leave();
         sections_page(steps);
         return true;
     case TOUCH_SWIPE_X:
         if (target == UI_ROLL || target == UI_LANE || target == UI_RULER || target == UI_STEP || target == UI_STEP_ROW) { pattern_page(steps); return true; }
         if (target == UI_BAR_STEP) { song_bar_page(steps); return true; }
+        if (target == UI_TRACK) { tracks_page(steps); return true; }
         if (target != UI_CELL && target != UI_PART_CELL) return false;
         set_part_bank(part_bank + steps);
         return true;
@@ -1327,6 +1383,7 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
         if (target == UI_PARAM) {
             if (on_parts())        parts_change(part_field(arg), steps, VALUE_DRAG);
             else if (on_pattern()) pattern_change(arg, steps, VALUE_DRAG);
+            else if (on_tracks())  tracks_change(arg, steps, VALUE_DRAG);
             else if (on_song())    song_change(arg, steps, VALUE_DRAG);
             else                   sections_change(arg, steps, VALUE_DRAG);
             return true;
@@ -1431,8 +1488,9 @@ static void draw(uint32_t now)
     parts_model(&model);
     pattern_model(&model);
     song_model(&model);
+    if (on_tracks()) tracks_model(&model);
     model.menu = menu_open ? menu : 0;
-    model.menu_title = choice < 0 ? 0 : on_parts() ? parts_choice_title(choice) : on_pattern() ? pattern_choice_title(choice) : on_song() ? song_choice_title(choice) : sections_choice_title(choice);
+    model.menu_title = choice < 0 ? 0 : on_parts() ? parts_choice_title(choice) : on_pattern() ? pattern_choice_title(choice) : on_tracks() ? tracks_choice_title(choice) : on_song() ? song_choice_title(choice) : sections_choice_title(choice);
     model.menu_count = menu_count;
     model.menu_sel = menu_sel;
     model.confirm.title = ask != ASK_NOTHING ? ask_title : 0;
@@ -1481,6 +1539,7 @@ static void setup(const seq_song_t *s)
     sections_reset();
     parts_reset();
     song_reset();
+    tracks_reset();
     sections_layer(false);
     menu_open = false;
     start_soon = SEQ_NONE;

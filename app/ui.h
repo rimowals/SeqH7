@@ -19,7 +19,7 @@
 #define UI_SECTION_ROWS_BAR 4       /* the same with the bar CHAIN under it */
 #define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS } ui_screen_t;
 
 #define UI_CHAIN_TILES 40           /* SONG / CHAIN: 5 rows of 8 steps */
 
@@ -67,6 +67,13 @@ const char *ui_note_name(int note); /* "C4", until the next call */
 #define UI_LIST_W 612               /* then 4 buttons: page up, page down, −, + */
 int ui_list_column(int x);          /* the column of text 0..5 under x */
 typedef struct { char where[16], type[12], value[8], velocity[6], length[12], info[24]; } ui_list_row_t;
+
+/* SONG / TRACKS: 8 parts over the bars of the chain */
+#define UI_TRACK_ROWS  8
+#define UI_TRACK_BARS  64           /* at most on the screen */
+#define UI_TRACK_X     96
+#define UI_TRACK_WIDTH 608
+typedef struct { bool pattern, step; uint8_t hits; } ui_track_bar_t;     /* step: one begins here; hits: bit per quarter with a note */
 
 typedef enum { UI_PV_ROLL = 0, UI_PV_STEPS, UI_PV_LIST, UI_PV_JOB, UI_PV_RECORD, UI_PV_REC, UI_PV_COUNT } ui_pattern_view_t;
 extern const char *const ui_pattern_view_name[UI_PV_COUNT];
@@ -141,6 +148,11 @@ typedef struct {
     bool          chain_bar;        /* SECTIONS: 8 steps under the table */
     bool          on_bar;           /* chain_sel is chosen there: the row at the top is of the chain */
     int           bar_first;        /* the step on its first tile */
+    /* SONG / TRACKS, bars from 0; the fields are those below */
+    const ui_track_bar_t (*tracks)[UI_TRACK_BARS];      /* rows of the part bank, from track_first */
+    int           track_first, track_bars, track_total; /* on the left, on the screen, in the chain */
+    int           track_part, track_from, track_to;     /* chosen */
+    int           track_play;       /* -1 = the chain does not play */
     int           song_param;
     const char   *song_label[8];
     char          song_value[8][64];
@@ -217,6 +229,7 @@ typedef enum {
     UI_CHAIN_STEP,                  /* arg: tile 0..UI_CHAIN_TILES-1 */
     UI_SONG_VIEW,                   /* arg: 0 CHAIN, 1 CONTROL, 2 TRACKS, 3 CHORDS */
     UI_SONG_OP,                     /* arg: 0 START, 1 ADD */
+    UI_TRACK,                       /* arg: row 0..7 */
     UI_BAR_STEP,                    /* arg: tile 0..7 of the bar in SECTIONS */
     UI_BAR_PAGE,
     UI_MENU_ITEM,                   /* arg: index */

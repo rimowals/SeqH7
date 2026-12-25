@@ -1965,6 +1965,15 @@ static clip_job_t job_setup(void)
     return j;
 }
 
+void pattern_job_range(int from, int to)
+{
+    pattern_view(UI_PV_JOB);
+    job.first = from;
+    job.last = to;
+    job.all = false;
+    job_check();
+}
+
 void pattern_job(int i)
 {
     if (i < 0 || i >= JOB_COUNT) return;
