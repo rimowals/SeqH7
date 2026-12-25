@@ -20,6 +20,7 @@ typedef struct {
     char          names[SEQ_MAX_SECTIONS][EDIT_NAME_BYTES];
     char          part_names[SEQ_MAX_PARTS][EDIT_NAME_BYTES];
     seq_step_t    chain[SEQ_MAX_STEPS];
+    seq_tempo_t   tempos[SEQ_MAX_TEMPOS];
     uint8_t       map[SEQ_MAX_SECTIONS];        /* from the version before it in the history */
     uint8_t       parts[SEQ_MAX_PARTS];         /* the same for parts */
     char          label[EDIT_NAME_BYTES + 24u];
@@ -98,6 +99,9 @@ static void copy_version(version_t *v, const seq_song_t *from)
     v->song.chain_count = from->chain_count <= SEQ_MAX_STEPS ? from->chain_count : SEQ_MAX_STEPS;
     if (v->song.chain_count) memcpy(v->chain, from->chain, v->song.chain_count * sizeof v->chain[0]);
     v->song.chain = v->chain;
+    v->song.tempo_count = from->tempo_count <= SEQ_MAX_TEMPOS ? from->tempo_count : SEQ_MAX_TEMPOS;
+    if (v->song.tempo_count) memcpy(v->tempos, from->tempos, v->song.tempo_count * sizeof v->tempos[0]);
+    v->song.tempos = v->tempos;
     identity(v->map, SEQ_MAX_SECTIONS);
     identity(v->parts, SEQ_MAX_PARTS);
     v->label[0] = 0;
@@ -117,6 +121,25 @@ static version_t *begin(void)
 
 static void drop(uint8_t slot) { unused[unused_count++] = slot; }
 
+/* The tempo changes are still at the steps of the current version. */
+static void follow_steps(version_t *v)
+{
+    uint8_t to[SEQ_MAX_STEPS], n = 0;
+    for (uint8_t i = 0; i < current->chain_count; i++) {
+        to[i] = 0;
+        while (to[i] < v->song.chain_count && v->chain[to[i]].id != current->chain[i].id) to[i]++;
+    }
+    for (uint8_t i = 0; i < v->song.tempo_count; i++) {
+        seq_tempo_t t = v->tempos[i];
+        t.step = to[t.step];
+        if (t.step >= v->song.chain_count) continue;
+        uint8_t k = n++;
+        for (; k > 0u && seq_tempo_order(&v->tempos[k - 1u], &t) > 0; k--) v->tempos[k] = v->tempos[k - 1u];
+        v->tempos[k] = t;
+    }
+    v->song.tempo_count = n;
+}
+
 static bool commit(version_t *v, const char *what, const char *name)
 {
     uint8_t steps = 0;                                          /* the chain follows the sections; a step of one deleted goes */
@@ -127,6 +150,7 @@ static bool commit(version_t *v, const char *what, const char *name)
         v->chain[steps++].section = s;
     }
     v->song.chain_count = steps;
+    if (v->song.tempo_count) follow_steps(v);
     if (seq_song_validate(&v->song, NULL) != SEQ_OK) return fail("not possible");
     uint8_t slot = unused[0];
     unused_count--;
@@ -471,6 +495,51 @@ bool edit_chain_loop(bool loop)
     if (v == NULL) return false;
     v->song.chain_loop = loop;
     return commit(v, "end of the chain", "");
+}
+
+/* ---- tempo ------------------------------------------------------------------- */
+
+/* the first change at this place or after it */
+static uint8_t tempo_from(const seq_song_t *s, const seq_tempo_t *place)
+{
+    uint8_t i = 0;
+    while (i < s->tempo_count && seq_tempo_order(&s->tempos[i], place) < 0) i++;
+    return i;
+}
+
+bool edit_set_tempo(const seq_tempo_t *t)
+{
+    version_t *v = begin();
+    if (v == NULL) return false;
+    if (t->step >= v->song.chain_count || !seq_tempo_reached(current, t)) return fail("the chain has no such place");
+    if (t->tempo_x100 < SEQ_TEMPO_MIN_X100 || t->tempo_x100 > SEQ_TEMPO_MAX_X100) return fail("25 to 300 BPM");
+    uint8_t i = tempo_from(&v->song, t);
+    if (i == v->song.tempo_count || seq_tempo_order(&v->tempos[i], t) != 0) {
+        if (v->song.tempo_count >= SEQ_MAX_TEMPOS) {        /* those that are not reached make room */
+            uint8_t n = 0;
+            for (uint8_t k = 0; k < v->song.tempo_count; k++) if (seq_tempo_reached(current, &v->tempos[k])) v->tempos[n++] = v->tempos[k];
+            v->song.tempo_count = n;
+            if (n >= SEQ_MAX_TEMPOS) return fail("128 changes at most");
+            i = tempo_from(&v->song, t);
+        }
+        memmove(&v->tempos[i + 1u], &v->tempos[i], (size_t)(v->song.tempo_count - i) * sizeof v->tempos[0]);
+        v->song.tempo_count++;
+    }
+    v->tempos[i] = *t;
+    char value[16];
+    snprintf(value, sizeof value, "%u.%02u", t->tempo_x100 / 100u, t->tempo_x100 % 100u);
+    return commit(v, "tempo", value);
+}
+
+bool edit_delete_tempo(const seq_tempo_t *place)
+{
+    version_t *v = begin();
+    if (v == NULL) return false;
+    uint8_t i = tempo_from(&v->song, place);
+    if (i == v->song.tempo_count || seq_tempo_order(&v->tempos[i], place) != 0) return fail("no tempo change here");
+    v->song.tempo_count--;
+    memmove(&v->tempos[i], &v->tempos[i + 1u], (size_t)(v->song.tempo_count - i) * sizeof v->tempos[0]);
+    return commit(v, "delete", "tempo change");
 }
 
 /* ---- parts ------------------------------------------------------------------- */

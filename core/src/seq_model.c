@@ -71,6 +71,28 @@ void seq_section_order(const seq_song_t *s, uint8_t order[SEQ_MAX_SECTIONS])
     while (n < SEQ_MAX_SECTIONS) order[n++] = SEQ_NONE;
 }
 
+int seq_tempo_order(const seq_tempo_t *a, const seq_tempo_t *b)
+{
+    if (a->step != b->step) return (int)a->step - (int)b->step;
+    if (a->pass != b->pass) return (int)a->pass - (int)b->pass;
+    if (a->bar != b->bar)   return (int)a->bar - (int)b->bar;
+    return (int)a->beat - (int)b->beat;
+}
+
+bool seq_tempo_reached(const seq_song_t *s, const seq_tempo_t *t)
+{
+    return t->step < s->chain_count && t->pass <= s->chain[t->step].repeats && t->bar < s->sections[s->chain[t->step].section].bars;
+}
+
+const seq_tempo_t *seq_tempo_at(const seq_song_t *s, const seq_tempo_t *at)
+{
+    const seq_tempo_t *found = NULL;
+    for (uint8_t i = 0; i < s->tempo_count && seq_tempo_order(&s->tempos[i], at) <= 0; i++) {
+        if (seq_tempo_reached(s, &s->tempos[i])) found = &s->tempos[i];
+    }
+    return found;
+}
+
 static bool clip_ok(const seq_song_t *s, const seq_clip_t *c)
 {
     if (c->length == 0u || c->length > seq_song_bar_ticks(s) * SEQ_MAX_BARS) {
@@ -147,6 +169,19 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
             goto out;
         }
     }
+    if (s->tempo_count > SEQ_MAX_TEMPOS || (s->tempo_count && s->tempos == NULL)) {
+        w = 0;
+        e = SEQ_ERR_TEMPO;
+        goto out;
+    }
+    for (w = 0; w < s->tempo_count; w++) {
+        const seq_tempo_t *t = &s->tempos[w];
+        if (t->step >= s->chain_count || t->pass < 1u || t->pass > SEQ_MAX_REPEATS || t->bar >= SEQ_MAX_BARS || t->beat >= s->meter_num ||
+            t->tempo_x100 < SEQ_TEMPO_MIN_X100 || t->tempo_x100 > SEQ_TEMPO_MAX_X100 || (w && seq_tempo_order(t - 1, t) >= 0)) {
+            e = SEQ_ERR_TEMPO;
+            goto out;
+        }
+    }
 out:
     if (where) *where = w;
     return e;
@@ -163,6 +198,7 @@ const char *seq_err_name(seq_err_t e)
     case SEQ_ERR_FILL:     return "fill-in";
     case SEQ_ERR_CLIP:     return "klip";
     case SEQ_ERR_CHAIN:    return "chain";
+    case SEQ_ERR_TEMPO:    return "tempo";
     }
     return "?";
 }

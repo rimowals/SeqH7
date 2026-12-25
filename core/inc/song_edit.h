@@ -76,6 +76,11 @@ bool    edit_chain_set(uint8_t at, uint8_t section, uint8_t repeats);
 bool    edit_chain_move(uint8_t at, uint8_t to);
 bool    edit_chain_loop(bool loop);
 
+/* Tempo changes: a new one or another value of the one at this place. The other edits keep
+ * them with their steps; the changes of a deleted step go. */
+bool    edit_set_tempo(const seq_tempo_t *t);
+bool    edit_delete_tempo(const seq_tempo_t *place);
+
 /* Parts. `values` gives all but the name and the mute. */
 bool    edit_set_part(uint8_t part, const seq_part_t *values, const char *what);
 bool    edit_set_part_name(uint8_t part, const char *name);
