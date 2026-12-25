@@ -101,7 +101,16 @@ static uint16_t       period_tempo;
 static volatile uint16_t own_tempo;           /* in place of tempo_x100, 0 = none */
 static volatile uint16_t req_bend;
 static uint16_t       ruling;                 /* the value of the change that rules, 0 = none */
-static volatile uint8_t tempo_check;          /* look for it again: 1 the song changed, 2 another place */
+/* what the INIT changes of the chain set now, per part; 0 = nothing, the part's own value */
+typedef struct { uint8_t volume, pan, reverb, chorus, sound, msb, lsb, program; } setup_t;
+static setup_t        setup[SEQ_MAX_PARTS];
+#define SETUP_VOLUME 1u
+#define SETUP_PAN    2u
+#define SETUP_REVERB 4u
+#define SETUP_CHORUS 8u
+#define SETUP_SOUND  16u
+static uint8_t        setup_send[SEQ_MAX_PARTS];            /* still to be sent */
+static volatile uint8_t tempo_check;          /* look for the changes again: 1 the song changed, 2 another place */
 static bool           clock_out[SEQ_MIDI_PORTS];
 
 /* ---- timing ------------------------------------------------------------- */
@@ -133,9 +142,91 @@ static uint32_t next_period_us(void)
     return (uint32_t)(acc >> 24);
 }
 
-/* The tempo at the place that plays next. A tempo set by hand stays until the chain gets to
+static uint8_t setup_changed(const setup_t *a, const setup_t *b)
+{
+    return (uint8_t)((a->volume != b->volume ? SETUP_VOLUME : 0u) | (a->pan != b->pan ? SETUP_PAN : 0u) |
+                     (a->reverb != b->reverb ? SETUP_REVERB : 0u) | (a->chorus != b->chorus ? SETUP_CHORUS : 0u) |
+                     (a->sound != b->sound || a->msb != b->msb || a->lsb != b->lsb || a->program != b->program ? SETUP_SOUND : 0u));
+}
+
+/* The INIT changes that rule at a place, all parts (NULL: outside the chain, none). What is
+ * another than before is sent, and on_beat everything that the changes right there set. */
+static void take_setup(const seq_tempo_t *at, bool on_beat)
+{
+    static const setup_t none = { 0u };
+    static setup_t now[SEQ_MAX_PARTS];
+    static bool any;                                        /* setup[] has something in it */
+    uint8_t n = at != NULL ? song->init_count : 0u;
+    if (n == 0u && !any) return;
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) now[p] = none;
+    any = false;
+    for (uint8_t i = 0; i < n; i++) {
+        const seq_init_t *c = &song->inits[i];
+        seq_tempo_t t = seq_init_place(c);
+        int order = seq_tempo_order(&t, at);
+        if (order > 0) break;
+        if (!seq_tempo_reached(song, &t)) continue;
+        setup_t *s = &now[c->part];
+        any = true;
+        if (c->volume) s->volume = c->volume;
+        if (c->pan)    s->pan = c->pan;
+        if (c->reverb) s->reverb = c->reverb;
+        if (c->chorus) s->chorus = c->chorus;
+        if (c->sound) { s->sound = c->sound; s->msb = c->msb; s->lsb = c->lsb; s->program = c->program; }
+        if (order == 0 && on_beat) {
+            const setup_t here = { c->volume, c->pan, c->reverb, c->chorus, c->sound, 0u, 0u, 0u };
+            setup_send[c->part] |= setup_changed(&here, &none);
+        }
+    }
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) {
+        setup_send[p] |= setup_changed(&now[p], &setup[p]);
+        setup[p] = now[p];
+    }
+}
+
+static bool setup_cc(const seq_part_t *part, uint8_t cc, uint8_t value, uint8_t own)
+{
+    if (value == 0u) value = own;
+    return value == 0u || midi_out_put3(part->port, (uint8_t)(0xB0u | part->channel), cc, (uint8_t)(value - 1u));
+}
+
+/* Before the notes of the tick; what finds no room in the output waits for the next one. */
+static void send_setup(void)
+{
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) {
+        unsigned f = setup_send[p];
+        if (f == 0u) continue;
+        if (song == NULL || p >= song->part_count) { setup_send[p] = 0u; continue; }
+        const seq_part_t *part = &song->parts[p];
+        const setup_t *s = &setup[p];
+        if (midi_out_pending(part->port) > SEQ_MIDI_TXBUF / 2u) continue;      /* room for the notes */
+        if ((f & SETUP_SOUND) != 0u) {
+            setup_t v = *s;
+            if (v.sound == 0u) { v.sound = part->sound; v.msb = part->msb; v.lsb = part->lsb; v.program = part->program; }
+            uint8_t cc = (uint8_t)(0xB0u | part->channel), m[8], n = 0u;
+            if ((v.sound & SEQ_SOUND_MSB) != 0u) { m[n++] = cc; m[n++] = 0u;  m[n++] = v.msb; }
+            if ((v.sound & SEQ_SOUND_LSB) != 0u) { m[n++] = cc; m[n++] = 32u; m[n++] = v.lsb; }
+            m[n++] = (uint8_t)(0xC0u | part->channel);
+            m[n++] = v.program;
+            if (v.sound == 0u || midi_out_put(part->port, m, n)) f &= ~SETUP_SOUND;
+        }
+        if ((f & SETUP_VOLUME) != 0u && setup_cc(part, 7u, s->volume, part->volume))  f &= ~SETUP_VOLUME;
+        if ((f & SETUP_PAN) != 0u && setup_cc(part, 10u, s->pan, part->pan))          f &= ~SETUP_PAN;
+        if ((f & SETUP_REVERB) != 0u && setup_cc(part, 91u, s->reverb, part->reverb)) f &= ~SETUP_REVERB;
+        if ((f & SETUP_CHORUS) != 0u && setup_cc(part, 93u, s->chorus, part->chorus)) f &= ~SETUP_CHORUS;
+        setup_send[p] = (uint8_t)f;
+    }
+}
+
+static void forget_setup(void)
+{
+    static const setup_t none = { 0u };
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) { setup[p] = none; setup_send[p] = 0u; }
+}
+
+/* The tempo and the INIT changes at the place that plays next. A tempo set by hand stays until the chain gets to
  * a change or another one rules. */
-static void take_tempo(void)
+static void take_changes(void)
 {
     uint8_t check = tempo_check;
     tempo_check = 0u;
@@ -150,9 +241,11 @@ static void take_tempo(void)
             bool here = t != NULL && sec_pos % beat_len == 0u && seq_tempo_order(t, &at) == 0 && running;
             if (check == 2u || here || value != ruling) own_tempo = value;
             ruling = value;
+            take_setup(&at, running && sec_pos % beat_len == 0u);
         }
     } else if (!running && check == 2u) {
         own_tempo = ruling = 0u;
+        take_setup(NULL, false);
     }
     if (req_bend != 0u) {
         own_tempo = req_bend;
@@ -328,6 +421,12 @@ static void take_song(void)
     bool m[SEQ_MAX_PARTS] = { false };
     for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) if (new_parts[p] < SEQ_MAX_PARTS) m[new_parts[p]] = mute[p];
     for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) mute[p] = m[p];
+    setup_t had[SEQ_MAX_PARTS] = { { 0u } };
+    uint8_t waits[SEQ_MAX_PARTS] = { 0u };
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) {
+        if (new_parts[p] < SEQ_MAX_PARTS) { had[new_parts[p]] = setup[p]; waits[new_parts[p]] = setup_send[p]; }
+    }
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) { setup[p] = had[p]; setup_send[p] = waits[p]; }
     for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) {
         pending_off_t *o = &offs[i];
         if (o->active && o->part < SEQ_MAX_PARTS) {
@@ -652,6 +751,7 @@ void seq_engine_init(void)
     chain_on = false;
     own_tempo = req_bend = ruling = 0u;
     tempo_check = 0u;
+    forget_setup();
     for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) offs[i].active = false;
     for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) clock_out[p] = true;
     seq_engine_click_defaults(&click);
@@ -680,6 +780,7 @@ bool seq_engine_set_song(const seq_song_t *s)
     chain_on = false;
     own_tempo = req_bend = ruling = 0u;
     tempo_check = 0u;
+    forget_setup();
     return true;
 }
 
@@ -992,7 +1093,7 @@ uint32_t seq_engine_tick(void)
         chain_on = false;
         tempo_check = 2u;
     }
-    if (tempo_check != 0u && !running) take_tempo();         /* also for the count-in */
+    if (tempo_check != 0u && !running) take_changes();       /* also for the count-in */
     if (req_start) {
         req_start = false;
         if (!running && !counting && song) {
@@ -1022,7 +1123,8 @@ uint32_t seq_engine_tick(void)
         }
         take_request();
         section_boundary();
-        take_tempo();
+        take_changes();
+        send_setup();
         play_click();
         take_inputs();
         play_section();
@@ -1043,7 +1145,10 @@ uint32_t seq_engine_tick(void)
             }
         }
     }
-    if (!running) take_tempo();              /* stopped, or changed by hand */
+    if (!running) {                          /* stopped, or changed by hand */
+        take_changes();
+        send_setup();
+    }
     send_waiting_cc();                       /* after the notes of this tick */
     state_seq = state_seq + 1u;
     return next_period_us();

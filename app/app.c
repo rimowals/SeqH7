@@ -721,10 +721,11 @@ static void toggle_menu(void)
         menu_add("Add the chosen section", true);
         menu_add(song_bar_shown() ? "Hide chain in SECTIONS" : "Show chain in SECTIONS", true);
     } else if (on_control()) {
-        menu_add("Add a tempo change", !control_has());
-        menu_add("Delete the tempo change", control_has());
+        menu_add(control_inits() ? "Add an INIT change" : "Add a tempo change", !control_has());
+        menu_add(control_inits() ? "Delete the INIT change" : "Delete the tempo change", control_has());
         menu_add("Previous change", true);
         menu_add("Next change", true);
+        menu_add("View: 16, 32 or 64 bars", true);
     } else if (on_pattern()) {
         if (pattern_lists()) { menu_add("Insert event", true); menu_add("Delete event", true); }
         for (int i = 0; i < PATTERN_MENU; i++) menu_add(pattern_menu[i].name, true);
@@ -834,7 +835,7 @@ static void menu_do(int i)
         if (on_parts())        parts_choose(choice, i);
         else if (on_pattern()) pattern_choose(choice, i);
         else if (on_tracks())  tracks_choose(choice, i);
-        else if (on_control()) control_choose(choice, i);
+        else if (on_control()) { if (control_choose(choice, i)) (void)open_choices(choice); }
         else if (on_song())    song_choose(choice, i);
         else                   sections_choose(choice, i);
         return;
@@ -850,7 +851,7 @@ static void menu_do(int i)
     } else if (on_song()) {
         if (i == 0) song_insert(); else if (i == 1) song_delete(); else if (i == 2) song_shift(-1); else if (i == 3) song_shift(1); else if (i == 4) song_add(); else song_bar_show(!song_bar_shown());
     } else if (on_control()) {
-        if (i == 0) (void)control_add(); else if (i == 1) control_delete(); else control_next(i == 2 ? -1 : 1);
+        if (i == 0) (void)control_add(); else if (i == 1) control_delete(); else if (i == 4) control_view_next(); else control_next(i == 2 ? -1 : 1);
     } else if (on_sections()) {
         sections_do(section_menu[i].op);
     } else if (on_pattern()) {
@@ -1133,7 +1134,7 @@ static void control_key(const struct ctl_cmd *cmd)
     case CTL_PARAM:       control_next_param(v); break;
     case CTL_KNOB:        control_change(cmd->index, v, VALUE_KNOB); break;
     case CTL_VALUE_DELTA:
-        if (p == CONTROL_P_TEMPO) control_tempo(v);          /* 1, 10 or 0.01 BPM like everywhere */
+        if (!control_inits() && p == CONTROL_P_TEMPO) control_tempo(v);          /* 1, 10 or 0.01 BPM like everywhere */
         else                      control_change(-1, v / 100 ? v / 100 : v > 0 ? 1 : -1, VALUE_KEY);
         break;
     default:              break;

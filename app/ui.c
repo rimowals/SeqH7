@@ -913,7 +913,7 @@ static void control_tempo_row(int y)
     }
     /* the levels, the cursor, then the values over it */
     for (int i = -1, texts = 0; i < m->tempo_changes || !texts; i++) {
-        if (i == m->tempo_changes) { control_cursor(y); texts = 1; i = -1; }
+        if (i == m->tempo_changes) { if (m->control_row == UI_CONTROL_TEMPO) control_cursor(y); texts = 1; i = -1; }
         int x = i < 0 ? control_x(0, 0) : control_x(m->tempos[i].bar, m->tempos[i].beat), v = i < 0 ? m->tempo_first : m->tempos[i].tempo_x100;
         int end = i + 1 < m->tempo_changes ? control_x(m->tempos[i + 1].bar, m->tempos[i + 1].beat) : control_x(m->track_total, 0);
         if (end <= x) continue;                     /* on another page */
@@ -930,14 +930,63 @@ static void control_tempo_row(int y)
     }
 }
 
+/* "vol 90, pan L20" */
+static void init_text(char *b, size_t n, const seq_init_t *c)
+{
+    char pan[8];
+    size_t at = 0;
+    b[0] = 0;
+#define ADD(...) do { if (at < n) at += (size_t)snprintf(b + at, n - at, __VA_ARGS__); } while (0)
+    if (c->volume) ADD("vol %u", c->volume - 1u);
+    if (c->pan)    ADD("%span %s", at ? ", " : "", ui_pan_text(pan, sizeof pan, c->pan - 1));
+    if (c->reverb) ADD("%srev %u", at ? ", " : "", c->reverb - 1u);
+    if (c->chorus) ADD("%scho %u", at ? ", " : "", c->chorus - 1u);
+    if (at == 0 && !c->sound) ADD("nothing set");
+#undef ADD
+}
+
+/* the changes of the chosen part with what they set; of the others only short marks */
+static void control_init_row(int y)
+{
+    char b[96];
+    int beat = m->track_play >= 0 ? (int)(m->st.section_pos % m->st.bar_len / m->st.beat_len) : 0, play = -1;
+    for (int i = 0; i < m->init_changes; i++) {
+        const ui_init_t *c = &m->inits[i];
+        bool past = c->bar < m->track_play || (c->bar == m->track_play && c->beat <= beat);
+        if (c->c->part == m->control_part && past) play = i;
+    }
+    for (int i = 0; i < m->init_changes; i++) {
+        const ui_init_t *c = &m->inits[i];
+        int x = control_x(c->bar, c->beat);
+        if (c->bar < m->track_first || c->bar >= m->track_first + m->track_bars) continue;
+        if (c->c->part == m->control_part) gfx_rect(x, y, 2, 48, i == play ? C_GREEN : C_DATA);
+        else                               gfx_rect(x, y + 40, 2, 8, C_DIM);
+    }
+    if (m->control_row == UI_CONTROL_INIT) control_cursor(y);
+    for (int i = 0; i < m->init_changes; i++) {
+        const ui_init_t *c = &m->inits[i];
+        if (c->c->part != m->control_part) continue;
+        int next = i + 1;
+        while (next < m->init_changes && m->inits[next].c->part != m->control_part) next++;
+        int x = control_x(c->bar, c->beat), end = next < m->init_changes ? control_x(m->inits[next].bar, m->inits[next].beat) : control_x(m->track_total, 0);
+        if (end <= x) continue;                     /* on another page */
+        init_text(b, sizeof b, c->c);
+        int room = (end - x - 6) / 8;               /* the sound, the levels under it, cut when there is no room */
+        if (room < 3) continue;
+        if (c->c->sound) gfx_text(x + 4, y + 4, 16, i == play ? C_GREEN : C_WHITE, GFX_LEFT, room, c->c->sound_name);
+        gfx_text(x + 4, c->c->sound ? y + 22 : y + 4, 16, i == play ? C_GREEN : C_WHITE, GFX_LEFT, room, b);
+    }
+}
+
 static void z_control(int r)
 {
     char b[80], less[24];
     int y = 142 + 52 * r;
-    bool on = r < 3;
+    bool on = r != 3;
     gfx_rect(4, y, 84, 48, on ? C_PANEL2 : C_PANEL1);
-    if (r == 0) gfx_frame(4, y, 84, 48, 2, C_CYAN);
-    gfx_text(12, y + 16, 16, on ? C_WHITE : C_EMPTY, GFX_LEFT, 0, ui_control_name[r]);
+    if (r == m->control_row) gfx_frame(4, y, 84, 48, 2, C_CYAN);
+    gfx_text(12, r == UI_CONTROL_INIT ? y + 6 : y + 16, 16, on ? C_WHITE : C_EMPTY, GFX_LEFT, 0, ui_control_name[r]);
+    if (r == UI_CONTROL_INIT) gfx_text(12, y + 26, 16, C_DIM, GFX_LEFT, 9, seq_part_name(m->song, (uint8_t)m->control_part));
     if (!on) { gfx_text(100, y + 16, 16, C_EMPTY, GFX_LEFT, 0, "Coming soon"); return; }
     if (m->track_total == 0) {
         if (r == 0) gfx_text(400, y + 16, 16, C_DIM, GFX_CENTER, 0, "The chain is empty: add steps in CHAIN");
@@ -946,6 +995,7 @@ static void z_control(int r)
     int end = control_x(m->track_total, 0);
     gfx_rect(UI_TRACK_X, y, end - UI_TRACK_X, 48, C_PANEL1);
     if (r == 0) { control_tempo_row(y); return; }
+    if (r == UI_CONTROL_INIT) { control_init_row(y); return; }
     if (r == 1) {
         snprintf(b, sizeof b, "%u/%u", m->song->meter_num, m->song->meter_den);
         control_block(UI_TRACK_X, end, y, b, "", C_DIM);
