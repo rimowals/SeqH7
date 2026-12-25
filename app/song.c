@@ -26,6 +26,14 @@ static const char *const label[UI_PARAMS] = { "SECTION", "REPEAT", "FILL", "TRAN
 
 static bool later(int p) { return p == SONG_P_FILL || p == SONG_P_TRANSP || p == SONG_P_INIT || p == SONG_P_TEMPO; }
 
+static bool cannot(int p)
+{
+    if (!later(p)) return false;
+    if (p == SONG_P_TEMPO) app_say("TEMPO: the tempo where the step begins, change it in CONTROL");
+    else                   app_say("%s: Coming soon", label[p]);
+    return true;
+}
+
 static uint8_t count(void) { return app_song()->chain_count; }
 
 /* the chosen one exists and is on the tiles */
@@ -44,15 +52,6 @@ static const char *step_name(uint8_t k)
 {
     const seq_song_t *g = app_song();
     return seq_section_name(g, g->chain[k].section);
-}
-
-/* the bar where step k begins, from 1 */
-static unsigned bar_of(uint8_t k)
-{
-    const seq_song_t *g = app_song();
-    unsigned first_bar = 1u;
-    for (uint8_t i = 0; i < k && i < g->chain_count; i++) first_bar += (unsigned)g->sections[g->chain[i].section].bars * g->chain[i].repeats;
-    return first_bar;
 }
 
 void song_reset(void)
@@ -94,8 +93,12 @@ void song_model(ui_model_t *m)
         case SONG_P_FILL:     snprintf(b, n, "none"); break;
         case SONG_P_TRANSP:   snprintf(b, n, "0"); break;
         case SONG_P_INIT:     snprintf(b, n, "none"); break;
-        case SONG_P_TEMPO:    snprintf(b, n, "—"); break;
-        case SONG_P_POSITION: snprintf(b, n, "%u", bar_of(sel)); break;
+        case SONG_P_TEMPO: {
+            const seq_tempo_t at = { sel, 1u, 0u, 0u, 0u }, *t = seq_tempo_at(g, &at);
+            if (t) snprintf(b, n, "%u.%02u", t->tempo_x100 / 100u, t->tempo_x100 % 100u); else snprintf(b, n, "—");
+            break;
+        }
+        case SONG_P_POSITION: snprintf(b, n, "%d", song_first_bar(sel) + 1); break;
         default:              snprintf(b, n, "%s", g->chain_loop ? "Loop" : "Stop"); break;
         }
     }
@@ -128,6 +131,45 @@ void song_end(int dir) { choose(dir < 0 ? 0 : count()); }
 
 int  song_selected(void) { fix(); return sel; }
 void song_select(int step) { choose(step); }
+
+static int step_bars(const seq_song_t *g, int k) { return g->sections[g->chain[k].section].bars * g->chain[k].repeats; }
+
+int song_first_bar(int step)
+{
+    const seq_song_t *g = app_song();
+    int n = 0;
+    for (int k = 0; k < step && k < g->chain_count; k++) n += step_bars(g, k);
+    return n;
+}
+
+int song_bars(void) { return song_first_bar(count()); }
+
+bool song_place(int b, song_place_t *p)
+{
+    const seq_song_t *g = app_song();
+    int start = 0;
+    if (b < 0) return false;
+    for (int k = 0; k < g->chain_count; k++) {
+        int n = step_bars(g, k), bars = g->sections[g->chain[k].section].bars;
+        if (b < start + n) {
+            *p = (song_place_t){ k, start, (b - start) / bars + 1, (b - start) % bars, g->chain[k].section };
+            return true;
+        }
+        start += n;
+    }
+    return false;
+}
+
+int song_play_bar(void)
+{
+    const seq_song_t *g = app_song();
+    seq_status_t st;
+    seq_engine_status(&st);
+    /* with a request or a fill the step is still to come */
+    if (st.song != g || !st.running || !st.chain || st.chain_step >= g->chain_count || st.pending != SEQ_NONE || st.in_fill) return -1;
+    int bars = g->sections[g->chain[st.chain_step].section].bars, at = (int)(st.section_pos / st.bar_len);
+    return song_first_bar(st.chain_step) + (st.chain_pass > 0u ? st.chain_pass - 1 : 0) * bars + (at < bars ? at : bars - 1);     /* its old section may be longer */
+}
 
 void song_pick(int tile) { choose(first + tile); }
 
@@ -267,7 +309,7 @@ void song_shift(int dir)
 void song_param(int p)
 {
     if (p < 0 || p >= UI_PARAMS) return;
-    if (later(p)) { app_say("%s: Coming soon", label[p]); return; }
+    if (cannot(p)) return;
     param = p;
     if (p == SONG_P_POSITION) app_say("POSITION: the bar where the step begins, after the steps before it");
 }
@@ -336,7 +378,7 @@ void song_change(int p, int steps, value_source_t from)
 {
     if (p < 0) p = param;
     if (p < 0 || p >= UI_PARAMS) return;
-    if (later(p)) { app_say("%s: Coming soon", label[p]); return; }
+    if (cannot(p)) return;
     if (p == SONG_P_POSITION) { app_say("POSITION follows the steps before it: change them"); return; }
     param = p;
     /* lists go slower than numbers: 4 steps of a knob or 3 of a finger */

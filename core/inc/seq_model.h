@@ -81,6 +81,17 @@ typedef struct {
     uint16_t id;        /* of this step in all versions of an edited song (song_edit.c), not in the file; 0 = none */
 } seq_step_t;
 
+/* A tempo change. It belongs to a step of the chain and moves with it. The place is kept when the
+ * step gets shorter: a change that is not reached does nothing until the step is longer again. */
+#define SEQ_MAX_TEMPOS 128u
+typedef struct {
+    uint8_t  step;
+    uint8_t  pass;      /* 1.. repeat of the step */
+    uint8_t  bar;       /* of the section, from 0 */
+    uint8_t  beat;      /* of the bar, from 0 */
+    uint16_t tempo_x100;
+} seq_tempo_t;
+
 typedef struct {
     seq_part_t     parts[SEQ_MAX_PARTS];
     uint8_t        part_count;
@@ -92,6 +103,8 @@ typedef struct {
     const seq_step_t *chain;    /* may be NULL when chain_count is 0 */
     uint8_t        chain_count;
     bool           chain_loop;  /* after the last step the first one; false = it stops */
+    const seq_tempo_t *tempos;  /* sorted by place, one per place; may be NULL when tempo_count is 0 */
+    uint8_t        tempo_count;
 } seq_song_t;
 
 typedef enum {
@@ -102,7 +115,8 @@ typedef enum {
     SEQ_ERR_BARS,           /* section length outside 1..64 */
     SEQ_ERR_FILL,           /* fill index invalid, points to itself, or a fill has its own fill */
     SEQ_ERR_CLIP,           /* clip length 0 or > 64 bars, unsorted, event outside length */
-    SEQ_ERR_CHAIN           /* too many steps, a step with no section, a fill or 0 repeats */
+    SEQ_ERR_CHAIN,          /* too many steps, a step with no section, a fill or 0 repeats */
+    SEQ_ERR_TEMPO           /* too many changes, not sorted, a step or a value that is not there */
 } seq_err_t;
 
 /* Ticks in one bar for the song's meter. */
@@ -126,6 +140,14 @@ uint8_t   seq_section_slot(const seq_song_t *s, uint8_t section);
 
 /* The order of a list of all sections: the slots, then the fills. */
 void      seq_section_order(const seq_song_t *s, uint8_t order[SEQ_MAX_SECTIONS]);
+
+/* < 0, 0, > 0: a is before b, at the same place, after it. */
+int       seq_tempo_order(const seq_tempo_t *a, const seq_tempo_t *b);
+/* The chain gets there: the step still has that repeat and that bar. */
+bool      seq_tempo_reached(const seq_song_t *s, const seq_tempo_t *t);
+/* The change that rules at the place of `at` (its tempo is ignored): the last one reached
+ * there or before. NULL = none, the tempo of the project. */
+const seq_tempo_t *seq_tempo_at(const seq_song_t *s, const seq_tempo_t *at);
 
 /* Check the song against the spec rules. `where` (optional) gets the index
  * of the offending section or part. */

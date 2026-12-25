@@ -746,7 +746,8 @@ static void edit_anything(void)
     uint8_t n = edit_song()->section_count, s = (uint8_t)rnd(n);
     uint8_t pc = edit_song()->part_count, p = (uint8_t)rnd(pc);
     seq_part_t v = edit_song()->parts[p];
-    switch (rnd(19)) {
+    seq_tempo_t t = { (uint8_t)rnd(edit_song()->chain_count + 1u), (uint8_t)(1u + rnd(3)), (uint8_t)rnd(4), (uint8_t)rnd(5), (uint16_t)(2000u + rnd(29000)) };
+    switch (rnd(24)) {
     case 0: edit_set_bars(s, (uint8_t)(1u + rnd(64))); break;
     case 1: edit_set_fill(s, rnd(3) ? (uint8_t)rnd(n) : SEQ_NONE); break;
     case 2: edit_set_is_fill(s, rnd(2) != 0u); break;
@@ -771,6 +772,8 @@ static void edit_anything(void)
     case 16: edit_chain_set((uint8_t)rnd(edit_song()->chain_count + 1u), s, (uint8_t)(1u + rnd(99))); break;
     case 17: edit_chain_move((uint8_t)rnd(edit_song()->chain_count + 1u), (uint8_t)rnd(edit_song()->chain_count + 1u)); break;
     case 18: edit_chain_loop(rnd(2) != 0u); break;
+    case 19: case 20: case 21: case 22: edit_set_tempo(&t); break;
+    case 23: if (edit_song()->tempo_count) { t = edit_song()->tempos[rnd(edit_song()->tempo_count)]; edit_delete_tempo(&t); } break;
     default: edit_set_pattern(s, p, rnd(2) ? edit_empty_clip((uint8_t)(1u + rnd(8))) : NULL, "pattern"); break;
     }
 }
@@ -1525,6 +1528,128 @@ static void test_chain(void)
     free(m);
 }
 
+/* ---- tempo changes in the chain ---- */
+
+static bool put_tempo(uint8_t step, uint8_t pass, uint8_t bar, uint8_t beat, uint16_t x100)
+{
+    seq_tempo_t t = { step, pass, bar, beat, x100 };
+    return edit_set_tempo(&t);
+}
+static void tempo_edit(void) { seq_engine_change_song(edit_song(), edit_map(), edit_part_map()); }
+static bool tempo_is(uint16_t x100, bool own)
+{
+    seq_status_t st;
+    seq_engine_status(&st);
+    if (st.tempo_x100 != x100 || st.tempo_own != own) printf("tempo %u %d\n", st.tempo_x100, st.tempo_own);
+    return st.tempo_x100 == x100 && st.tempo_own == own;
+}
+
+static void test_tempo_changes(void)
+{
+    void *m = malloc(edit_memory_size());
+    edit_init(m);
+    edit_load(demo_song());
+    edit_set_fill(0, SEQ_NONE);
+    edit_set_fill(1, SEQ_NONE);
+    edit_set_bars(0, 2);
+    edit_set_bars(1, 2);
+    CHECK(!put_tempo(0, 1, 0, 0, 9000), "no chain, no place");
+    edit_chain_insert(0, 0, 2);                             /* A A B, 2 bars each */
+    edit_chain_insert(1, 1, 1);
+    edit_chain_loop(true);
+    CHECK(put_tempo(0, 2, 1, 2, 9000) && put_tempo(1, 1, 0, 0, 15000) && put_tempo(0, 1, 1, 0, 6000), "changes: %s", edit_error());
+    CHECK(!put_tempo(0, 3, 0, 0, 9000) && !put_tempo(0, 1, 2, 0, 9000) && !put_tempo(0, 1, 0, 0, 2000), "places and values that are not there");
+    const seq_song_t *g = edit_song();
+    CHECK(g->tempo_count == 3 && g->tempos[0].tempo_x100 == 6000 && g->tempos[1].tempo_x100 == 9000 && g->tempos[2].tempo_x100 == 15000, "in order");
+    uint32_t bar = seq_song_bar_ticks(g), beat = bar / 4u;
+
+    /* from the beginning: 120, bar 2 60, bar 4 beat 3 90, bar 5 150, and 120 again in the loop */
+    reset(g);
+    seq_engine_set_tempo(12000);
+    seq_engine_chain(0);
+    seq_engine_request_start();
+    run(bar);              CHECK(tempo_is(12000, false), "bar 1");
+    run(1);                CHECK(tempo_is(6000, true), "bar 2");
+    uint32_t us = seq_engine_tick();
+    CHECK(us >= 1000000u / SEQ_PPQN && us <= 1000000u / SEQ_PPQN + 1u, "its ticks are longer: %u us", us);
+    run(2u * bar + 2u * beat - 2u); CHECK(tempo_is(6000, true), "bar 4 beat 2");
+    run(1);                CHECK(tempo_is(9000, true), "bar 4 beat 3");
+    run(2u * beat - 1u);   CHECK(tempo_is(9000, true), "the end of A");
+    run(1);                CHECK(tempo_is(15000, true), "B");
+    run(2u * bar);         CHECK(tempo_is(12000, false), "the loop: the tempo of the project");
+
+    /* by hand: until the next change; the tempo of the project stays */
+    run(bar);              CHECK(tempo_is(6000, true), "bar 2 again");
+    seq_engine_bend_tempo(7000); run(beat);
+    CHECK(tempo_is(7000, true), "bent");
+    run(2u * bar + beat);  CHECK(tempo_is(9000, true), "until the next change");
+
+    /* edits while it plays: the changes stay with their steps, at once */
+    edit_chain_insert(0, 1, 1); tempo_edit(); run(1);
+    CHECK(tempo_is(9000, true) && edit_song()->tempos[0].step == 1, "a step before it");
+    CHECK(put_tempo(1, 2, 1, 2, 9500), "another value"); tempo_edit(); run(1);
+    CHECK(tempo_is(9500, true) && edit_song()->tempo_count == 3, "the value now");
+    seq_tempo_t here = { 1, 2, 1, 2, 0 };
+    CHECK(edit_delete_tempo(&here) && !edit_delete_tempo(&here), "delete"); tempo_edit(); run(1);
+    CHECK(tempo_is(6000, true), "the one before it rules");
+    CHECK(edit_undo(-1) != NULL, "undo"); tempo_edit(); run(1);
+    CHECK(tempo_is(9500, true), "back");
+
+    /* a request ends the chain: the tempo stays until the stop */
+    seq_engine_request_section(0); run(bar);
+    CHECK(tempo_is(9500, true), "goes on");
+    seq_engine_request_stop(); run(1);
+    CHECK(tempo_is(12000, false), "stopped");
+
+    /* a later step begins with the change before it, also in the count-in */
+    CHECK(edit_chain_move(2, 0), "B first"); tempo_edit(); run(1);
+    CHECK(edit_song()->tempos[0].tempo_x100 == 15000 && edit_song()->tempos[0].step == 0 && edit_song()->tempos[1].step == 2, "they moved");
+    seq_engine_chain(1); run(1);
+    CHECK(tempo_is(15000, true), "ready to start");
+    seq_engine_request_start_after(1); run(10);
+    CHECK(tempo_is(15000, true), "count-in");
+    run(bar); CHECK(tempo_is(15000, true), "plays");
+    seq_engine_request_stop(); run(1);
+    seq_engine_chain(1); run(1);
+    seq_engine_request_section(0); run(1);
+    CHECK(tempo_is(12000, false), "a section in place of the chain");
+
+    /* a shorter step keeps what it does not reach, a deleted one does not */
+    uint8_t n = edit_song()->tempo_count;
+    CHECK(edit_chain_set(2, 0, 1) && edit_song()->tempo_count == n && edit_song()->tempos[2].tempo_x100 == 9500, "not reached: kept");
+    seq_tempo_t end = { 2, 1, 1, 3, 0 };
+    CHECK(seq_tempo_at(edit_song(), &end)->tempo_x100 == 6000, "and does nothing");
+    seq_tempo_t next = { 3, 1, 0, 0, 0 };
+    edit_chain_insert(3, 0, 1);
+    CHECK(seq_tempo_at(edit_song(), &next)->tempo_x100 == 6000, "also after its step");
+
+    /* the file */
+    static uint8_t buf[60000];
+    static const project_settings_t set = { .tempo_x100 = 12000u };
+    size_t size = project_write(edit_song(), &set, buf, sizeof buf);
+    project_pool_t *pool = malloc(sizeof *pool);
+    project_settings_t back;
+    CHECK(size > 0u && project_read(buf, size, pool, &back) == PROJECT_OK && pool->song.tempo_count == n
+          && memcmp(pool->song.tempos, edit_song()->tempos, n * sizeof(seq_tempo_t)) == 0, "read back");
+    free(pool);
+    CHECK(edit_chain_delete(2) && edit_song()->tempo_count == 1, "its changes go with the step");
+    CHECK(edit_undo(-1) && edit_song()->tempo_count == n, "undo");
+
+    /* full: those not reached make room */
+    edit_load(demo_song());
+    edit_chain_insert(0, 0, 40);
+    uint8_t bars = edit_song()->sections[0].bars;
+    for (unsigned i = 0; i < SEQ_MAX_TEMPOS; i++) CHECK(put_tempo(0, (uint8_t)(1u + i / 4u / bars), (uint8_t)(i / 4u % bars), (uint8_t)(i % 4u), (uint16_t)(3000u + i)), "change %u", i);
+    CHECK(!put_tempo(0, 40, 0, 0, 9000), "128 at most");
+    CHECK(edit_chain_set(0, 0, 3) && put_tempo(0, 1, 0, 0, 9000) && edit_song()->tempo_count == SEQ_MAX_TEMPOS, "a value needs no room");
+    edit_chain_insert(1, 0, 1);
+    CHECK(put_tempo(1, 1, 0, 0, 9000) && edit_song()->tempo_count == 3u * bars * 4u + 1u, "room: %u", edit_song()->tempo_count);
+    edit_init(NULL);
+    seq_engine_init();
+    seq_engine_set_tempo(12000);
+    free(m);
+}
+
 int main(void)
 {
     test_play_fx();
@@ -1555,6 +1680,7 @@ int main(void)
     test_parts();
     test_chain();
     test_chain_edit();
+    test_tempo_changes();
     printf(failures ? "%d FAILURE(S)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }

@@ -28,34 +28,6 @@ static ui_track_bar_t cells[UI_TRACK_ROWS][UI_TRACK_BARS];
 static struct { int first, view, bank; } drawn;
 static bool dirty = true;
 
-typedef struct { int step, start, bar; uint8_t section; } place_t;  /* start: the first bar of the step; bar: in the section */
-
-static int step_bars(const seq_song_t *g, int k) { return g->sections[g->chain[k].section].bars * g->chain[k].repeats; }
-
-static int total(void)
-{
-    const seq_song_t *g = app_song();
-    int n = 0;
-    for (int k = 0; k < g->chain_count; k++) n += step_bars(g, k);
-    return n;
-}
-
-static bool place_of(int b, place_t *p)
-{
-    const seq_song_t *g = app_song();
-    int start = 0;
-    if (b < 0) return false;
-    for (int k = 0; k < g->chain_count; k++) {
-        int n = step_bars(g, k);
-        if (b < start + n) {
-            *p = (place_t){ k, start, (b - start) % g->sections[g->chain[k].section].bars, g->chain[k].section };
-            return true;
-        }
-        start += n;
-    }
-    return false;
-}
-
 void tracks_reset(void)
 {
     part = bar = from = to = anchor = first = 0;
@@ -97,8 +69,8 @@ static void count_cells(int bank)
     memset(cells, 0, sizeof cells);
     uint32_t len = seq_song_bar_ticks(g);
     for (int b = 0; b < views[view]; b++) {
-        place_t p;
-        if (!place_of(first + b, &p)) break;
+        song_place_t p;
+        if (!song_place(first + b, &p)) break;
         for (int r = 0; r < UI_TRACK_ROWS && bank * 8 + r < g->part_count; r++) {
             const seq_clip_t *c = g->sections[p.section].pattern[bank * 8 + r];
             cells[r][b].step = p.start == first + b;
@@ -117,7 +89,7 @@ static void count_cells(int bank)
 
 static void fix(void)
 {
-    int n = total(), parts = app_song()->part_count;
+    int n = song_bars(), parts = app_song()->part_count;
     if (n < 1) n = 1;
     if (bar >= n) bar = n - 1;
     if (from >= n) from = n - 1;
@@ -131,7 +103,7 @@ static void fix(void)
 /* the cursor goes to bar b, the range from the anchor to it or only that bar */
 static void set_bar(int b, bool mark)
 {
-    int n = total();
+    int n = song_bars();
     if (b >= n) b = n - 1;
     if (b < 0) b = 0;
     bar = b;
@@ -139,8 +111,8 @@ static void set_bar(int b, bool mark)
     from = anchor < b ? anchor : b;
     to = anchor < b ? b : anchor;
     first = b / views[view] * views[view];
-    place_t p;
-    if (place_of(b, &p)) song_select(p.step);       /* CHAIN has the same step chosen */
+    song_place_t p;
+    if (song_place(b, &p)) song_select(p.step);       /* CHAIN has the same step chosen */
 }
 
 static void set_part(int p)
@@ -163,11 +135,10 @@ void tracks_open(void)
     uint8_t s, p;
     sections_selected(&s, &p);
     if (p < g->part_count) set_part(p);
-    int k = song_selected(), b = 0;
-    place_t now;
-    if (place_of(bar, &now) && now.step == k) { set_bar(bar, false); return; }
-    for (int i = 0; i < k && i < g->chain_count; i++) b += step_bars(g, i);
-    set_bar(b, false);
+    int k = song_selected();
+    song_place_t now;
+    if (song_place(bar, &now) && now.step == k) { set_bar(bar, false); return; }
+    set_bar(song_first_bar(k), false);
 }
 
 void tracks_move(int parts, int bars, bool mark)
@@ -177,11 +148,11 @@ void tracks_move(int parts, int bars, bool mark)
     if (bars)  set_bar(bar + bars, mark);
 }
 
-void tracks_end(int dir) { set_bar(dir < 0 ? 0 : total() - 1, false); }
+void tracks_end(int dir) { set_bar(dir < 0 ? 0 : song_bars() - 1, false); }
 
 void tracks_page(int dir)
 {
-    int pages = (total() + views[view] - 1) / views[view];
+    int pages = (song_bars() + views[view] - 1) / views[view];
     if (pages <= 1) { app_say("TRACKS: all bars are on the screen"); return; }
     int f = (first / views[view] + dir + pages) % pages * views[view];
     set_bar(f + bar % views[view], false);
@@ -200,7 +171,7 @@ bool tracks_tap(int row, int x)
     if (marking) { marking = false; return false; }
     int p = app_part_bank() * 8 + row, b = bar_at(x);
     if (x < UI_TRACK_X - 4 || p >= app_song()->part_count) { tracks_part(row); return false; }
-    if (b >= total()) return false;
+    if (b >= song_bars()) return false;
     if (p == part && b == bar && from == to) return tracks_open_pattern();
     set_part(p);
     set_bar(b, false);
@@ -209,7 +180,7 @@ bool tracks_tap(int row, int x)
 
 void tracks_mark(int row, int x)
 {
-    if (marking || x < UI_TRACK_X - 4 || app_part_bank() * 8 + row >= app_song()->part_count || bar_at(x) >= total()) return;
+    if (marking || x < UI_TRACK_X - 4 || app_part_bank() * 8 + row >= app_song()->part_count || bar_at(x) >= song_bars()) return;
     tracks_part(row);
     set_bar(bar_at(x), false);
     marking = true;
@@ -231,9 +202,9 @@ bool tracks_marking(void)  { return marking; }
 
 bool tracks_open_pattern(void)
 {
-    place_t p;
+    song_place_t p;
     fix();
-    if (!place_of(bar, &p) || part >= app_song()->part_count) { app_say("TRACKS: the chain is empty"); return false; }
+    if (!song_place(bar, &p) || part >= app_song()->part_count) { app_say("TRACKS: the chain is empty"); return false; }
     sections_choose_pattern(p.section, (uint8_t)part);
     return true;
 }
@@ -241,9 +212,9 @@ bool tracks_open_pattern(void)
 bool tracks_job(void)
 {
     const seq_song_t *g = app_song();
-    place_t p, q;
+    song_place_t p, q;
     fix();
-    if (!place_of(from, &p) || !place_of(to, &q)) { app_say("JOB: the chain is empty"); return false; }
+    if (!song_place(from, &p) || !song_place(to, &q)) { app_say("JOB: the chain is empty"); return false; }
     if (part >= g->part_count) { app_say("JOB: choose a part"); return false; }
     const seq_clip_t *c = g->sections[p.section].pattern[part];
     if (c == NULL) { app_say("JOB: %s has no pattern in %s", seq_part_name(g, (uint8_t)part), seq_section_name(g, p.section)); return false; }
@@ -266,16 +237,8 @@ bool tracks_job(void)
 void tracks_model(ui_model_t *m)
 {
     const seq_song_t *g = app_song();
-    seq_status_t st;
-    seq_engine_status(&st);
     fix();
-    int now = -1;
-    if (st.song == g && st.running && st.chain && st.chain_step < g->chain_count && st.pending == SEQ_NONE && !st.in_fill) {
-        now = 0;                    /* with a request or a fill the step is still to come */
-        for (int k = 0; k < st.chain_step; k++) now += step_bars(g, k);
-        int bars = g->sections[g->chain[st.chain_step].section].bars, at = (int)(st.section_pos / st.bar_len);
-        now += (st.chain_pass > 0u ? st.chain_pass - 1 : 0) * bars + (at < bars ? at : bars - 1);       /* its old section may be longer */
-    }
+    int now = song_play_bar();
     int page = now < 0 ? -1 : now / views[view] * views[view];
     if (page >= 0 && page != played && !marking) first = page;
     played = page;
@@ -284,14 +247,14 @@ void tracks_model(ui_model_t *m)
     m->tracks = cells;
     m->track_first = first;
     m->track_bars = views[view];
-    m->track_total = total();
+    m->track_total = song_bars();
     m->track_part = part;
     m->track_from = from;
     m->track_to = to;
     m->track_play = now;
     m->song_param = param;
-    place_t p;
-    bool on = place_of(bar, &p), there = part < g->part_count;
+    song_place_t p;
+    bool on = song_place(bar, &p), there = part < g->part_count;
     const seq_clip_t *c = on && there ? g->sections[p.section].pattern[part] : NULL;
     uint32_t len = seq_song_bar_ticks(g);
     for (int i = 0; i < UI_PARAMS; i++) {

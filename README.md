@@ -178,7 +178,7 @@ takcie, END = na końcu sekcji), metronom (CLICK), urządzenia. Pod nią: co gra
 miar takty) i FILL; dalej 8 sekcji banku i wszystkie 32 partie: nazwa, aktywność MIDI, pasek pętli (tyle pól, ile taktów
 ma pattern). Kolory: zielony = gra, bursztynowy = czeka, fioletowy = fill, błękitny = wybór i bank kontrolera.
 Każda akcja daje komunikat na 2 s. Fill nie ma numeru w rzędzie sekcji; litera F oznacza sekcję, która ma fill.
-UNDO i MENU działają na każdym ekranie; w SONG widoki CONTROL i CHORDS przyjdą w następnych etapach („Coming soon”).
+UNDO i MENU działają na każdym ekranie; w SONG widok CHORDS i dalsze ścieżki CONTROL przyjdą w następnych etapach („Coming soon”).
 
 ### Ekran SECTIONS
 
@@ -446,7 +446,8 @@ którego krok się zaczyna. Za ostatnim krokiem jest wolne miejsce „+”.
   - REPEAT: 1–99 razy.
   - POSITION: takt początku kroku, tylko do odczytu.
   - AT END: po ostatnim kroku Stop albo Loop (od pierwszego kroku).
-  - FILL, TRANSP., INIT, TEMPO oraz widoki CONTROL i CHORDS: „Coming soon”.
+  - TEMPO: tempo na początku kroku, gdy ustala je zmiana z CONTROL; zmienia się je tam.
+  - FILL, TRANSP., INIT oraz widok CHORDS: „Coming soon”.
 - Chain zapisuje się w pliku projektu (blok `CHAN`); starsze pliki otwierają się z pustym. Każda zmiana idzie do UNDO.
   Usunięcie sekcji usuwa jej kroki, a sekcji grającej w chain nie da się zmienić w fill-in.
 
@@ -464,6 +465,26 @@ Przycisk TRACKS w SONG pokazuje, co gra każda partia w każdym takcie chain. To
   kroku; gdy pattern jest krótszy od zakresu albo zakres przechodzi do następnego powtórzenia, JOB dostaje cały pattern.
   Zmiana działa wszędzie, gdzie ten pattern gra.
 - **Pola u góry:** PART, BAR, FROM, TO, MUTE i VIEW można zmieniać. STEP i PATTERN tylko pokazują krok i długość patternu.
+
+### Ekran SONG / CONTROL
+
+Przycisk CONTROL w SONG pokazuje ścieżki sterujące nad taktami chain. Na razie zmienia się w nich tylko **TEMPO**; METER i SECTIONS
+są do podglądu, a CHORDS i INIT: „Coming soon”.
+
+- **Zmiana tempa** obowiązuje od swojego miejsca (takt i miara) do następnej zmiany. Przed pierwszą zmianą chain gra w tempie projektu,
+  także gdy AT END = Loop wraca na początek. W utworze może być 128 zmian; kreska pokazuje miejsce, a wysokość szarego pola tempo.
+- **Wybór:** dotknięcie taktu; gdy jest w nim zmiana, wybiera się ta najbliższa palca. Drugie dotknięcie albo **ADD** wstawia tu
+  zmianę z tempem, które w tym miejscu obowiązuje. Gdy zmiana już jest, przycisk ma napis **DELETE**. Przytrzymanie otwiera menu.
+- **Pola u góry:** BAR i BEAT przesuwają kursor, CHANGE przechodzi od zmiany do zmiany, TEMPO zmienia o 1 BPM, FINE o 0,01 BPM,
+  VIEW to 16, 32 lub 64 takty. Zmiana TEMPO albo FINE w miejscu bez zmiany wstawia nową.
+- **Klawisze:** strzałki w bok = takt, z Shift = miara, w górę i w dół = poprzednia i następna zmiana, Enter lub Insert = ADD, Delete,
+  `+` `−` = 1 BPM (Shift 10, Ctrl 0,01). **Enkoder:** takt, naciśnięcie, miara, naciśnięcie = zmiana i od razu jej tempo.
+- **Zmiana należy do kroku chain** (powtórzenie, takt sekcji, miara), więc przesuwa się razem z nim, a usunięcie kroku ją usuwa. Gdy krok
+  albo sekcja się skróci, zmiany za końcem czekają i wracają po wydłużeniu.
+- **Granie:** START od dalszego kroku zaczyna w tempie, które tam obowiązuje, już w przedtakcie. Fill gra w tempie sprzed niego. Żądanie
+  sekcji kończy chain, ale tempo zostaje do STOP. Pod tempem w górnej belce jest wtedy `CHAIN` zamiast `INT`.
+- Pokrętło tempa i przeciąganie w górnej belce zmieniają wtedy tempo tylko do następnej zmiany albo do STOP; utwór zostaje bez zmian.
+- Zmiany są w UNDO i w pliku projektu (blok `TEMP`). Starsza wersja programu otworzy taki plik, ale bez nich.
 
 ### Ekran FILES (zakładka SYSTEM) i karta SD
 
@@ -516,6 +537,8 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | SONG: START, ADD | chain od wybranego kroku; dodaj sekcję z SECTIONS | – |
 | TRACKS: takt | wybór, drugie dotknięcie = PATTERN | i przesunięcie: zakres taktów |
 | TRACKS: przesunięcie palcem | w bok = strona taktów, w górę / w dół = bank partii | – |
+| CONTROL: takt | wybór, drugie dotknięcie = zmiana tempa | wybór i menu |
+| CONTROL: przesunięcie palcem w bok, pole BARS | strona taktów | pole BARS: poprzednia strona |
 | TRACKS: pole BARS | następna strona | poprzednia strona |
 | UNDO | cofnij | ponów |
 | MENU | otwórz / zamknij menu | – |

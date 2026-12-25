@@ -98,13 +98,23 @@ static uint32_t          sec_len, bar_len;
 static uint64_t       period_q24;             /* tick length in us, 40.24 fixed point */
 static uint64_t       frac_q24;               /* carried fraction (< 1 us) */
 static uint16_t       period_tempo;
+static volatile uint16_t own_tempo;           /* in place of tempo_x100, 0 = none */
+static volatile uint16_t req_bend;
+static uint16_t       ruling;                 /* the value of the change that rules, 0 = none */
+static volatile uint8_t tempo_check;          /* look for it again: 1 the song changed, 2 another place */
 static bool           clock_out[SEQ_MIDI_PORTS];
 
 /* ---- timing ------------------------------------------------------------- */
 
+static uint16_t tempo_now(void)
+{
+    uint16_t own = own_tempo;
+    return own != 0u ? own : tempo_x100;
+}
+
 static void recompute_period(void)
 {
-    uint16_t t = tempo_x100;
+    uint16_t t = tempo_now();
     /* us per tick = 60e6 / (bpm * PPQN) = 6e9 / (bpm_x100 * PPQN).
      * 24 fractional bits: < 0.02 us drift per 10 minutes at 480 PPQN. */
     uint64_t num = (uint64_t)6000000000ull << 24;
@@ -115,12 +125,39 @@ static void recompute_period(void)
 
 static uint32_t next_period_us(void)
 {
-    if (period_tempo != tempo_x100) {
+    if (period_tempo != tempo_now()) {
         recompute_period();
     }
     uint64_t acc = frac_q24 + period_q24;
     frac_q24 = acc & 0xFFFFFFu;
     return (uint32_t)(acc >> 24);
+}
+
+/* The tempo at the place that plays next. A tempo set by hand stays until the chain gets to
+ * a change or another one rules. */
+static void take_tempo(void)
+{
+    uint8_t check = tempo_check;
+    tempo_check = 0u;
+    if (chain_on && (chain_started || !running)) {
+        uint32_t beat_len = (4u * SEQ_PPQN) / song->meter_den;
+        if (in_fill || chain_gone) {                        /* goes on; after it look again */
+            tempo_check = check;
+        } else if (check != 0u || (running && sec_pos % beat_len == 0u)) {
+            seq_tempo_t at = { chain_step, chain_pass, (uint8_t)(sec_pos / bar_len), (uint8_t)(sec_pos % bar_len / beat_len), 0u };
+            const seq_tempo_t *t = seq_tempo_at(song, &at);
+            uint16_t value = t != NULL ? t->tempo_x100 : 0u;
+            bool here = t != NULL && sec_pos % beat_len == 0u && seq_tempo_order(t, &at) == 0 && running;
+            if (check == 2u || here || value != ruling) own_tempo = value;
+            ruling = value;
+        }
+    } else if (!running && check == 2u) {
+        own_tempo = ruling = 0u;
+    }
+    if (req_bend != 0u) {
+        own_tempo = req_bend;
+        req_bend = 0u;
+    }
 }
 
 /* ---- note-offs ------------------------------------------------------------ */
@@ -318,6 +355,8 @@ static void take_song(void)
         if (fill_target >= song->section_count) fill_target = fill_from;
     }
     follow_chain(old);
+    if (!chain_on && !running)  tempo_check = 2u;
+    else if (tempo_check == 0u) tempo_check = 1u;
     sec_len = seq_section_ticks(song, cur);
     bool wrap = sec_pos >= sec_len;
     if (wrap) sec_pos = sec_pos % sec_len;
@@ -370,7 +409,10 @@ static void section_boundary(void)
         uint8_t t = pending;
         pending = SEQ_NONE;
         switch_to(t);
-        if (chain_on) chain_started = true;
+        if (chain_on && !chain_started) {
+            chain_started = true;
+            tempo_check = 2u;
+        }
     }
 }
 
@@ -608,6 +650,8 @@ void seq_engine_init(void)
     in_fill = false;
     cur = start_section = 0u;
     chain_on = false;
+    own_tempo = req_bend = ruling = 0u;
+    tempo_check = 0u;
     for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) offs[i].active = false;
     for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) clock_out[p] = true;
     seq_engine_click_defaults(&click);
@@ -634,6 +678,8 @@ bool seq_engine_set_song(const seq_song_t *s)
     pending = SEQ_NONE;
     in_fill = false;
     chain_on = false;
+    own_tempo = req_bend = ruling = 0u;
+    tempo_check = 0u;
     return true;
 }
 
@@ -707,6 +753,13 @@ void seq_engine_set_tempo(uint16_t bpm_x100)
     tempo_x100 = bpm_x100;
 }
 
+void seq_engine_bend_tempo(uint16_t bpm_x100)
+{
+    if (bpm_x100 < SEQ_TEMPO_MIN_X100) bpm_x100 = SEQ_TEMPO_MIN_X100;
+    if (bpm_x100 > SEQ_TEMPO_MAX_X100) bpm_x100 = SEQ_TEMPO_MAX_X100;
+    req_bend = bpm_x100;
+}
+
 void seq_engine_set_clock_out(uint8_t port, bool enable)
 {
     if (port < SEQ_MIDI_PORTS) clock_out[port] = enable;
@@ -717,6 +770,7 @@ void seq_engine_request_section(uint8_t s)
     if (song == NULL || s >= song->section_count) return;
     if (!running) {
         chain_on = false;
+        tempo_check = 2u;
         start_section = s;
         cur = s;
         sec_len = seq_section_ticks(song, s);
@@ -741,6 +795,7 @@ void seq_engine_chain(uint8_t step)
         chain_at(song, step);
         chain_started = true;
         chain_on = true;
+        tempo_check = 2u;
         return;
     }
     req_chain_id = g->chain[step].id;
@@ -864,6 +919,7 @@ static void stop_now(void)
 {
     running = false;
     chain_on = false;
+    tempo_check = 2u;
     flush_note_offs();
     broadcast_realtime(0xFCu);
     start_section = in_fill ? fill_target : cur;
@@ -934,7 +990,9 @@ uint32_t seq_engine_tick(void)
         }
         if (running) stop_now();
         chain_on = false;
+        tempo_check = 2u;
     }
+    if (tempo_check != 0u && !running) take_tempo();         /* also for the count-in */
     if (req_start) {
         req_start = false;
         if (!running && !counting && song) {
@@ -964,6 +1022,7 @@ uint32_t seq_engine_tick(void)
         }
         take_request();
         section_boundary();
+        take_tempo();
         play_click();
         take_inputs();
         play_section();
@@ -973,7 +1032,10 @@ uint32_t seq_engine_tick(void)
             if (in_fill) {                   /* fill played once: go to its target */
                 in_fill = false;
                 enter_section(fill_target);
-                if (chain_on) chain_started = true;
+                if (chain_on && !chain_started) {
+                    chain_started = true;
+                    tempo_check = 2u;
+                }
             } else if (chain_on && chain_started && pending == SEQ_NONE) {
                 chain_next();
             } else {
@@ -981,6 +1043,7 @@ uint32_t seq_engine_tick(void)
             }
         }
     }
+    if (!running) take_tempo();              /* stopped, or changed by hand */
     send_waiting_cc();                       /* after the notes of this tick */
     state_seq = state_seq + 1u;
     return next_period_us();
@@ -1014,6 +1077,8 @@ void seq_engine_status(seq_status_t *st)
         st->chain_step  = chain_gone ? SEQ_NONE : chain_step;
         st->chain_pass  = chain_on && !chain_gone ? chain_pass : 0u;
         if (st->chain_pass && st->chain_pass > song->chain[chain_step].repeats) st->chain_pass = song->chain[chain_step].repeats;
+        st->tempo_x100  = tempo_now();
+        st->tempo_own   = own_tempo != 0u;
     } while ((s & 1u) != 0u || s != state_seq);
     st->bar_len     = bar_len;
     st->beat_len    = song ? (4u * SEQ_PPQN) / song->meter_den : SEQ_PPQN;

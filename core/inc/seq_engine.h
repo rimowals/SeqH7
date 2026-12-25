@@ -76,6 +76,8 @@ typedef struct {
     bool     chain;         /* the chain plays (or starts with the next start) */
     uint8_t  chain_step;    /* its step, valid when chain; SEQ_NONE: it was deleted, the next one follows */
     uint8_t  chain_pass;    /* 1.. repeats of that step; 0 when deleted */
+    uint16_t tempo_x100;    /* the tempo now */
+    bool     tempo_own;     /* it is not the one of seq_engine_set_tempo(): a change in the chain, or what was left of it */
 } seq_status_t;
 
 /* What comes next and when. Positions are ticks since start. */
@@ -116,7 +118,12 @@ void     seq_engine_request_start(void);
  * on its outputs also when it is off. A stop ends it. */
 void     seq_engine_request_start_after(uint8_t bars);
 void     seq_engine_request_stop(void);
+/* The tempo of the project. The chain plays with it until its first tempo change
+ * (seq_tempo_t); a change rules until the next one, also when the chain begins at a later
+ * step, during fills, and when a request ends the chain, until the stop. */
 void     seq_engine_set_tempo(uint16_t bpm_x100);
+/* Another tempo only until the next change or the stop. */
+void     seq_engine_bend_tempo(uint16_t bpm_x100);
 void     seq_engine_set_clock_out(uint8_t port, bool enable);
 
 /* While stopped: selects the start section. While playing: pending section. */
