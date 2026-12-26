@@ -13,7 +13,7 @@ void   pattern_init(void *memory);
 
 void pattern_reset(void);                       /* another song: recording ends, nothing is kept */
 void pattern_model(ui_model_t *m);
-void pattern_poll(uint8_t live_part);           /* every main loop pass; the part that is heard when nothing is armed */
+void pattern_poll(uint8_t live_part);           /* every main loop pass; the part that is heard when nothing is armed, SEQ_NONE = those of hands.h */
 void pattern_edited(const uint8_t *map, const uint8_t *parts);      /* every new version of the song */
 
 /* Recording: off -> armed -> on (while the section plays) -> off. */

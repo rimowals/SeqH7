@@ -21,6 +21,8 @@ void     app_set_click(bool on);                 /* the metronome, without a mes
 void     app_send_levels(uint8_t part);         /* INIT: sound, volume, pan, reverb, chorus; what the part has */
 
 uint8_t  app_part_bank(void);
+uint8_t  app_edited_part(void);                 /* the one chosen on PATTERN and PARTS */
+void     app_unsaved(void);                     /* something outside of the song has changed */
 void     app_show_part_bank(uint8_t bank);      /* without a message */
 void     app_start_section(uint8_t section);    /* request it; plays when stopped */
 

@@ -35,14 +35,14 @@ static int group_of(ui_target_t t)
         return G_TOP;
     case UI_PARAM: case UI_CORNER:
         return G_FIELDS;
-    case UI_NEXT: case UI_SECTION: case UI_CELL: case UI_LAYER_PART: case UI_FILE: case UI_MAP: case UI_PART_CELL: case UI_IMPORT_PART: case UI_MIX:
+    case UI_NEXT: case UI_SECTION: case UI_CELL: case UI_LAYER_PART: case UI_FILE: case UI_MAP: case UI_PART_CELL: case UI_IMPORT_PART: case UI_MIX: case UI_HAND_CARD:
     case UI_ROLL: case UI_STEP: case UI_LIST_ROW: case UI_JOB: case UI_SOUND_GROUP: case UI_CHAIN_STEP: case UI_TRACK: case UI_CONTROL: case UI_CONFIRM: case UI_INSTRUMENT: case UI_TYPE:
         return G_WORK;
-    case UI_MIX_MUTE: case UI_PART: case UI_BAR_STEP: case UI_BAR_PAGE: case UI_SECTION_OP: case UI_PART_OP: case UI_MAP_ACTION: case UI_EXECUTE:
+    case UI_HAND: case UI_MIX_MUTE: case UI_PART: case UI_BAR_STEP: case UI_BAR_PAGE: case UI_SECTION_OP: case UI_PART_OP: case UI_MAP_ACTION: case UI_EXECUTE:
     case UI_LIST_BUTTON: case UI_KEY: case UI_SOUND: case UI_FILE_PAGE: case UI_FILE_ACTION: case UI_ZONE:
         return G_WORK2;
     case UI_FILL: case UI_SECTION_BANK: case UI_PART_BANK: case UI_VIEW: case UI_PART_VIEW: case UI_PATTERN_VIEW:
-    case UI_MIX_OP: case UI_IMPORT_OP: case UI_INIT_OP: case UI_SONG_VIEW: case UI_SONG_OP:
+    case UI_HAND_OP: case UI_MIX_OP: case UI_IMPORT_OP: case UI_INIT_OP: case UI_SONG_VIEW: case UI_SONG_OP:
         return G_SIDE;
     case UI_TAB:
         return G_TABS;

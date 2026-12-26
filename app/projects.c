@@ -290,6 +290,7 @@ const seq_song_t *projects_empty(project_settings_t *set)
     set->tempo_x100 = 12000u;
     set->switch_mode = SEQ_SWITCH_BAR;
     seq_engine_get_click(&set->click);
+    memset(set->hands, 0, sizeof set->hands);
     return &song;
 }
 

@@ -251,6 +251,20 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
     }
     end(&o, c0);
 
+    wtag(&o, "HAND");
+    c0 = begin(&o);
+    w16(&o, SEQ_HANDS);
+    for (uint8_t i = 0; i < SEQ_HANDS; i++) {
+        size_t r = begin(&o);
+        w8(&o, set->hands[i].part);
+        w8(&o, set->hands[i].on ? 1u : 0u);
+        w8(&o, (uint8_t)set->hands[i].octave);
+        w8(&o, set->hands[i].low);
+        w8(&o, set->hands[i].high);
+        end(&o, r);
+    }
+    end(&o, c0);
+
     if (o.full) return 0u;
     size_t total = o.at;
     o.at = 12u;
@@ -319,6 +333,25 @@ static project_err_t read_song(in_t c, project_pool_t *m, project_settings_t *s)
     if (c.bad || s->click.port >= 2u ||
         s->tempo_x100 < SEQ_TEMPO_MIN_X100 || s->tempo_x100 > SEQ_TEMPO_MAX_X100) return PROJECT_DAMAGED;
     return PROJECT_OK;
+}
+
+static project_err_t read_hands(in_t c, uint8_t parts, project_settings_t *s)
+{
+    uint32_t n = r16(&c);
+    for (uint32_t i = 0; i < n && !c.bad; i++) {
+        in_t r = window(&c);
+        seq_hand_t h;
+        h.part = (uint8_t)r8(&r);
+        h.on = r8(&r) != 0u;
+        h.octave = (int8_t)r8(&r);
+        h.low = (uint8_t)r8(&r);
+        h.high = (uint8_t)r8(&r);
+        if (r.bad) return PROJECT_DAMAGED;
+        if (i >= SEQ_HANDS || h.part == 0u || h.part > parts) continue;
+        if (h.octave < -SEQ_HAND_OCTAVES || h.octave > SEQ_HAND_OCTAVES || h.low > h.high || h.high > 127u) return PROJECT_DAMAGED;
+        s->hands[i] = h;
+    }
+    return c.bad ? PROJECT_DAMAGED : PROJECT_OK;
 }
 
 static project_err_t read_parts(in_t c, project_pool_t *m)
@@ -510,9 +543,9 @@ static project_err_t read_instruments(in_t c, project_pool_t *m)
 project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, project_settings_t *set)
 {
     in_t f = { buf, n, false };
-    in_t chunk[8];
-    static const char tags[8][5] = { "SONG", "PART", "CLIP", "SECT", "CHAN", "TEMP", "INIT", "INST" };
-    bool have[8] = { false };                           /* the last four may be missing */
+    in_t chunk[9];
+    static const char tags[9][5] = { "SONG", "PART", "CLIP", "SECT", "CHAN", "TEMP", "INIT", "INST", "HAND" };
+    bool have[9] = { false };                           /* the last five may be missing */
     project_settings_t s;
     uint32_t clips = 0u;
 
@@ -531,7 +564,7 @@ project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, proj
         f.n -= 4u;
         in_t w = window(&f);
         if (f.bad) return PROJECT_DAMAGED;
-        for (int i = 0; i < 8; i++) {
+        for (int i = 0; i < 9; i++) {
             if (memcmp(tag, tags[i], 4) == 0) { chunk[i] = w; have[i] = true; }
         }
     }
@@ -539,6 +572,7 @@ project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, proj
 
     memset(&m->song, 0, sizeof m->song);
     memset(m->sections, 0, sizeof m->sections);
+    memset(&s, 0, sizeof s);
     project_err_t e = read_song(chunk[0], m, &s);
     if (e == PROJECT_OK) e = read_parts(chunk[1], m);
     if (e == PROJECT_OK) e = read_clips(chunk[2], m, &clips);
@@ -546,6 +580,7 @@ project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, proj
     if (e == PROJECT_OK && have[4]) e = read_chain(chunk[4], m);
     if (e == PROJECT_OK && have[5]) e = read_tempos(chunk[5], m);
     if (e == PROJECT_OK && have[6]) e = read_inits(chunk[6], m);
+    if (e == PROJECT_OK && have[8]) e = read_hands(chunk[8], m->song.part_count, &s);
     m->instrument_count = 0u;
     if (e == PROJECT_OK && have[7]) e = read_instruments(chunk[7], m);
     for (uint8_t p = 0; p < m->song.part_count && e == PROJECT_OK; p++) if (m->plays_on[p] >= m->instrument_count) m->plays_on[p] = SEQ_NONE;

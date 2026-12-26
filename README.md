@@ -194,6 +194,23 @@ ma pattern). Kolory: zielony = gra, bursztynowy = czeka, fioletowy = fill, błę
 Każda akcja daje komunikat na 2 s. Fill nie ma numeru w rzędzie sekcji; litera F oznacza sekcję, która ma fill.
 UNDO i MENU działają na każdym ekranie; w SONG widok CHORDS i dalsze ścieżki CONTROL przyjdą w następnych etapach („Coming soon”).
 
+### Prawa ręka: R1–R4 (PLAY)
+
+Klawiatura może grać naraz na czterech partiach, jak głosy prawej ręki w aranżerach. Dół ekranu PLAY to cztery
+miejsca R1–R4: biały przycisk = gra, szary = wyłączone, „+ part” = puste.
+
+- **Dotknięcie** włącza i wyłącza miejsce od razu, także podczas grania. Puste miejsce otwiera listę partii.
+- **Przytrzymanie** pozwala wybrać inną partię. RIGHT HAND obok (albo MENU → Right hand) otwiera ekran ustawień.
+- Na ekranie ustawień są cztery karty i pola: HAND, PLAYS, PART, OCTAVE (−3…+3), LOW KEY i HIGH KEY. Zakres klawiszy pozwala
+  podzielić klawiaturę, np. bas do B3, fortepian od C4. Drugie dotknięcie karty włącza ją lub wyłącza, CLEAR opróżnia.
+- Przełączać można też klawiszami Shift+1–4 i padami: funkcje RIGHT 1–4 na ekranie MAPPING.
+- Klawisz trzymany podczas zmiany kończy się tam, gdzie się zaczął. Zmiana działa od następnego klawisza. Puszczony pedał,
+  pitch bend, modulacja i aftertouch wracają do zera także na partii, która już nie gra.
+- Zanim wybierze się pierwsze miejsce, klawiatura gra na wybranej partii, jak dotąd. Gdy miejsca są, ale wszystkie wyłączone, milczy.
+- Na PATTERN, PARTS i INIT słychać tylko partię, którą się tam edytuje, a podczas nagrywania tylko partię nagrywaną.
+- Głośność każdej partii jest na ekranie MIXER. Ustawienia zapisuje SAVE razem z projektem; UNDO ich nie cofa, ale partia
+  usunięta i przywrócona przez UNDO wraca na swoje miejsce. Projekt zapisany tą wersją otwiera się też w starszej, bez R1–R4.
+
 ### Ekran SECTIONS
 
 Tabela utworu: wiersz = sekcja (4 na stronie, 5 bez paska CHAIN, fille na końcu listy), kolumna = partia (8 z banku), pole = pattern.
@@ -233,8 +250,8 @@ Pokazuje nuty jednego patternu: partia i sekcja są w prawym górnym polu. Na ek
 z SECTIONS: drugie dotknięcie pola z patternem (Enter). Z PLAY otwiera się sekcja, która właśnie gra.
 
 **Skąd biorą się nuty:** klawiatura USB-MIDI w hubie na CN18 (z urządzeń Korga tylko nuty, pitch bend i aftertouch, bo CC
-sterują ekranem), gniazdo MIDI IN shielda (Arduino D0) albo klawisze po lewej stronie ekranu. Słychać je zawsze na wybranej partii, także bez nagrywania:
-na PARTS i INIT jest to partia wybrana tam. Kanał, na którym nadaje klawiatura, nie ma znaczenia.
+sterują ekranem), gniazdo MIDI IN shielda (Arduino D0) albo klawisze po lewej stronie ekranu. Na PATTERN słychać je na wybranej partii, także bez nagrywania;
+na PARTS i INIT jest to partia wybrana tam, a na pozostałych ekranach partie prawej ręki R1–R4 (jeśli są wybrane). Kanał, na którym nadaje klawiatura, nie ma znaczenia.
 
 **Nagrywanie:**
 
@@ -251,7 +268,7 @@ Zmiana partii w trakcie zapisuje nagranie i nagrywa dalej w nowej. Na pustym pol
 Za ostatnią partią (prawe górne pole, PgDn) jest miejsce na nową: „+ NEW PART” tworzy partię razem z pustym patternem.
 To samo robią REC, pierwsza nuta i MENU → New pattern, New part.
 
-Wybrana partia jest jedna na wszystkich ekranach: na PLAY ma niebieski pasek z nazwą i ramkę. To ją słychać z klawiatury.
+Wybrana partia jest jedna na wszystkich ekranach: na PLAY ma niebieski pasek z nazwą i ramkę. To ją słychać z klawiatury, dopóki nie wybrano partii prawej ręki.
 
 Pola widoku RECORD:
 
@@ -699,6 +716,7 @@ Jeśli MIDI shield ma własne przyciski na D2–D4, przycisk na D4 działa też 
 | R | nagrywanie: przygotuj / zakończ (ekran PATTERN) |
 | T | zmiana sekcji: takt / koniec sekcji |
 | K / L | metronom wł./wył. / wyjścia |
+| Shift+1–4 | prawa ręka R1–R4: włącz / wyłącz |
 | Ctrl+Z / Ctrl+Y | cofnij / ponów zmianę utworu |
 | M | menu (strzałki, Enter) |
 | Esc | wstecz (anuluj pytanie, zamknij menu albo warstwę, wróć do PLAY) – **nie zatrzymuje już grania** |
@@ -719,12 +737,12 @@ Insert = nowa partia, Delete = usuń partię, `[` `]` i + − jak na SECTIONS.
 
 ### Ekran MAPPING (zakładka SYSTEM): MIDI learn
 
-Pad, przycisk albo klawisz dowolnego urządzenia USB-MIDI może dostać jedną z 40 funkcji: sekcje 1–8 banku, transport,
-bank sekcji, FILL, CANCEL, SWITCH, CLICK, bank partii, UNDO, wszystkie nuty off, mute i wybór partii 1–8.
+Pad, przycisk albo klawisz dowolnego urządzenia USB-MIDI może dostać jedną z 44 funkcji: sekcje 1–8 banku, transport,
+bank sekcji, FILL, CANCEL, SWITCH, CLICK, bank partii, UNDO, wszystkie nuty off, mute i wybór partii 1–8, prawa ręka R1–R4.
 
 1. SYSTEM → MAPPING, dotknij funkcji, np. SECTION 1 (cyjan).
 2. LEARN albo drugie dotknięcie funkcji: pole robi się bursztynowe („press it”).
-3. Naciskaj pady po kolei: każdy trafia do następnej funkcji, po ósmej nauka sama się kończy. Można też dotknąć innej
+3. Naciskaj pady po kolei: każdy trafia do następnej funkcji, na końcu rzędu nauka sama się kończy. Można też dotknąć innej
    funkcji i nauczyć tylko ją. STOP LEARNING, BACK albo wyjście z ekranu kończy naukę.
 
 - Uczą się nuty, CC (przycisk: wartość od 64) i Program Change; liczy się też kanał, port i urządzenie. Pokręteł i suwaków

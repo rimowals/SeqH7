@@ -60,7 +60,8 @@ typedef enum {
     CTL_RECORD,           /* arm, start or end recording in the chosen pattern */
     CTL_PART_SELECT,      /* value: button 0..7 in the part bank: edit and record this part */
     CTL_BACK,             /* close the layer / back to PLAY                   */
-    CTL_SELECT_ALL        /* Ctrl+A: all notes of the pattern                 */
+    CTL_SELECT_ALL,       /* Ctrl+A: all notes of the pattern                 */
+    CTL_HAND              /* value 0..3: R1..R4 of the right hand on or off   */
 } ctl_action_t;
 
 typedef struct ctl_cmd {
