@@ -9,10 +9,11 @@
 #define MAIN  0u                    /* sources of seq_engine_input() */
 #define USB   2u
 #define QUEUE 256u
+#define ROOM  32u                   /* of it kept free of packets: devices that come and go are never lost */
 
-typedef enum { PACKET, COMMAND, MAP } kind_t;
+typedef enum { PACKET, COMMAND, KEY, MAP, ATTACH, DETACH } kind_t;
 typedef struct {
-    uint8_t         kind, pkt[4];
+    uint8_t         kind, idx, pkt[4];
     usb_in_device_t from;
     ctl_cmd_t       cmd;
     ctl_midi_map_t  map;
@@ -22,10 +23,11 @@ typedef struct {
 static volatile item_t   queue[QUEUE];
 static volatile uint32_t head, tail;                /* free-running */
 static uint32_t          behind[USB_IN_DEVICES];    /* the last packet of a device in the queue is before this */
+static device_info_t     info[USB_IN_DEVICES];
 
 static bool put(const item_t *it)
 {
-    if (head - tail >= QUEUE) return false;
+    if (head - tail >= (it->kind == PACKET ? QUEUE - ROOM : QUEUE)) return false;
     queue[head % QUEUE] = *it;
     head = head + 1u;
     return true;
@@ -55,6 +57,26 @@ void usb_in_command(const ctl_cmd_t *c)
 {
     item_t it = { .kind = COMMAND, .cmd = *c };
     (void)put(&it);
+}
+
+void usb_in_key(uint8_t usage, uint8_t modifiers)
+{
+    item_t it = { .kind = KEY, .pkt = { usage, modifiers } };
+    (void)put(&it);
+}
+
+void usb_in_attach(uint8_t idx, const device_info_t *d)
+{
+    item_t it = { .kind = ATTACH, .idx = idx };
+    if (idx >= USB_IN_DEVICES) return;
+    info[idx] = *d;
+    (void)put(&it);
+}
+
+void usb_in_detach(uint8_t idx)
+{
+    item_t it = { .kind = DETACH, .idx = idx };
+    if (idx < USB_IN_DEVICES) (void)put(&it);
 }
 
 void usb_in_map(ctl_midi_map_t map)
@@ -90,6 +112,9 @@ void usb_in_poll(void)
         switch ((kind_t)it.kind) {
         case PACKET:  packet(&it); break;
         case COMMAND: app_command(&it.cmd); break;
+        case KEY:     app_key(it.pkt[0], it.pkt[1]); break;
+        case ATTACH:  devices_attach(it.idx, &info[it.idx]); break;
+        case DETACH:  devices_detach(it.idx); break;
         case MAP:     ctl_set_midi_map(it.map); break;
         }
         tail = tail + 1u;

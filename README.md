@@ -14,6 +14,7 @@ SeqH7/
                  project.c (format pliku projektu .sq7), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
                  app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); gfx.c = prostokąty i tekst;
+                 devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; typing.c = wpisywanie nazw; usb_in.c / usb_out.c = pakiety USB-MIDI;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain) i MIDI IN, board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
@@ -101,7 +102,7 @@ Kod SeqH7 jest podpięty do projektu Appli jako foldery linkowane `SeqH7/core`, 
 ```
 cd test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/seq_engine.c ../core/src/seq_model.c \
-    ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/demo_pattern.c ../core/src/ctl_map.c \\
+    ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/demo_pattern.c ../core/src/ctl_map.c \
     ../core/src/project.c ../core/src/song_edit.c ../core/src/seq_record.c ../core/src/midi_in.c ../core/src/clip_job.c host_test.c -o host_test
 ./host_test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/ins.c ins_test.c -o ins_test
@@ -144,6 +145,7 @@ wykrywany po nazwie i działa jak na płytce. Menu *MIDI IN* wybiera klawiaturę
 
 Opcje: `--port N` (-1 = bez MIDI), `--in NAZWA` (inne wejście MIDI niż nanoKONTROL), `--keys NAZWA` (klawiatura do nagrywania), `--nk1` / `--nk2` (pokaż kontroler
 jako podłączony), `--mock N` (utwór testowy jak na makietach, N sekcji),
+`--usb NAZWA` (port wyjściowy Windowsa udaje syntezator podłączony po USB; można podać kilka razy),
 `--card FOLDER` (folder udający kartę SD, domyślnie `sdcard` obok programu), `--no-card` (puste gniazdo).
 Zmiana nazwy tego folderu w czasie pracy działa jak wyjęcie karty.
 
@@ -162,8 +164,8 @@ sprawdzamy w symulatorze. Na płytkę idzie dopiero to, co gra na PC.
 
 ## USB: klawiatura i kontroler MIDI (CN18)
 
-Złącze **CN18 (USB1, HS)** pracuje jako host: hub USB → klawiatura HID + Korg nanoKONTROL2
-(USB-MIDI). Płytka sama daje 5 V na CN18 (układ TCPP03 przez I2C1, bez stosu USB-PD),
+Złącze **CN18 (USB1, HS)** pracuje jako host: hub USB → klawiatura HID, Korg nanoKONTROL2, klawiatury i syntezatory
+USB-MIDI (do 8 naraz, do nich też wysyła, patrz „Ekran DEVICES”). Płytka sama daje 5 V na CN18 (układ TCPP03 przez I2C1, bez stosu USB-PD),
 więc hub nie musi mieć zasilacza, o ile urządzenia biorą razem < ~1 A.
 Do huba z wtykiem USB-A potrzebna przejściówka USB-C (wtyk) → USB-A (gniazdo), typu OTG.
 CN17 (FS) jest tylko urządzeniem – nie do klawiatury.
@@ -386,22 +388,26 @@ jest widoczne; jego aktywne pole jest białe. Zielony znak przy wierszu pokazuje
 
 ### Ekran PARTS
 
-Partia = jeden instrument utworu: port, kanał MIDI i własne ustawienia, wspólne dla wszystkich sekcji. Po lewej 8 partii
+Partia = jeden instrument utworu: wyjście, kanał MIDI i własne ustawienia, wspólne dla wszystkich sekcji. Po lewej 8 partii
 banku (w sumie do 32), z paskiem aktywności; po prawej: w których sekcjach wybrana partia ma pattern i kto jeszcze gra
-na tym samym porcie i kanale. Wszystko można zmieniać podczas grania, trwające nuty kończą się na starym kanale.
+na tym samym wyjściu i kanale. Wszystko można zmieniać podczas grania, trwające nuty kończą się na starym kanale.
 
 - **Wybór:** dotknięcie partii albo strzałki. „+ NEW” w pierwszym wolnym miejscu (też Insert) dodaje partię na kanale,
   którego nikt nie używa. **DELETE PART** (Delete) usuwa partię razem z jej patternami we wszystkich sekcjach; UNDO je przywraca.
 - **Pola u góry** dotyczą wybranej partii i zmieniają się tak samo jak na SECTIONS (przeciąganie, `[` `]` i `+` `−`,
   pokrętła 1–8). Przytrzymanie pola albo Enter otwiera listę; na liście kanałów widać w nawiasie, kto kanał zajmuje.
-  - NAME: na razie tylko z listy gotowych nazw.
-  - PORT (OUT-A, OUT-B) i CHANNEL 1–16.
+  - NAME: dotknięcie otwiera wpisywanie nazwy (niżej), przytrzymanie listę gotowych nazw. Też MENU → Rename part.
+  - OUTPUT: instrument z ekranu DEVICES – wyjście OUT-A, OUT-B, urządzenie USB albo instrument złożony ze stref.
+    Czerwony = nie jest teraz podłączony. CHANNEL 1–16 liczy się dla stref z kanałem „of part”.
   - VOLUME 0–127 i PAN L64–R63 to CC 7 i CC 10. „—” = SeqH7 nic nie wysyła i instrument zostaje przy swoim;
     pierwszy ruch ustawia 100 albo środek, a wraca się do „—” z listy („not sent”).
     Wartości idą do instrumentu od razu po zmianie, po otwarciu projektu i po **SEND INIT**.
   - TRANSP. −48…+48 półtonów; nuty spoza zakresu MIDI nie grają. Przesuwa wszystkie nuty partii, więc przy perkusji zostaw 0.
   - MUTE: dotknięcie włącza i wyłącza (jak na PLAY, UNDO go nie dotyczy).
-- INPUT, MIXER, PLAY FX i wpisywanie nazw: „Coming soon”.
+- INPUT, MIXER i PLAY FX: „Coming soon”.
+
+**Wpisywanie nazwy:** litery na ekranie, enkoderem (obrót wybiera, naciśnięcie wpisuje) albo z klawiatury USB. Podświetlona
+stara nazwa znika przy pierwszej literze. OK / Enter zatwierdza, CANCEL / BACK / Esc zostawia starą.
 
 ### Ekran INIT (PARTS → INIT)
 
@@ -658,6 +664,30 @@ bank sekcji, FILL, CANCEL, SWITCH, CLICK, bank partii, UNDO, wszystkie nuty off,
 - Zapis jest na karcie (`midimap.txt`), wspólny dla wszystkich projektów, sekundę po zmianie. Bez karty mapa działa do
   wyłączenia i zapisze się po jej włożeniu.
 - Symulator uczy się z wejścia kontrolera (`--in NAZWA`).
+
+### Ekran DEVICES (zakładka SYSTEM): urządzenia i instrumenty logiczne
+
+Partie nie grają wprost na portach, tylko na **instrumentach**. Dzięki temu projekt nie zależy od kolejności podłączania.
+
+- **Wyjście** to OUT-A, OUT-B albo port MIDI urządzenia USB. Po podłączeniu od razu jest instrumentem 1:1 o swojej nazwie
+  („Volca Beats”, przy kilku portach „… p1”, „… p2”), z kanałem partii. Takiego nie da się zmienić, tylko skopiować.
+- **Instrument własny** („+ NEW INSTRUMENT”) ma do 6 stref. Strefa: OUTPUT, CHANNEL (1–16 albo „of part”), LOW KEY i HIGH KEY,
+  TRANSP. (po wybraniu strefy, −96…+96), SENDS (all / no sound = bez wyboru brzmienia / notes = same nuty). Zdarzenie partii
+  idzie do każdej strefy, w której się mieści; CC i brzmienia do wszystkich, które je przyjmują.
+- Przykład: *Percussions* = strefa 1: Ketron SD100, kanał 10, C-1–C1; strefa 2 („+ ADD ZONE”, zaczyna się nad poprzednią):
+  Volca Beats, kanał 1, C#1–G9, TRANSP. −24. Potem PARTS → OUTPUT → Percussions. C4 = nuta 60.
+- MENU: nowy, kopia, usuń, zmień nazwę, dodaj i usuń strefę. Instrumentu, na którym gra partia, nie da się usunąć.
+  UNDO nie dotyczy tego ekranu.
+- CLOCK: MIDI Clock, Start i Stop dla całego wyjścia. Włączony tylko na OUT-A, bo Start uruchomiłby własny pattern automatu
+  perkusyjnego.
+- **Rozpoznawanie:** po producencie, modelu, numerze seryjnym i numerze portu. Dwa takie same urządzenia bez numeru
+  seryjnego rozróżnia gniazdo w hubie. Nieobecne wyjście jest czerwone, a jego partie milczą. Po podłączeniu w trakcie grania
+  gra dalej i dostaje INIT swoich partii.
+- **Zapis:** `devices.txt` na karcie, wspólny dla projektów, sekundę po zmianie. Projekt pamięta instrumenty po nazwie i ma ich
+  kopię: na innym urządzeniu sam je odtworzy; gdy jest już instrument o tej nazwie, obowiązuje ten z karty.
+- Limity: 16 wyjść (nieużywane ustępują nowym), 64 instrumenty. Syntezator, który przez pół sekundy nie odbiera danych,
+  traci to, co czekało; inne wyjścia grają dalej. nanoKONTROL nie jest wyjściem.
+- Klawisze: ↑ ↓ instrument, ← → strefa, `[` `]` pole, + − zmiana, Enter lista, Insert dodaje i Delete usuwa strefę.
 
 ### M-Audio Oxygen Pro Mini
 

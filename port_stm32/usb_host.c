@@ -9,11 +9,13 @@
  *   2. Clocks the internal HS PHY from the 24 MHz HSE (Boot runs on HSI).
  *   3. Runs TinyUSB as host: hub, USB-MIDI and HID keyboard.
  *   4. Turns keys and MIDI CCs into sequencer commands (core/ctl_map.c).
+ *   5. Sends the MIDI outputs from 2 on to USB devices (devices.h knows which).
  *
  * TinyUSB runs in PendSV, the lowest interrupt: it breaks into the main loop,
  * which may draw for tens of ms, and never delays the sequencer. A key played
  * goes from there to the sequencer, the rest waits for the main loop (usb_in.h),
- * so app_command() is never called from an interrupt.
+ * so app_command() is never called from an interrupt. What the sequencer sends
+ * waits at most for the USB work that goes on in PendSV, never for the drawing.
  */
 #include "usb_host.h"
 #include "main.h"
@@ -22,6 +24,10 @@
 #include "seq_engine.h"
 #include "app.h"
 #include "usb_in.h"
+#include "usb_out.h"
+#include "board.h"
+#include "midi_out.h"
+#include "seq_config.h"
 #include "i2c1.h"
 #include <string.h>
 
@@ -134,7 +140,29 @@ static volatile uint8_t dev_count;
 static volatile uint8_t midi_count;
 static volatile uint8_t kbd_count;
 static volatile uint8_t keys_count;                   /* MIDI keyboards: every device that is not from Korg */
-static usb_in_device_t midi_dev[CFG_TUH_MIDI];
+static struct {
+    usb_in_device_t in;
+    bool            ready;              /* its name is known: it plays */
+    uint8_t         gen;                /* another device = another number */
+    uint8_t         daddr;
+    uint16_t        text[33];           /* string descriptor, the first field is the header */
+    device_info_t   info;
+} midi_dev[CFG_TUH_MIDI];
+
+/* MIDI outputs of the sequencer, from 2 on */
+typedef struct {
+    volatile int8_t   idx;              /* -1 = no device */
+    volatile uint8_t  cable;
+    const uint8_t    *volatile data;
+    volatile uint16_t len;              /* 0 = nothing to send */
+    uint16_t          pos;
+    usb_out_t         made;
+    bool              full;             /* pkt found no room */
+    uint8_t           pkt[4];
+    uint32_t          moved_at;
+} tx_t;
+static tx_t tx[SEQ_MIDI_PORTS];
+#define TX_STUCK_MS 500u                /* a device that takes nothing for so long loses what waits */
 static volatile bool started;                 /* tusb_init() is done */
 
 _Static_assert(CFG_TUH_MIDI <= USB_IN_DEVICES, "usb_in.h");
@@ -164,6 +192,7 @@ bool usb_host_init(void)
     if (!clk) {
         return false;
     }
+    for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) tx[p].idx = -1;
     (void)HAL_InitTick(14u);                  /* the time goes on while PendSV runs */
     HAL_NVIC_SetPriority(PendSV_IRQn, 15, 0);
     HAL_NVIC_SetPriority(OTG_HS_IRQn, 5, 0);  /* below TIM2 / UART7 (0): timing first */
@@ -205,8 +234,64 @@ static void wake(void)
     if (started && tuh_task_event_ready()) SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
 }
 
-void usb_host_tick(void)   { wake(); }
-void usb_host_pendsv(void) { if (started) tuh_task(); }
+/* ---- sending ---- */
+
+void board_midi_out(uint8_t port, int device, uint8_t cable)
+{
+    if (port >= SEQ_MIDI_PORTS) return;
+    __disable_irq();
+    tx[port].idx = (int8_t)(device < CFG_TUH_MIDI ? device : -1);
+    tx[port].cable = cable;
+    memset(&tx[port].made, 0, sizeof tx[port].made);
+    tx[port].full = false;
+    __enable_irq();
+}
+
+/* From the sequencer: only notes it down. Not called again before midi_out_tx_done(). */
+void usb_host_midi_tx(uint8_t port, const uint8_t *data, uint16_t len)
+{
+    tx[port].data = data;
+    tx[port].len = len;
+    SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
+}
+
+static void send(uint8_t p)
+{
+    tx_t *t = &tx[p];
+    bool some = false;
+    while (t->len != 0u) {
+        int idx = t->idx;
+        bool gone = idx < 0 || !tuh_midi_mounted((uint8_t)idx);
+        while (!gone && (t->full || t->pos < t->len)) {
+            if (!t->full && !usb_out_byte(&t->made, t->cable, t->data[t->pos++], t->pkt)) continue;
+            t->full = tuh_midi_packet_write_n((uint8_t)idx, t->pkt, 4u) != 4u;
+            if (t->full) break;
+            t->moved_at = HAL_GetTick();
+            some = true;
+        }
+        if (!gone && t->full && (uint32_t)(HAL_GetTick() - t->moved_at) < TX_STUCK_MS) break;     /* goes on in a ms */
+        if (gone || t->full) memset(&t->made, 0, sizeof t->made);
+        t->full = false;
+        t->pos = 0u;
+        __disable_irq();                        /* the sequencer must not queue meanwhile (midi_out.h) */
+        t->len = 0u;
+        midi_out_tx_done(p);                    /* may bring the next piece */
+        __enable_irq();
+    }
+    if (some) (void)tuh_midi_write_flush((uint8_t)t->idx);
+}
+
+void usb_host_tick(void)
+{
+    wake();
+    for (uint8_t p = 2; p < SEQ_MIDI_PORTS; p++) if (started && tx[p].len != 0u) SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
+}
+
+void usb_host_pendsv(void)
+{
+    if (started) tuh_task();
+    for (uint8_t p = 2; p < SEQ_MIDI_PORTS; p++) send(p);
+}
 
 void OTG_HS_IRQHandler(void)
 {
@@ -221,10 +306,12 @@ uint32_t tusb_time_millis_api(void)
 
 /* ---- TinyUSB callbacks: devices ----------------------------------------- */
 
+static void ask_name(uint8_t daddr);
+
 void tuh_mount_cb(uint8_t daddr)
 {
-    (void)daddr;
     dev_count++;
+    ask_name(daddr);
 }
 
 void tuh_umount_cb(uint8_t daddr)
@@ -270,11 +357,7 @@ void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *r, ui
         const uint8_t *keys = &r[2];
         if (keys[0] != 0x01u) {               /* 0x01 = too many keys (rollover) */
             for (int i = 0; i < 6; i++) {
-                ctl_cmd_t c;
-                if (keys[i] > 0x03u && !in_list(kbd_prev[idx], keys[i]) &&
-                    ctl_from_hid_key(keys[i], mods, &c)) {
-                    usb_in_command(&c);
-                }
+                if (keys[i] > 0x03u && !in_list(kbd_prev[idx], keys[i])) usb_in_key(keys[i], mods);
             }
             memcpy(kbd_prev[idx], keys, 6);
         }
@@ -282,30 +365,94 @@ void tuh_hid_report_received_cb(uint8_t daddr, uint8_t idx, const uint8_t *r, ui
     tuh_hid_receive_report(daddr, idx);
 }
 
-/* ---- USB-MIDI controller and keyboard --------------------------------------------------- */
+/* ---- USB-MIDI controllers, keyboards, synthesizers ------------------------ */
+
+#define KORG 0x0944u
+
+/* Its strings are read: what it is. */
+static void midi_ready(uint8_t idx)
+{
+    usb_in_device_t *in = &midi_dev[idx].in;
+    device_info_t *d = &midi_dev[idx].info;
+    bool controller = in->vid == KORG && (d->name[0] == 0 || strstr(d->name, "nanoKONTROL") != NULL);
+    in->keys = !controller;
+    midi_dev[idx].ready = true;
+    if (controller) {
+        usb_in_map(ctl_midi_map_for_usb(in->vid, in->pid));       /* nanoKONTROL vs nanoKONTROL2 */
+        midi_count++;
+        return;
+    }
+    keys_count++;
+    if (d->outputs != 0u) usb_in_attach(idx, d);
+}
+
+/* UTF-16 to ASCII, what is not in it as '?' */
+static void text_from(char *to, size_t size, const tuh_xfer_t *x, const uint16_t *text)
+{
+    size_t n = 0u, chars = x->result == XFER_RESULT_SUCCESS && x->actual_len >= 2u ? (x->actual_len < (text[0] & 0xFFu) ? x->actual_len : (text[0] & 0xFFu)) / 2u : 1u;
+    for (size_t i = 1u; i < chars && n + 1u < size && text[i] != 0u; i++) to[n++] = text[i] >= 0x20u && text[i] < 0x7Fu ? (char)text[i] : '?';
+    while (n > 0u && to[n - 1u] == ' ') n--;
+    to[n] = 0;
+}
+
+#define ENGLISH 0x0409u
+#define TAG(idx) ((uintptr_t)(idx) | (uintptr_t)midi_dev[idx].gen << 8)
+
+static void serial_read(tuh_xfer_t *x)
+{
+    uint8_t idx = (uint8_t)x->user_data;
+    if (x->user_data != TAG(idx) || midi_dev[idx].daddr == 0u) return;       /* unplugged meanwhile */
+    text_from(midi_dev[idx].info.serial, sizeof midi_dev[idx].info.serial, x, midi_dev[idx].text);
+    midi_ready(idx);
+}
+
+static void name_read(tuh_xfer_t *x)
+{
+    uint8_t idx = (uint8_t)x->user_data;
+    if (x->user_data != TAG(idx) || midi_dev[idx].daddr == 0u) return;
+    text_from(midi_dev[idx].info.name, sizeof midi_dev[idx].info.name, x, midi_dev[idx].text);
+    if (!tuh_descriptor_get_serial_string(midi_dev[idx].daddr, ENGLISH, midi_dev[idx].text, sizeof midi_dev[idx].text - 2u, serial_read, TAG(idx))) midi_ready(idx);
+}
+
+/* the device is configured: reads its name, then its serial number */
+static void ask_name(uint8_t daddr)
+{
+    for (uint8_t idx = 0; idx < CFG_TUH_MIDI; idx++) {
+        if (midi_dev[idx].daddr != daddr || midi_dev[idx].ready) continue;
+        if (!tuh_descriptor_get_product_string(daddr, ENGLISH, midi_dev[idx].text, sizeof midi_dev[idx].text - 2u, name_read, TAG(idx))) midi_ready(idx);
+    }
+}
 
 void tuh_midi_mount_cb(uint8_t idx, const tuh_midi_mount_cb_t *info)
 {
     uint16_t vid = 0, pid = 0;
-    bool known = tuh_vid_pid_get(info->daddr, &vid, &pid);
     if (idx >= CFG_TUH_MIDI) return;
-    midi_dev[idx].vid = vid;
-    midi_dev[idx].pid = pid;
-    midi_dev[idx].keys = known && vid != 0x0944u;           /* 0x0944 = Korg */
-    midi_dev[idx].oxygen = known && vid == CTL_OXYGEN_VID && info->rx_cable_count >= CTL_OXYGEN_PORTS;
-    if (midi_dev[idx].keys) {
-        keys_count++;
-    } else {
-        if (known) usb_in_map(ctl_midi_map_for_usb(vid, pid));    /* nanoKONTROL vs nanoKONTROL2 */
-        midi_count++;
+    (void)tuh_vid_pid_get(info->daddr, &vid, &pid);
+    tuh_bus_info_t bus = { 0 };
+    (void)tuh_bus_info_get(info->daddr, &bus);
+    midi_dev[idx].in = (usb_in_device_t){ .vid = vid, .pid = pid, .oxygen = vid == CTL_OXYGEN_VID && info->rx_cable_count >= CTL_OXYGEN_PORTS };
+    midi_dev[idx].info = (device_info_t){ .vid = vid, .pid = pid, .outputs = info->tx_cable_count };
+    /* the hub by its own socket: its address changes with the order of plugging in */
+    uint8_t place = bus.hub_port;
+    if (bus.hub_addr != 0u) {
+        tuh_bus_info_t hub = { 0 };
+        if (tuh_bus_info_get(bus.hub_addr, &hub)) place = (uint8_t)(hub.hub_port << 4 | bus.hub_port);
     }
+    midi_dev[idx].info.place = place;
+    midi_dev[idx].ready = false;
+    midi_dev[idx].gen++;
+    midi_dev[idx].daddr = info->daddr;
 }
 
 void tuh_midi_umount_cb(uint8_t idx)
 {
     if (idx >= CFG_TUH_MIDI) return;
-    if (midi_dev[idx].keys) {
+    midi_dev[idx].daddr = 0u;
+    if (!midi_dev[idx].ready) return;
+    midi_dev[idx].ready = false;
+    if (midi_dev[idx].in.keys) {
         if (keys_count) keys_count--;
+        usb_in_detach(idx);
         seq_engine_release_input();           /* also when it is back before the main loop looks */
     } else if (midi_count) {
         midi_count--;
@@ -319,6 +466,6 @@ void tuh_midi_rx_cb(uint8_t idx, uint32_t xferred_bytes)
     uint8_t pkt[64];
     uint32_t n;
     while ((n = tuh_midi_packet_read_n(idx, pkt, sizeof pkt)) > 0u) {
-        for (uint32_t i = 0; i + 4u <= n; i += 4u) usb_in_packet(idx, &midi_dev[idx], &pkt[i], HAL_GetTick());
+        for (uint32_t i = 0; midi_dev[idx].ready && i + 4u <= n; i += 4u) usb_in_packet(idx, &midi_dev[idx].in, &pkt[i], HAL_GetTick());
     }
 }

@@ -2,7 +2,7 @@
  * tusb_config.h - TinyUSB configuration for SeqH7 (USB host only).
  *
  * Host on USB1 OTG HS (connector CN18, internal HS PHY), TinyUSB rhport 1.
- * Behind a hub: a USB-MIDI controller (nanoKONTROL) and a HID keyboard.
+ * Behind a hub: USB-MIDI controllers, keyboards and synthesizers, and a HID keyboard.
  * No RTOS, no DMA (slave mode: the CPU moves FIFO data, no cache trouble).
  */
 #ifndef TUSB_CONFIG_H
@@ -23,14 +23,17 @@
 #define CFG_TUH_MEM_ALIGN          __attribute__((aligned(4)))
 
 #define CFG_TUH_ENUMERATION_BUFSIZE 1024     /* a keyboard with 4 MIDI ports has long descriptors */
-#define CFG_TUH_HUB                1
-#define CFG_TUH_DEVICE_MAX         6          /* hub + 5 devices */
+#define CFG_TUH_HUB                3          /* one with 7 sockets often is two inside */
+#define CFG_TUH_DEVICE_MAX         10         /* without the hubs */
+#define CFG_TUH_DWC2_ENDPOINT_MAX  56         /* 2 control + 2 or 3 more for each of them */
 
 #define CFG_TUH_HID                4          /* interfaces: keyboard may have 2-3 */
 #define CFG_TUH_HID_EPIN_BUFSIZE   64
 #define CFG_TUH_HID_EPOUT_BUFSIZE  64
 
-#define CFG_TUH_MIDI               2
+#define CFG_TUH_CONTROL_PENDING_QUEUE_SZ 12  /* names of devices wait for the hub and for each other */
+
+#define CFG_TUH_MIDI               8
 #define CFG_TUH_MIDI_STREAM_API    0          /* we read 4-byte USB-MIDI packets */
 
 #endif /* TUSB_CONFIG_H */

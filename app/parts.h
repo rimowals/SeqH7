@@ -7,7 +7,7 @@
 #include "ui.h"
 #include "sections.h"                           /* value_source_t */
 
-typedef enum { PART_NEW = 0, PART_DELETE, PART_SEND, PART_UNMUTE_ALL, PART_MUTE, PART_NO_SOUND } part_op_t;
+typedef enum { PART_NEW = 0, PART_DELETE, PART_SEND, PART_UNMUTE_ALL, PART_MUTE, PART_NO_SOUND, PART_RENAME } part_op_t;
 
 void parts_reset(void);                         /* another song */
 void parts_model(ui_model_t *m);
@@ -37,5 +37,7 @@ int  parts_choices(int param);
 void parts_choice(int param, int i, ui_menu_item_t *item);
 void parts_choose(int param, int i);
 const char *parts_choice_title(int param);
+
+void parts_rename(void);                        /* types a name for the chosen one, typing.h */
 
 #endif /* PARTS_H */

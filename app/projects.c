@@ -1,6 +1,7 @@
 /*
  * projects.c - see projects.h.
  */
+#include "devices.h"
 #include "projects.h"
 #include <stdio.h>
 #include <string.h>
@@ -175,6 +176,7 @@ const seq_song_t *projects_load(const char *name, project_settings_t *set, const
     if (n < 0) { *error = "cannot read the file"; return 0; }
     project_err_t e = project_read(mem->file, (size_t)n, p, set);
     if (e != PROJECT_OK) { *error = project_err_text(e); return 0; }
+    devices_use(p);
     snprintf(p->name, sizeof p->name, "%s", name);       /* the file may have been renamed on a PC */
     return &p->song;
 }

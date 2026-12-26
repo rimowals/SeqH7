@@ -36,10 +36,10 @@ static int group_of(ui_target_t t)
     case UI_PARAM: case UI_CORNER:
         return G_FIELDS;
     case UI_NEXT: case UI_SECTION: case UI_CELL: case UI_LAYER_PART: case UI_FILE: case UI_MAP: case UI_PART_CELL:
-    case UI_ROLL: case UI_STEP: case UI_LIST_ROW: case UI_JOB: case UI_SOUND_GROUP: case UI_CHAIN_STEP: case UI_TRACK: case UI_CONTROL: case UI_CONFIRM:
+    case UI_ROLL: case UI_STEP: case UI_LIST_ROW: case UI_JOB: case UI_SOUND_GROUP: case UI_CHAIN_STEP: case UI_TRACK: case UI_CONTROL: case UI_CONFIRM: case UI_INSTRUMENT: case UI_TYPE:
         return G_WORK;
     case UI_PART: case UI_BAR_STEP: case UI_BAR_PAGE: case UI_SECTION_OP: case UI_PART_OP: case UI_MAP_ACTION: case UI_EXECUTE:
-    case UI_LIST_BUTTON: case UI_KEY: case UI_SOUND: case UI_FILE_PAGE: case UI_FILE_ACTION:
+    case UI_LIST_BUTTON: case UI_KEY: case UI_SOUND: case UI_FILE_PAGE: case UI_FILE_ACTION: case UI_ZONE:
         return G_WORK2;
     case UI_FILL: case UI_SECTION_BANK: case UI_PART_BANK: case UI_VIEW: case UI_PART_VIEW: case UI_PATTERN_VIEW:
     case UI_INIT_OP: case UI_SONG_VIEW: case UI_SONG_OP:
@@ -90,6 +90,9 @@ static int row_of(int i, int *n)
     return a;
 }
 
+/* so many places that a row comes first; the letters are one long row */
+static bool many(void) { return n_items > MANY && items[0].target != UI_TYPE; }
+
 /* the area that is shown exists on this screen */
 static void check_group(void)
 {
@@ -130,7 +133,6 @@ static void move_place(int steps)
 {
     ui_target_t t = items[at[group]].target;
     int n, i = at[group] + steps, first = 0, last = n_items - 1;
-    bool many = n_items > MANY;
     if (level == ROWS) {
         int dir = steps > 0 ? 1 : -1, column = at[group] - row_of(at[group], &n);
         i = at[group];
@@ -146,12 +148,12 @@ static void move_place(int steps)
         at[group] = i;
         return;
     }
-    if (many) {                     /* only this row */
+    if (many()) {                   /* only this row */
         first = row_of(at[group], &n);
         last = first + n - 1;
     }
-    if (!many && i < first && encoder_do_page(t, -1))     i = last;
-    else if (!many && i > last && encoder_do_page(t, 1))  i = first;
+    if (!many() && i < first && encoder_do_page(t, -1))     i = last;
+    else if (!many() && i > last && encoder_do_page(t, 1))  i = first;
     at[group] = i < first ? first : i > last ? last : i;
 }
 
@@ -196,7 +198,7 @@ static void press(uint32_t now)
         if (has_cursor(items[0].target)) { level = CURSOR; break; }
         int s = encoder_do_selected(items[0].target);
         for (int i = 0; s >= 0 && i < n_items; i++) if (items[i].target == items[0].target && items[i].arg == s) at[group] = i;
-        level = n_items > MANY ? ROWS : PLACES;
+        level = many() ? ROWS : PLACES;
         break;
     }
     case ROWS:
@@ -243,7 +245,7 @@ static void back(void)
     switch (level) {
     case AREAS:  encoder_do_back(); break;
     case ROWS:   level = AREAS; break;
-    case PLACES: level = n_items > MANY ? ROWS : AREAS; break;
+    case PLACES: level = many() ? ROWS : AREAS; break;
     case VALUE:  level = PLACES; break;
     case CURSOR: if (axis) axis = 0; else level = AREAS; break;
     }
@@ -258,6 +260,7 @@ void encoder_poll(uint32_t now, int detents, bool pressed)
         level = AREAS;
         group = G_WORK;
         for (int i = 0; i < G_COUNT; i++) if (i != G_TABS && i != G_TOP) at[i] = 0;
+        if (find(G_WORK) > 0 && items[0].target == UI_TYPE) level = PLACES;     /* a letter at once */
     }
     if (key >= 0 && (uint32_t)(now - key_at) >= KEY_MS) {
         encoder_do_key(key, false);

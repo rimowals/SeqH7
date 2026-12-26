@@ -1,7 +1,10 @@
 /*
  * parts.c - see parts.h.
  */
+#include "devices.h"
+#include "typing.h"
 #include "parts.h"
+#include "devices.h"
 #include "app_priv.h"
 #include "song_edit.h"
 #include "seq_engine.h"
@@ -153,7 +156,7 @@ void parts_do(part_op_t op)
         app_edited();
         parts_select(p);
         const seq_part_t *part = &app_song()->parts[p];
-        app_say("New: %s on OUT-%c, channel %u", name(), 'A' + part->port, part->channel + 1u);
+        app_say("New: %s on %s, channel %u", name(), devices_name(part->port), part->channel + 1u);
         return;
     }
     if (op == PART_UNMUTE_ALL) {
@@ -247,8 +250,11 @@ static void told(int p)
         else app_say("%s: %u %s", name(), part->program + 1u, part->sound_name);
         break;
     }
-    case UI_PP_PORT:    app_say("%s: OUT-%c", name(), 'A' + part->port); break;
-    case UI_PP_CHANNEL: app_say("%s: channel %u", name(), part->channel + 1u); break;
+    case UI_PP_PORT:    app_say(devices_ready(part->port) ? "%s: %s" : "%s: %s, not plugged in now", name(), devices_name(part->port)); break;
+    case UI_PP_CHANNEL:
+        if (devices_part_channel(part->port)) app_say("%s: channel %u", name(), part->channel + 1u);
+        else                                  app_say("%s: %s has channels of its own", name(), devices_name(part->port));
+        break;
     case UI_PP_VOLUME:
         if (part->volume) app_say("%s: volume %u", name(), part->volume - 1u);
         else              app_say("%s: volume not sent, the instrument keeps its own", name());
@@ -266,7 +272,7 @@ static void told(int p)
 
 static void set(int p, const seq_part_t *v)
 {
-    const char *what = p == UI_PP_PORT ? "port of" : p == UI_PP_CHANNEL ? "channel of" : p == UI_PP_VOLUME ? "volume of"
+    const char *what = p == UI_PP_PORT ? "output of" : p == UI_PP_CHANNEL ? "channel of" : p == UI_PP_VOLUME ? "volume of"
                      : p == UI_PP_PAN ? "pan of" : p == UI_PP_REVERB ? "reverb of" : p == UI_PP_CHORUS ? "chorus of"
                      : p == UI_PP_SOUND ? "sound of" : "transposition of";
     const seq_part_t *now = &app_song()->parts[sel];
@@ -371,7 +377,7 @@ void parts_change(int p, int steps, value_source_t from)
     case UI_PP_SOUND:   take_sound(&v, sound < 0 ? sounds_group_first(group) : limit(sound + d, 0, sounds_count() - 1)); break;
     case UI_PP_REVERB:  v.reverb = v.reverb ? (uint8_t)limit(v.reverb + d, 1, 128) : 41u; break;
     case UI_PP_CHORUS:  v.chorus = v.chorus ? (uint8_t)limit(v.chorus + d, 1, 128) : 21u; break;
-    case UI_PP_PORT:    v.port = (uint8_t)limit(v.port + d, 0, (int)SEQ_MIDI_PORTS - 1); break;
+    case UI_PP_PORT:    v.port = (uint8_t)devices_at(limit(devices_row(v.port) + d, 0, devices_count() - 1)); break;
     case UI_PP_CHANNEL: v.channel = (uint8_t)limit(v.channel + d, 0, 15); break;
     /* the first step gives the usual value: nobody knows what the instrument has now */
     case UI_PP_VOLUME:  v.volume = v.volume ? (uint8_t)limit(v.volume + d, 1, 128) : 101u; break;
@@ -406,7 +412,7 @@ int parts_choices(int p)
 {
     switch (p) {
     case UI_PP_NAME:    return COUNT(names);
-    case UI_PP_PORT:    return (int)SEQ_MIDI_PORTS;
+    case UI_PP_PORT:    return devices_count();
     case UI_PP_CHANNEL: return 16;
     case UI_PP_LIST:    return sounds_lists();
     case UI_PP_REVERB:
@@ -433,8 +439,8 @@ void parts_choice(int p, int i, ui_menu_item_t *item)
         item->now = strcmp(names[i], name()) == 0;
         break;
     case UI_PP_PORT:
-        snprintf(b, size, "OUT-%c", 'A' + i);
-        item->now = part->port == i;
+        snprintf(b, size, devices_ready((uint8_t)devices_at(i)) ? "%s" : "%s  (away)", devices_name((uint8_t)devices_at(i)));
+        item->now = part->port == devices_at(i);
         break;
     case UI_PP_CHANNEL: {
         const char *user = "";                  /* who uses it already */
@@ -487,13 +493,37 @@ void parts_choose(int p, int i)
     switch (p) {
     case UI_PP_REVERB:  v.reverb = (uint8_t)(volumes[i] + 1); break;
     case UI_PP_CHORUS:  v.chorus = (uint8_t)(volumes[i] + 1); break;
-    case UI_PP_PORT:    v.port = (uint8_t)i; break;
+    case UI_PP_PORT:    v.port = (uint8_t)devices_at(i); break;
     case UI_PP_CHANNEL: v.channel = (uint8_t)i; break;
     case UI_PP_VOLUME:  v.volume = (uint8_t)(volumes[i] + 1); break;
     case UI_PP_PAN:     v.pan = (uint8_t)(pans[i] + 1); break;
     default:            v.transpose = (int8_t)semitones[i]; break;
     }
     set(p, &v);
+}
+
+static uint8_t typed_for;
+
+static void rename_to(const char *text)
+{
+    if (typed_for >= app_song()->part_count) return;
+    if (strcmp(text, seq_part_name(app_song(), typed_for)) != 0) {
+        if (!edit_set_part_name(typed_for, text)) { failed("NAME"); return; }
+        app_edited();
+    }
+    app_say("Part %u: %s", typed_for + 1u, seq_part_name(app_song(), typed_for));
+}
+
+void parts_rename(void)
+{
+    char t[32];
+    follow_bank();
+    if (!exists()) return;
+    last.param = -1;                            /* its own undo step */
+    param = UI_PP_NAME;
+    typed_for = sel;
+    snprintf(t, sizeof t, "Name of part %u", sel + 1u);
+    typing_open(t, name(), EDIT_NAME_BYTES, rename_to);
 }
 
 const char *parts_choice_title(int p)

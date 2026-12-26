@@ -24,6 +24,8 @@ void     app_poll(void);
  * loop context, not an interrupt. */
 struct ctl_cmd;
 void     app_command(const struct ctl_cmd *cmd);
+/* A key pressed on a keyboard (HID usage): a letter while a name is typed, else a command. */
+void     app_key(uint8_t usage, uint8_t modifiers);
 
 /* The message on the screen now, "" when there is none. */
 const char *app_message(void);

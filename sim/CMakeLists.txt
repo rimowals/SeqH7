@@ -9,6 +9,7 @@ set(SHARED_SRC
     ${ROOT}/core/src/seq_model.c
     ${ROOT}/core/src/ctl_map.c
     ${ROOT}/core/src/midi_out.c
+    ${ROOT}/core/src/midi_route.c
     ${ROOT}/core/src/demo_pattern.c
     ${ROOT}/core/src/ins.c
     ${ROOT}/core/src/project.c
@@ -26,6 +27,9 @@ set(SHARED_SRC
     ${ROOT}/app/encoder.c
     ${ROOT}/app/mapping.c
     ${ROOT}/app/usb_in.c
+    ${ROOT}/app/usb_out.c
+    ${ROOT}/app/devices.c
+    ${ROOT}/app/typing.c
     ${ROOT}/app/pattern.c
     ${ROOT}/app/sounds.c
     ${ROOT}/app/ins_data.c

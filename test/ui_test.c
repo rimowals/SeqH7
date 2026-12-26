@@ -14,6 +14,9 @@
 #include "ui.h"
 #include "mapping.h"
 #include "usb_in.h"
+#include "usb_out.h"
+#include "devices.h"
+#include "typing.h"
 #include "ctl_map.h"
 #include "midi_out.h"
 #include "seq_engine.h"
@@ -58,6 +61,10 @@ void      board_fb_flush(void)
     uint16_t *t = front; front = back; back = t;
     frames++;
 }
+static int8_t  usb_device[SEQ_MIDI_PORTS];
+static uint8_t usb_cable[SEQ_MIDI_PORTS];
+void board_midi_out(uint8_t port, int device, uint8_t cable) { usb_device[port] = (int8_t)device; usb_cable[port] = cable; }
+static char notes_sent[400];                /* note-ons, "C10 36 " = output 2 channel 10 key 36 */
 static char setup_sent[4000];               /* control and program changes, "A1 C33 " = OUT-A channel 1 program 33 */
 void seq_port_midi_tx(uint8_t p, const uint8_t *d, uint16_t n)
 {
@@ -66,6 +73,10 @@ void seq_port_midi_tx(uint8_t p, const uint8_t *d, uint16_t n)
         int ch = (d[i] & 15) + 1;
         if ((d[i] & 0xF0) == 0xC0) at += (size_t)sprintf(setup_sent + at, "%c%d P%d ", 'A' + p, ch, d[i + 1u]);
         if ((d[i] & 0xF0) == 0xB0 && i + 2u < n) at += (size_t)sprintf(setup_sent + at, "%c%d %d=%d ", 'A' + p, ch, d[i + 1u], d[i + 2u]);
+    }
+    at = strlen(notes_sent);
+    for (uint16_t i = 0; i + 2u < n && at < sizeof notes_sent - 20u; i++) {
+        if ((d[i] & 0xF0) == 0x90 && d[i + 2u]) at += (size_t)sprintf(notes_sent + at, "%c%d %d ", 'A' + p, (d[i] & 15) + 1, d[i + 1u]);
     }
     tx_busy[p] = 1;
 }
@@ -2605,6 +2616,217 @@ static void test_mapping_screen(void)
     poll(1200); storage_remove("midimap.txt");
 }
 
+/* ---- SYSTEM / DEVICES ---- */
+
+static void plug(int device, uint16_t pid, const char *name, const char *serial, uint8_t place, uint8_t outputs)
+{
+    device_info_t d = { .vid = 0x1111, .pid = pid, .place = place, .outputs = outputs };
+    snprintf(d.name, sizeof d.name, "%s", name);
+    snprintf(d.serial, sizeof d.serial, "%s", serial);
+    devices_attach(device, &d);
+    run(20);
+}
+
+static int instrument(const char *name)
+{
+    for (int r = 0; r < devices_count(); r++) if (strcmp(devices_name((uint8_t)devices_at(r)), name) == 0) return devices_at(r);
+    return -1;
+}
+
+static int output_of(int device, int cable)     /* the MIDI output that goes there */
+{
+    for (int p = 2; p < (int)SEQ_MIDI_PORTS; p++) if (usb_device[p] == device && usb_cable[p] == cable && midi_out_connected((uint8_t)p)) return p;
+    return -1;
+}
+
+static void type(const char *t)
+{
+    for (; *t; t++) app_key(*t == ' ' ? 0x2C : (uint8_t)(0x04 + (*t | 32) - 'a'), *t >= 'A' && *t <= 'Z' ? 0x02 : 0);
+    app_key(0x28, 0);
+    run(5);
+}
+
+static void plays(uint8_t note, const char *want)
+{
+    notes_sent[0] = 0;
+    seq_engine_live_part(0);
+    seq_engine_input(0, 0x90, note, 100); ticks(3);
+    seq_engine_input(0, 0x80, note, 0); ticks(3);
+    CHECK(strcmp(notes_sent, want) == 0, "key %d: \"%s\", expected \"%s\"", note, notes_sent, want);
+}
+
+static void test_usb_out(void)
+{
+    static const struct { uint8_t in[8]; int n; uint8_t out[16]; int m; } t[] = {
+        { { 0x99, 36, 100 }, 3, { 0x29, 0x99, 36, 100 }, 4 },
+        { { 0xC1, 5, 0xB1, 7, 99 }, 5, { 0x2C, 0xC1, 5, 0, 0x2B, 0xB1, 7, 99 }, 8 },
+        { { 0x90, 60, 0xF8, 100, 61, 90 }, 6, { 0x2F, 0xF8, 0, 0, 0x29, 0x90, 60, 100, 0x29, 0x90, 61, 90 }, 12 },    /* clock inside, running status */
+        { { 0xF0, 1, 2, 3, 0xF7 }, 5, { 0x24, 0xF0, 1, 2, 0x26, 3, 0xF7, 0 }, 8 },
+        { { 0xF0, 1, 0xF7 }, 3, { 0x27, 0xF0, 1, 0xF7 }, 4 }, { { 0xF0, 1, 2, 0xF7 }, 4, { 0x24, 0xF0, 1, 2, 0x25, 0xF7, 0, 0 }, 8 },
+        { { 0xF2, 1, 2, 0xF3, 4, 0xF6, 5 }, 7, { 0x23, 0xF2, 1, 2, 0x22, 0xF3, 4, 0, 0x25, 0xF6, 0, 0 }, 12 },
+    };
+    for (unsigned i = 0; i < sizeof t / sizeof t[0]; i++) {
+        usb_out_t s = { 0 };
+        uint8_t out[32];
+        int m = 0;
+        for (int k = 0; k < t[i].n; k++) if (usb_out_byte(&s, 2, t[i].in[k], &out[m])) m += 4;
+        CHECK(m == t[i].m && memcmp(out, t[i].out, (size_t)m) == 0, "USB packets %u: %d bytes", i, m);
+    }
+}
+
+static void test_devices_screen(void)
+{
+    static uint8_t f[4096], keep[4096];
+    int arg;
+    storage_remove("devices.txt"); storage_remove("Bossa 01.sq7"); storage_remove("Bossa 01.bak");
+    card_state = STORAGE_READY;
+    app_init_song(mock_song(4)); run(20);
+    if (seq_engine_running()) { key(0x2C, 0); run(5); }
+    tap(750, 20); poll(10);
+    CHECK(ui_hit(100, 130, &arg) == UI_INSTRUMENT && arg == 0 && ui_hit(400, 180, &arg) == UI_ZONE && arg == 1 && ui_hit(750, 320, &arg) == UI_VIEW && arg == 4, "the zones");
+    CHECK(devices_count() == 2, "OUT-A and OUT-B: %d", devices_count());
+    run(2500); check_screen("h0-devices"); resync();
+
+    /* each output is an instrument at once */
+    plug(0, 0x100, "Ketron SD100", "", 1, 1); plug(1, 0x200, "Volca Beats", "", 2, 1); plug(2, 0x300, "Two Ports", "A|7", 3, 2);
+    CHECK(devices_count() == 6 && instrument("Two Ports p2") > 1 && devices_ready((uint8_t)instrument("Ketron SD100")), "six: %d", devices_count());
+    int ketron = output_of(0, 0), volca = output_of(1, 0);
+    CHECK(ketron > 1 && volca > 1 && output_of(2, 1) > 1, "outputs %d %d", ketron, volca);
+    tap(100, 180); tap(48 + 88 * 2, 80); SAYS("OUT-B is an output itself: make a new instrument or a copy");
+
+    /* percussion: Ketron channel 10 up to C1, above it Volca channel 1 two octaves down */
+    tap(100, 380); run(5);
+    SAYS("New instrument: Instrument");
+    int perc = devices_selected();
+    hold(100, 130, 650); up(); poll(10); check_screen("h1-menu"); resync();
+    CHECK(ui_hit(450, 200, &arg) == UI_MENU_ITEM, "the menu");
+    tap(450, 200); poll(10); CHECK(typing_on() && ui_hit(20, 150, &arg) == UI_TYPE && arg == 0, "typing");
+    type("Percussions"); SAYS("Instrument: Percussions");
+    CHECK(!typing_on() && instrument("Percussions") == perc, "named");
+    CHECK(devices_choices(DEV_P_OUTPUT) == 6, "6 outputs");
+    devices_choose(DEV_P_OUTPUT, 2); SAYS("OUTPUT: Ketron SD100");
+    devices_choose(DEV_P_CHANNEL, 10); SAYS("CHANNEL: 10");
+    devices_choose(DEV_P_HIGH, 24); SAYS("HIGH KEY: C1");
+    tap(400, 180); run(5); SAYS("Percussions: zone 2, from C#1");
+    devices_choose(DEV_P_OUTPUT, 3); devices_choose(DEV_P_CHANNEL, 1);
+    devices_choose(DEV_P_TRANSPOSE, 4); SAYS("TRANSP.: -24");
+    run(2500); check_screen("h2-percussions"); resync();
+
+    /* a part plays on it */
+    parts_select(0); parts_choose(UI_PP_PORT, devices_row((uint8_t)perc)); run(5);
+    CHECK(app_song()->parts[0].port == perc, "the part has it"); run(20);
+    char a[60], b[60];
+    snprintf(a, sizeof a, "%c10 24 ", 'A' + ketron); snprintf(b, sizeof b, "%c1 1 ", 'A' + volca);
+    plays(24, a); plays(25, b);
+    tap(400, 450); poll(10); run(2500); check_screen("h3-parts"); resync();
+    parts_choose(UI_PP_CHANNEL, 3); CHECK(strstr(app_message(), "Percussions has channels of its own") != 0, "channel: %s", app_message());
+
+    /* the name of the part, with the keys on the screen */
+    tap(48, 80); poll(10); CHECK(typing_on() && typing_fresh(), "a tap on NAME types it");
+    run(2500); check_screen("h4-typing"); resync();
+    tap(4 + 79 * 2 + 20, 270); tap(4 + 79 * 3 + 20, 215); tap(4 + 79 * 6 + 20, 215); poll(10);      /* D r u */
+    CHECK(strcmp(typing_text(), "Dru") == 0, "typed: %s", typing_text());
+    tap(4 + 158 * 2 + 20, 370); CHECK(strcmp(typing_text(), "Dr") == 0, "ERASE: %s", typing_text());
+    cmd(CTL_UNDO, 0); cmd(CTL_MENU, 0); CHECK(typing_on() && strcmp(typing_text(), "Dr") == 0, "buttons wait");
+    check_screen("h5-typing"); resync();
+    app_key(0x18, 0); app_key(0x10, 0); app_key(0x16, 0); app_key(0x2C, 0); tap(4 + 158 * 4 + 20, 370); run(5);
+    CHECK(!typing_on() && strcmp(seq_part_name(app_song(), 0), "Drums") == 0, "OK: %s", seq_part_name(app_song(), 0));
+    cmd(CTL_UNDO, 0); CHECK(strcmp(seq_part_name(app_song(), 0), "Drums") != 0, "one step back"); cmd(CTL_REDO, 0);
+    tap(48, 80); poll(10); app_key(0x04, 0); key(0x51, 0); app_key(0x29, 0); poll(10);
+    CHECK(!typing_on() && strcmp(seq_part_name(app_song(), 0), "Drums") == 0, "Esc: as it was");
+    tap(48, 80); tap(48, 450); poll(10); CHECK(!typing_on(), "another screen: cancelled");
+
+    /* it cannot go while a part has it; saved by itself */
+    tap(750, 20); devices_move(0, -20); CHECK(devices_selected() == perc, "the user's come first");
+    CHECK(!devices_may_delete(), "used"); CHECK(strstr(app_message(), "plays on it") != 0, "%s", app_message());
+    poll(1200);
+    int32_t n = storage_read("devices.txt", f, sizeof f - 1u);
+    f[n > 0 ? n : 0] = 0;
+    CHECK(strstr((char *)f, "O|1111:0100::0|Ketron SD100|1|0\r\n") && strstr((char *)f, "O|1111:0300:A-7:1|Two Ports p2|3|0\r\n") &&
+          strstr((char *)f, "I|Percussions\r\nZ|2|9|0|24|0|0\r\nZ|3|0|25|127|-24|0\r\n"), "file: %s", f);
+    memcpy(keep, f, sizeof f);
+    key(0x16, 0x01);
+
+    /* power-up: nothing plugged in, then in another order */
+    app_init(); run(20);
+    CHECK(app_song()->parts[0].port == instrument("Percussions") && instrument("Percussions") > 1, "the project finds it");
+    CHECK(!devices_ready(app_song()->parts[0].port), "not plugged in");
+    plays(24, "");
+    tap(750, 20); devices_move(0, -20); run(2500); check_screen("h6-away"); resync();
+    plug(0, 0x200, "Volca Beats", "", 5, 1); plug(1, 0x300, "Two Ports", "A|7", 1, 2); setup_sent[0] = 0; plug(2, 0x100, "Ketron SD100", "", 2, 1);
+    ketron = output_of(2, 0); volca = output_of(0, 0);
+    snprintf(a, sizeof a, "%c10 24 ", 'A' + ketron); snprintf(b, sizeof b, "%c1 1 ", 'A' + volca);
+    plays(24, a); plays(25, b);
+    CHECK(devices_count() == 7, "no new ones: %d", devices_count());
+    /* unplugged with a key held, back again */
+    seq_engine_input(0, 0x90, 24, 100); ticks(3); devices_detach(2); run(20);
+    CHECK(output_of(2, 0) < 0, "gone");
+    parts_select(0); parts_choose(UI_PP_VOLUME, 3); run(60); setup_sent[0] = 0; plug(3, 0x100, "Ketron SD100", "", 7, 1);
+    seq_engine_input(0, 0x80, 24, 0); ticks(3); ketron = output_of(3, 0); snprintf(a, sizeof a, "%c10 24 ", 'A' + ketron); plays(24, a);
+    run(60); snprintf(a, sizeof a, "%c10 7=110 ", 'A' + ketron); CHECK(strstr(setup_sent, a) != 0, "a device that comes gets INIT: \"%s\"", setup_sent);
+
+    /* two equal ones without a serial number: by the socket */
+    plug(4, 0x400, "Twin", "", 21, 1); plug(5, 0x400, "Twin", "", 22, 1);
+    int one = output_of(4, 0), two = output_of(5, 0);
+    CHECK(one != two && instrument("Twin 2") > 1, "Twin and Twin 2");
+    devices_detach(4); devices_detach(5);
+    plug(4, 0x400, "Twin", "", 22, 1); plug(5, 0x400, "Twin", "", 21, 1);
+    CHECK(output_of(4, 0) == two && output_of(5, 0) == one, "each in its place");
+
+    /* clock only where the user wants it */
+    devices_param(DEV_P_INSTRUMENT); devices_choose(DEV_P_INSTRUMENT, devices_row((uint8_t)instrument("Twin"))); devices_choose(DEV_P_CLOCK, 1);
+    SAYS("Twin: gets MIDI clock, Start and Stop");
+
+    /* the project on a device that knows nothing: it brings its instrument */
+    poll(1200); storage_remove("devices.txt");
+    app_init(); run(20);
+    perc = instrument("Percussions");
+    CHECK(perc > 1 && app_song()->parts[0].port == perc, "brought by the project");
+    plug(0, 0x100, "Ketron SD100", "", 1, 1); plug(1, 0x200, "Volca Beats", "", 2, 1);
+    snprintf(a, sizeof a, "%c10 24 ", 'A' + output_of(0, 0)); snprintf(b, sizeof b, "%c1 1 ", 'A' + output_of(1, 0));
+    plays(24, a); plays(25, b);
+
+    /* the card says something else about it: the card is right; bad lines do no harm */
+    poll(1200);
+    static const char other[] = "O|OUT-B|OUT-B|0|1\nO|1111:0100::0|Ketron SD100|1|1\nrubbish|1\nZ|0|0|0|127|0|0\nI|Percussions\nZ|1|4|0|127|12|2\nZ|99|0|0|127|0|0\nZ|0|0|0|300|0|0\nI|\nO||x|0|0";
+    storage_write("devices.txt", (const uint8_t *)other, sizeof other - 1u);
+    app_init(); run(20); plug(0, 0x100, "Ketron SD100", "", 1, 1);
+    snprintf(a, sizeof a, "%c5 36 ", 'A' + output_of(0, 0)); plays(24, a);
+    CHECK(app_song()->parts[0].port == instrument("Percussions"), "the same name");
+
+    /* delete: asks; an UNDO that brings back a part of a deleted one does no harm */
+    parts_select(0); parts_choose(UI_PP_PORT, devices_row(0)); run(5);
+    tap(750, 20); devices_move(0, -20); hold(100, 130, 650); up(); poll(10); tap(100, 140); poll(10);
+    CHECK(ui_hit(500, 300, &arg) == UI_CONFIRM, "asks"); key(0x4C, 0); SAYS("Deleted: Percussions");
+    cmd(CTL_UNDO, 0); run(20); CHECK(strcmp(devices_name(app_song()->parts[0].port), "?") == 0, "nobody"); plays(24, "");
+    tap(400, 450); poll(10); run(2500); check_screen("h7-nobody"); resync();
+    (void)devices_do(DEV_NEW); CHECK(devices_selected() != app_song()->parts[0].port, "a new one is not the deleted one");
+    parts_choose(UI_PP_PORT, 1); run(5);
+
+    /* many outputs: at most 16, what nothing uses gives way */
+    for (int d = 0; d < 6; d++) devices_detach(d);
+    for (int k = 0; k < 40; k++) { char nm[20]; snprintf(nm, sizeof nm, "Dev %d", k); plug(0, (uint16_t)(0x500 + k), nm, "", 1, 1); CHECK(output_of(0, 0) > 1, "device %d has a place", k); devices_detach(0); }
+    CHECK(devices_count() <= 18, "%d", devices_count());
+
+    /* the whole screen with the encoder and with nonsense */
+    tap(750, 20); poll(10);
+    static const uint8_t keys[] = { 0x52, 0x51, 0x50, 0x4F, 0x4B, 0x4E, 0x4A, 0x4D, 0x28, 0x49, 0x4C, 0x2F, 0x30, 0x2D, 0x2E, 0x10, 0x29 };
+    uint32_t seed = 5;
+    for (int i = 0; i < 1500; i++) {
+        seed = seed * 1103515245u + 12345u;
+        uint32_t r = seed >> 16;
+        if (r % 5 == 0) { enc_turned = (int)(r % 7) - 3; poll(40); }
+        else if (r % 5 == 1) { enc_down = true; poll(30); poll(30); enc_down = false; poll(30); poll(30); }
+        else if (r % 5 == 2) tap(4 + (int)(r * 7 % 704), 56 + (int)(r * 13 % 344));
+        else app_key(keys[r / 5 % sizeof keys], 0);
+        if (!typing_on()) { poll(10); if (ui_hit(100, 130, &arg) != UI_INSTRUMENT && ui_hit(100, 130, &arg) != UI_MENU_ITEM && ui_hit(100, 130, &arg) != UI_CONFIRM && r % 9 == 0) { key(0x29, 0); tap(750, 20); } }
+        CHECK(devices_selected() >= 0 && devices_name((uint8_t)devices_selected())[0] != '?', "chosen: %d", devices_selected());
+        if (i % 250 == 249) { run(2500); check_screen("h8-devices-random"); resync(); }
+    }
+    typing_cancel(); poll(1200);
+    storage_remove("devices.txt"); storage_remove("Bossa 01.sq7"); storage_remove("Bossa 01.bak");
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -2633,6 +2855,8 @@ int main(int argc, char **argv)
     test_control_screen();
     test_encoder();
     test_mapping_screen();
+    test_usb_out();
+    test_devices_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

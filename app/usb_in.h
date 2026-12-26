@@ -11,8 +11,9 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "ctl_map.h"
+#include "devices.h"
 
-#define USB_IN_DEVICES 2
+#define USB_IN_DEVICES 8
 
 typedef struct {
     uint16_t vid, pid;
@@ -23,7 +24,10 @@ typedef struct {
 /* from the USB interrupt */
 void usb_in_packet(uint8_t idx, const usb_in_device_t *d, const uint8_t pkt[4], uint32_t now);    /* a USB-MIDI packet */
 void usb_in_command(const ctl_cmd_t *c);
+void usb_in_key(uint8_t usage, uint8_t modifiers);     /* pressed on a USB keyboard */
 void usb_in_map(ctl_midi_map_t map);        /* a controller has come */
+void usb_in_attach(uint8_t idx, const device_info_t *d);       /* a device that plays: devices.h */
+void usb_in_detach(uint8_t idx);
 
 /* from the main loop */
 void usb_in_poll(void);
