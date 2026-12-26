@@ -3,6 +3,7 @@
  */
 #include "seq_model.h"
 #include <stddef.h>
+#include <string.h>
 
 uint32_t seq_song_bar_ticks(const seq_song_t *s)
 {
@@ -91,6 +92,40 @@ const seq_tempo_t *seq_tempo_at(const seq_song_t *s, const seq_tempo_t *at)
         if (seq_tempo_reached(s, &s->tempos[i])) found = &s->tempos[i];
     }
     return found;
+}
+
+seq_tempo_t seq_init_place(const seq_init_t *c) { return (seq_tempo_t){ c->step, c->pass, c->bar, c->beat, 0u }; }
+
+int seq_init_order(const seq_init_t *a, const seq_init_t *b)
+{
+    seq_tempo_t x = seq_init_place(a), y = seq_init_place(b);
+    int d = seq_tempo_order(&x, &y);
+    return d != 0 ? d : (int)a->part - (int)b->part;
+}
+
+bool seq_init_at(const seq_song_t *s, const seq_tempo_t *at, uint8_t part, seq_part_t *v)
+{
+    bool any = false;
+    for (uint8_t i = 0; i < s->init_count; i++) {
+        const seq_init_t *c = &s->inits[i];
+        seq_tempo_t t = seq_init_place(c);
+        if (seq_tempo_order(&t, at) > 0) break;
+        if (c->part != part || !seq_tempo_reached(s, &t)) continue;
+        any = true;
+        if (c->volume) v->volume = c->volume;
+        if (c->pan)    v->pan = c->pan;
+        if (c->reverb) v->reverb = c->reverb;
+        if (c->chorus) v->chorus = c->chorus;
+        if (c->sound) {
+            v->sound = c->sound;
+            v->msb = c->msb;
+            v->lsb = c->lsb;
+            v->program = c->program;
+            memcpy(v->list, c->list, sizeof v->list);
+            memcpy(v->sound_name, c->sound_name, sizeof v->sound_name);
+        }
+    }
+    return any;
 }
 
 static bool clip_ok(const seq_song_t *s, const seq_clip_t *c)
@@ -182,6 +217,20 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
             goto out;
         }
     }
+    if (s->init_count > SEQ_MAX_INITS || (s->init_count && s->inits == NULL)) {
+        w = 0;
+        e = SEQ_ERR_INIT;
+        goto out;
+    }
+    for (w = 0; w < s->init_count; w++) {
+        const seq_init_t *c = &s->inits[w];
+        if (c->step >= s->chain_count || c->pass < 1u || c->pass > SEQ_MAX_REPEATS || c->bar >= SEQ_MAX_BARS || c->beat >= s->meter_num ||
+            c->part >= s->part_count || c->volume > 128u || c->pan > 128u || c->reverb > 128u || c->chorus > 128u ||
+            c->sound > 7u || c->msb > 127u || c->lsb > 127u || c->program > 127u || (w && seq_init_order(c - 1, c) >= 0)) {
+            e = SEQ_ERR_INIT;
+            goto out;
+        }
+    }
 out:
     if (where) *where = w;
     return e;
@@ -199,6 +248,7 @@ const char *seq_err_name(seq_err_t e)
     case SEQ_ERR_CLIP:     return "klip";
     case SEQ_ERR_CHAIN:    return "chain";
     case SEQ_ERR_TEMPO:    return "tempo";
+    case SEQ_ERR_INIT:     return "INIT";
     }
     return "?";
 }

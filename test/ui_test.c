@@ -71,7 +71,7 @@ void seq_port_midi_tx(uint8_t p, const uint8_t *d, uint16_t n)
 #define SENT(t) do { run(60); CHECK(strcmp(setup_sent, t) == 0, "sent \"%s\", expected \"%s\"", setup_sent, t); setup_sent[0] = 0; } while (0)
 void seq_port_click(bool a, uint8_t l) { (void)a; (void)l; }
 
-void *board_memory(uint32_t n) { static void *p; if (!p) p = calloc(1, n); return p; }
+void *board_memory(uint32_t n) { static void *p; if (n > 0x01C00000u) { printf("%u bytes: the board has 28 MB\n", (unsigned)n); exit(1); } if (!p) { p = calloc(1, n); printf("memory: %u KB\n", (unsigned)(n / 1024u)); } return p; }
 
 /* ---- fake card: files in memory; after `power` changes everything fails ---- */
 static struct { char name[STORAGE_NAME_BYTES]; uint8_t *data; uint32_t size; bool freed; } disk[40];
@@ -2131,7 +2131,7 @@ static ui_model_t *enc_now(void) { static ui_model_t m; memset(&m, 0, sizeof m);
 #define HINT(text) CHECK(enc_now()->hint && strstr(enc_now()->hint, text), "hint: %s", enc_now()->hint ? enc_now()->hint : "-")
 static ui_target_t under(int *arg) { ui_focus_t f = enc_now()->focus; return ui_hit(f.x + f.w / 2, f.y + f.h / 2, arg); }
 
-/* SONG / CONTROL: the same chain, tempo changes */
+/* SONG / CONTROL: the same chain, tempo changes, then INIT changes */
 static ui_model_t *control_now(void)
 {
     static ui_model_t m;
@@ -2141,6 +2141,62 @@ static ui_model_t *control_now(void)
 }
 #define CFIELD(i, text) CHECK(strcmp(control_now()->song_value[i], text) == 0, "field %d: %s", i, control_now()->song_value[i])
 static unsigned tempo_now(void) { seq_status_t st; seq_engine_status(&st); return st.tempo_x100; }
+
+#define HAS_TEXT(t) CHECK(strstr(app_message(), t), "message: %s", app_message())
+static const seq_init_t *setup_at(int i) { return &edit_song()->inits[i]; }
+static void test_control_inits(void)
+{
+    int arg = 0;
+    seq_status_t st;
+    tap(TX(5), 366); CFIELD(CONTROL_I_TRACK, "INIT"); CFIELD(CONTROL_I_WHERE, "6.1"); CFIELD(CONTROL_I_SOUND, "—");
+    CHECK(control_inits() && edit_song()->init_count == 0, "only chosen");
+    tap(TX(5), 366); CHECK(edit_song()->init_count == 1 && setup_at(0)->part == 0, "a change");
+    run(3000);
+    field_to(CONTROL_I_VOLUME, 1); field_to(CONTROL_I_VOLUME, -10);
+    CHECK(setup_at(0)->volume == 91, "volume %u", setup_at(0)->volume); CFIELD(CONTROL_I_VOLUME, "90");
+    key(0x1D, 0x01); run(5); CHECK(setup_at(0)->volume == 0, "one undo step"); key(0x1C, 0x01); run(5);
+    field_list(CONTROL_I_PAN, 4); CHECK(setup_at(0)->pan == 25, "pan %u", setup_at(0)->pan);
+    /* a sound: group, then sound; another list */
+    hold(48 + 88 * CONTROL_I_SOUND, 80, 650); up(); run(5); check_screen("f7-init-groups"); resync();
+    tap(100, 80 + 58); run(5); check_screen("f7-init-sounds"); resync();
+    tap(450, 80); run(5);
+    CHECK(setup_at(0)->sound != 0 && setup_at(0)->sound_name[0], "sound"); HAS_TEXT(setup_at(0)->sound_name);
+    char was[SEQ_SOUND_BYTES]; strcpy(was, setup_at(0)->sound_name);
+    run(1500); field_to(CONTROL_I_SOUND, 4); CHECK(strcmp(was, setup_at(0)->sound_name) != 0, "the next sound");
+    hold(48 + 88 * CONTROL_I_SOUND, 80, 650); up(); run(5); tap(450, 80); run(5); check_screen("f7-init-lists"); resync();
+    tap(450, 80); run(5); tap(100, 80 + 58); run(5); tap(100, 80); run(5);
+    CHECK(strcmp(setup_at(0)->list, sounds_list_name(1)) == 0, "from the other list: %s", setup_at(0)->list);
+    field_list(CONTROL_I_SOUND, 0); CHECK(setup_at(0)->sound == 0 && setup_at(0)->volume == 91, "no sound change");
+    run(1500); field_to(CONTROL_I_SOUND, 4); CHECK(setup_at(0)->sound != 0, "a sound again");
+
+    /* later: what rules is in brackets; another part; from change to change */
+    tap(TX(12), 366); CFIELD(CONTROL_I_VOLUME, "(90)"); field_to(CONTROL_I_WHERE, 2); CFIELD(CONTROL_I_WHERE, "13.3");
+    field_to(CONTROL_I_VOLUME, 5); CHECK(edit_song()->init_count == 2 && setup_at(1)->volume == 96 && setup_at(1)->sound == 0 && setup_at(1)->beat == 2, "a new change");
+    field_to(CONTROL_I_PART, 4); CFIELD(CONTROL_I_PART, seq_part_name(edit_song(), 1)); CFIELD(CONTROL_I_VOLUME, control_now()->song_value[CONTROL_I_VOLUME]);
+    tap(TX(8), 366); field_to(CONTROL_I_REVERB, 1); CHECK(edit_song()->init_count == 3 && setup_at(1)->part == 1 && setup_at(1)->reverb == 41, "part 2");
+    key(0x52, 0); CFIELD(CONTROL_I_WHERE, "6.1"); CHECK(control_now()->control_part == 0, "part 1 again");
+    key(0x52, 0); SAYS("INIT: no change before this place");
+    run(2500); check_screen("f7-init"); resync();
+    field_list(CONTROL_I_TRACK, 0); CHECK(!control_inits(), "TEMPO"); field_to(0, 4); CHECK(control_inits(), "INIT");
+    hold(TX(8), 366, 650); up(); run(5); check_screen("f7-init-menu"); resync(); tap(100, 80 + 58 * 2); SAYS("VIEW: 64 bar on the screen");
+    run(2500); check_screen("f7-init-64"); resync(); control_view_next(); control_view_next();
+
+    /* it plays: the changes go out; the encoder; delete */
+    tap(TX(5), 262); tap(750, 320); setup_sent[0] = 0;
+    while (seq_engine_status(&st), !st.running) run(1);
+    for (int i = 0; i < 400000 && control_now()->track_play < 5; i++) ticks(1);
+    run(60); CHECK(strstr(setup_sent, "7=90 ") && strstr(setup_sent, "10=24 ") && strstr(setup_sent, " P"), "sent: %s", setup_sent);
+    run(300); check_screen("f7-init-play"); resync();
+    key(0x2C, 0); run(5);
+    tap(TX(1), 366); run(5); enc(1); push(); enc(1); push(); enc(1); CFIELD(CONTROL_I_WHERE, "3.2");
+    int n = edit_song()->init_count;
+    push(); CHECK(edit_song()->init_count == n + 1 && under(&arg) == UI_PARAM && arg >= CONTROL_I_SOUND, "on a field: %d", arg);
+    push(); push_long();
+    tap(TX(2), 366); tap(750, 370); CHECK(edit_song()->init_count == n, "deleted: %s", app_message());
+    control_track(false); run(5);
+    for (int i = 0; i < 3 && edit_song()->init_count > 1; i++) { seq_init_t c = *setup_at(1); if (edit_delete_init(&c)) app_edited(); }
+    run(5);
+}
 
 static void test_control_screen(void)
 {
@@ -2196,7 +2252,9 @@ static void test_control_screen(void)
     tap(TX(12), 160); tap(750, 370); SAYS("TEMPO: change at bar 13 beat 1 deleted");
     tap(750, 370); CHECK(edit_song()->tempo_count == 2 && edit_song()->tempos[1].tempo_x100 == base - 2975, "ADD: the tempo that rules there");
     field_to(CONTROL_P_TEMPO, 50);
-    tap(300, 210); tap(300, 262); SAYS("SECTIONS: change them in CHAIN"); tap(300, 310); SAYS("CHORDS: Coming soon"); tap(48, 80); SAYS("TRACK: only TEMPO can be changed now, the others: Coming soon");
+    tap(300, 210); tap(300, 262); SAYS("SECTIONS: change them in CHAIN"); tap(300, 310); SAYS("CHORDS: Coming soon");
+    test_control_inits();
+
 
     /* it plays */
     tap(TX(0), 262); tap(750, 320);
@@ -2240,6 +2298,7 @@ static void test_control_screen(void)
         else if (v % 19 == 0) { if (edit_chain_insert(0, (uint8_t)(v & 1), (uint8_t)(1 + v % 9))) app_edited(); }
         else if (v % 29 == 0) key(v & 256 ? 0x1D : 0x1C, 0x01);
         else if (v % 5 == 0) tap(10 + (int)(v % 690), 142 + (int)(v / 3 % 258));
+        else if (v % 7 == 0) field_to((int)(v / 7 % 8), (int)(v / 64 % 9) - 4);
         else key(keys[v % sizeof keys], v & 256 ? 0x02 : 0);
         run(1);
         ui_model_t *t = control_now();

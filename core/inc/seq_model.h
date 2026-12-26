@@ -92,6 +92,19 @@ typedef struct {
     uint16_t tempo_x100;
 } seq_tempo_t;
 
+/* An INIT change: another sound, volume... of one part from a place like that of a tempo change.
+ * The values are as in seq_part_t; 0 = this change leaves it as it is. */
+#define SEQ_MAX_INITS 128u
+typedef struct {
+    uint8_t step, pass, bar, beat;
+    uint8_t part;
+    uint8_t volume, pan, reverb, chorus;
+    uint8_t sound;
+    uint8_t msb, lsb, program;
+    char    list[SEQ_LIST_BYTES];
+    char    sound_name[SEQ_SOUND_BYTES];
+} seq_init_t;
+
 typedef struct {
     seq_part_t     parts[SEQ_MAX_PARTS];
     uint8_t        part_count;
@@ -105,6 +118,8 @@ typedef struct {
     bool           chain_loop;  /* after the last step the first one; false = it stops */
     const seq_tempo_t *tempos;  /* sorted by place, one per place; may be NULL when tempo_count is 0 */
     uint8_t        tempo_count;
+    const seq_init_t *inits;    /* sorted by place, then part, one per place and part; may be NULL when init_count is 0 */
+    uint8_t        init_count;
 } seq_song_t;
 
 typedef enum {
@@ -116,7 +131,8 @@ typedef enum {
     SEQ_ERR_FILL,           /* fill index invalid, points to itself, or a fill has its own fill */
     SEQ_ERR_CLIP,           /* clip length 0 or > 64 bars, unsorted, event outside length */
     SEQ_ERR_CHAIN,          /* too many steps, a step with no section, a fill or 0 repeats */
-    SEQ_ERR_TEMPO           /* too many changes, not sorted, a step or a value that is not there */
+    SEQ_ERR_TEMPO,          /* too many changes, not sorted, a step or a value that is not there */
+    SEQ_ERR_INIT            /* the same, or a part that is not there */
 } seq_err_t;
 
 /* Ticks in one bar for the song's meter. */
@@ -148,6 +164,12 @@ bool      seq_tempo_reached(const seq_song_t *s, const seq_tempo_t *t);
 /* The change that rules at the place of `at` (its tempo is ignored): the last one reached
  * there or before. NULL = none, the tempo of the project. */
 const seq_tempo_t *seq_tempo_at(const seq_song_t *s, const seq_tempo_t *at);
+
+seq_tempo_t seq_init_place(const seq_init_t *c);         /* without a tempo */
+int       seq_init_order(const seq_init_t *a, const seq_init_t *b);
+/* Puts what the INIT changes of `part` reached at `at` or before set into *values; the
+ * rest stays. False: there is none. */
+bool      seq_init_at(const seq_song_t *s, const seq_tempo_t *at, uint8_t part, seq_part_t *values);
 
 /* Check the song against the spec rules. `where` (optional) gets the index
  * of the offending section or part. */

@@ -79,6 +79,9 @@ typedef struct { bool pattern, step; uint8_t hits; } ui_track_bar_t;     /* step
 #define UI_CONTROL_ROWS 5
 extern const char *const ui_control_name[UI_CONTROL_ROWS];
 typedef struct { int bar; uint8_t beat; uint16_t tempo_x100; } ui_tempo_t;
+typedef struct { int bar; uint8_t beat; const seq_init_t *c; } ui_init_t;
+#define UI_CONTROL_TEMPO 0
+#define UI_CONTROL_INIT  4
 
 typedef enum { UI_PV_ROLL = 0, UI_PV_STEPS, UI_PV_LIST, UI_PV_JOB, UI_PV_RECORD, UI_PV_REC, UI_PV_COUNT } ui_pattern_view_t;
 extern const char *const ui_pattern_view_name[UI_PV_COUNT];
@@ -169,6 +172,10 @@ typedef struct {
     const ui_tempo_t *tempos;       /* the changes in the order they play */
     int           tempo_changes;
     uint16_t      tempo_first;      /* before the first one */
+    int           control_row;      /* UI_CONTROL_TEMPO or UI_CONTROL_INIT: chosen */
+    int           control_part;     /* whose INIT changes */
+    const ui_init_t *inits;         /* of all parts, in order */
+    int           init_changes;
     int           song_param;
     const char   *song_label[8];
     char          song_value[8][64];

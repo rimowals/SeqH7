@@ -468,8 +468,10 @@ Przycisk TRACKS w SONG pokazuje, co gra każda partia w każdym takcie chain. To
 
 ### Ekran SONG / CONTROL
 
-Przycisk CONTROL w SONG pokazuje ścieżki sterujące nad taktami chain. Na razie zmienia się w nich tylko **TEMPO**; METER i SECTIONS
-są do podglądu, a CHORDS i INIT: „Coming soon”.
+Przycisk CONTROL w SONG pokazuje ścieżki sterujące nad taktami chain. Zmienia się w nich **TEMPO** i **INIT** (brzmienie i poziomy
+partii); METER i SECTIONS są do podglądu, a CHORDS: „Coming soon”. Ścieżkę wybiera dotknięcie jej wiersza albo pole TRACK.
+
+**Ścieżka TEMPO**
 
 - **Zmiana tempa** obowiązuje od swojego miejsca (takt i miara) do następnej zmiany. Przed pierwszą zmianą chain gra w tempie projektu,
   także gdy AT END = Loop wraca na początek. W utworze może być 128 zmian; kreska pokazuje miejsce, a wysokość szarego pola tempo.
@@ -485,6 +487,23 @@ są do podglądu, a CHORDS i INIT: „Coming soon”.
   sekcji kończy chain, ale tempo zostaje do STOP. Pod tempem w górnej belce jest wtedy `CHAIN` zamiast `INT`.
 - Pokrętło tempa i przeciąganie w górnej belce zmieniają wtedy tempo tylko do następnej zmiany albo do STOP; utwór zostaje bez zmian.
 - Zmiany są w UNDO i w pliku projektu (blok `TEMP`). Starsza wersja programu otworzy taki plik, ale bez nich.
+
+**Ścieżka INIT**
+
+- **Zmiana INIT** ustawia od swojego miejsca brzmienie, głośność, panoramę, reverb i chorus jednej partii. Ustawia tylko to, co w niej
+  wybrano, reszta zostaje bez zmian. Utwór może mieć 128 takich zmian.
+- **Pola u góry:** BAR.BEAT przesuwa kursor o miarę, PART wybiera partię, dalej SOUND, VOLUME, PAN, REVERB i CHORUS. Wartość w nawiasie
+  obowiązuje tu z wcześniejszej zmiany albo z PARTS / INIT; „—” znaczy, że nic jej nie ustala. Ruch pola w miejscu bez zmiany wstawia nową.
+- **Lista pola** (przytrzymanie): „no change” usuwa wartość ze zmiany. SOUND pokazuje grupy brzmień, potem brzmienia; pozycja „List: …”
+  zmienia listę (GM, GS, XG, SD1000 i te z karty).
+- **Wiersz INIT** opisuje zmiany wybranej partii; krótkie kreski na dole to zmiany innych partii. Strzałki w górę i w dół przechodzą po
+  zmianach wszystkich partii. ADD, DELETE, UNDO, enkoder i przynależność do kroku chain działają jak w TEMPO. Usunięcie partii usuwa jej zmiany.
+- Liczbę taktów na ekranie zmienia tu MENU → „View: 16, 32 or 64 bars”.
+- **Granie:** komunikaty wychodzą w swojej mierze, przed nutami. START od dalszego kroku ustawia najpierw to, co tam obowiązuje. Na początku
+  pętli i po STOP wracają wartości z PARTS / INIT, ale tylko te, które są tam ustawione: gdy partia ma „—”, instrument zostaje przy ostatniej zmianie.
+- Edycja przy zatrzymanym utworze niczego nie wysyła; podczas grania słychać od razu zmianę, która właśnie obowiązuje.
+- Duża zmiana brzmienia (bank, program i cztery poziomy) zajmuje na DIN około 6 ms na partię, więc zmiany wielu partii lepiej rozłożyć na kilka miar.
+- W pliku projektu jest to blok `INIT`. Starsza wersja programu otworzy taki plik, ale bez tych zmian.
 
 ### Ekran FILES (zakładka SYSTEM) i karta SD
 
@@ -540,7 +559,7 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | SONG: START, ADD | chain od wybranego kroku; dodaj sekcję z SECTIONS | – |
 | TRACKS: takt | wybór, drugie dotknięcie = PATTERN | i przesunięcie: zakres taktów |
 | TRACKS: przesunięcie palcem | w bok = strona taktów, w górę / w dół = bank partii | – |
-| CONTROL: takt | wybór, drugie dotknięcie = zmiana tempa | wybór i menu |
+| CONTROL: takt | wybór, drugie dotknięcie = zmiana tempa albo INIT | wybór i menu |
 | CONTROL: przesunięcie palcem w bok, pole BARS | strona taktów | pole BARS: poprzednia strona |
 | TRACKS: pole BARS | następna strona | poprzednia strona |
 | UNDO | cofnij | ponów |

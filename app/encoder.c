@@ -224,9 +224,9 @@ static void press(uint32_t now)
         }
         if (p.target == UI_CONTROL && axis == 1) {
             if (!encoder_do_cursor_press(p.target, axis)) break;
-            group = G_FIELDS;               /* there is a change now: its tempo */
-            at[group] = CONTROL_P_TEMPO;
-            encoder_do_tap(UI_PARAM, CONTROL_P_TEMPO);
+            group = G_FIELDS;               /* there is a change now: its tempo or its sound */
+            at[group] = control_value_param();
+            encoder_do_tap(UI_PARAM, at[group]);
             level = VALUE;
             break;
         }
@@ -317,7 +317,7 @@ void encoder_model(ui_model_t *m)
     case CURSOR:
         m->hint = p->target == UI_LIST_ROW ? "encoder: event | press: its fields | hold: areas"
                 : p->target == UI_TRACK ? (axis ? "encoder: bar | press: PATTERN | hold: part" : "encoder: part | press: then bars | hold: areas")
-                : p->target == UI_CONTROL ? (axis ? "encoder: beat | press: a tempo change there | hold: bar" : "encoder: bar | press: then beat | hold: areas")
+                : p->target == UI_CONTROL ? (axis ? "encoder: beat | press: a change there | hold: bar" : "encoder: bar | press: then beat | hold: areas")
                 : !m->pat_cursor ? "encoder: bars | hold: areas"
                 : axis ? "encoder: pitch | press: note on, off | hold: time" : "encoder: time | press: then pitch | hold: areas";
         break;

@@ -199,6 +199,20 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
     }
     end(&o, c0);
 
+    wtag(&o, "INIT");
+    c0 = begin(&o);
+    w16(&o, g->init_count);
+    for (uint8_t i = 0; i < g->init_count; i++) {
+        const seq_init_t *k = &g->inits[i];
+        const uint8_t v[13] = { k->step, k->pass, k->bar, k->beat, k->part, k->volume, k->pan, k->reverb, k->chorus, k->sound, k->msb, k->lsb, k->program };
+        size_t r = begin(&o);
+        for (int b = 0; b < 13; b++) w8(&o, v[b]);
+        wstr(&o, k->list);
+        wstr(&o, k->sound_name);
+        end(&o, r);
+    }
+    end(&o, c0);
+
     if (o.full) return 0u;
     size_t total = o.at;
     o.at = 12u;
@@ -397,12 +411,34 @@ static project_err_t read_tempos(in_t c, project_pool_t *m)
     return c.bad ? PROJECT_DAMAGED : PROJECT_OK;
 }
 
+static project_err_t read_inits(in_t c, project_pool_t *m)
+{
+    uint32_t n = r16(&c);
+    if (n > SEQ_MAX_INITS) return PROJECT_TOO_BIG;
+    for (uint32_t i = 0; i < n; i++) {
+        in_t r = window(&c);
+        seq_init_t *k = &m->inits[i];
+        uint8_t *const v[13] = { &k->step, &k->pass, &k->bar, &k->beat, &k->part, &k->volume, &k->pan, &k->reverb, &k->chorus, &k->sound, &k->msb, &k->lsb, &k->program };
+        char name[PROJECT_NAME_BYTES];
+        memset(k, 0, sizeof *k);
+        for (int b = 0; b < 13; b++) *v[b] = (uint8_t)r8(&r);
+        rstr(&r, name);
+        snprintf(k->list, sizeof k->list, "%.*s", (int)sizeof k->list - 1, name);
+        rstr(&r, name);
+        snprintf(k->sound_name, sizeof k->sound_name, "%.*s", (int)sizeof k->sound_name - 1, name);
+        if (r.bad) return PROJECT_DAMAGED;
+    }
+    m->song.inits = m->inits;
+    m->song.init_count = (uint8_t)n;
+    return c.bad ? PROJECT_DAMAGED : PROJECT_OK;
+}
+
 project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, project_settings_t *set)
 {
     in_t f = { buf, n, false };
-    in_t chunk[6];
-    static const char tags[6][5] = { "SONG", "PART", "CLIP", "SECT", "CHAN", "TEMP" };
-    bool have[6] = { false, false, false, false, false, false };     /* CHAN and TEMP may be missing */
+    in_t chunk[7];
+    static const char tags[7][5] = { "SONG", "PART", "CLIP", "SECT", "CHAN", "TEMP", "INIT" };
+    bool have[7] = { false };                           /* CHAN, TEMP and INIT may be missing */
     project_settings_t s;
     uint32_t clips = 0u;
 
@@ -421,7 +457,7 @@ project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, proj
         f.n -= 4u;
         in_t w = window(&f);
         if (f.bad) return PROJECT_DAMAGED;
-        for (int i = 0; i < 6; i++) {
+        for (int i = 0; i < 7; i++) {
             if (memcmp(tag, tags[i], 4) == 0) { chunk[i] = w; have[i] = true; }
         }
     }
@@ -435,6 +471,7 @@ project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, proj
     if (e == PROJECT_OK) e = read_sections(chunk[3], m, clips);
     if (e == PROJECT_OK && have[4]) e = read_chain(chunk[4], m);
     if (e == PROJECT_OK && have[5]) e = read_tempos(chunk[5], m);
+    if (e == PROJECT_OK && have[6]) e = read_inits(chunk[6], m);
     if (e == PROJECT_OK && seq_song_validate(&m->song, NULL) != SEQ_OK) e = PROJECT_DAMAGED;
     if (e == PROJECT_OK) *set = s;
     return e;

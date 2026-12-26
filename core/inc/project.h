@@ -16,6 +16,8 @@
  *     CHAN  u16 steps, u8 1 = it loops, then u8 section and u8 repeats per step (missing in older files)
  *     TEMP  u16 tempo changes, each u8 step, u8 repeat, u8 bar, u8 beat, u16 tempo as in seq_tempo_t
  *           (missing in older files)
+ *     INIT  u16 INIT changes, records: step, repeat, bar, beat, part, volume, pan, reverb, chorus,
+ *           sound, msb, lsb, program, name of the list, name of the sound as in seq_init_t (missing in older files)
  *   Every record starts with its u32 length; strings are u8 length + UTF-8.
  * A newer program may add chunks and fields at the end of records: they are
  * skipped here. It raises the version only when old programs must not read it.
@@ -34,7 +36,7 @@
 #define PROJECT_MAX_CLIPS   (SEQ_MAX_SECTIONS * SEQ_MAX_PARTS)
 #define PROJECT_NAME_BYTES  48u            /* with the terminating zero */
 /* A buffer of this size holds any project. */
-#define PROJECT_MAX_FILE    (11u * PROJECT_MAX_EVENTS + 10u * PROJECT_MAX_CLIPS + 16384u)
+#define PROJECT_MAX_FILE    (11u * PROJECT_MAX_EVENTS + 10u * PROJECT_MAX_CLIPS + 32768u)
 
 /* What is saved besides the song itself. */
 typedef struct {
@@ -53,6 +55,7 @@ typedef struct {
     char          section_name[SEQ_MAX_SECTIONS][PROJECT_NAME_BYTES];
     seq_step_t    chain[SEQ_MAX_STEPS];
     seq_tempo_t   tempos[SEQ_MAX_TEMPOS];
+    seq_init_t    inits[SEQ_MAX_INITS];
     char          name[PROJECT_NAME_BYTES];
 } project_pool_t;
 

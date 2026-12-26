@@ -747,7 +747,8 @@ static void edit_anything(void)
     uint8_t pc = edit_song()->part_count, p = (uint8_t)rnd(pc);
     seq_part_t v = edit_song()->parts[p];
     seq_tempo_t t = { (uint8_t)rnd(edit_song()->chain_count + 1u), (uint8_t)(1u + rnd(3)), (uint8_t)rnd(4), (uint8_t)rnd(5), (uint16_t)(2000u + rnd(29000)) };
-    switch (rnd(24)) {
+    seq_init_t c = { t.step, t.pass, t.bar, t.beat, p, (uint8_t)rnd(129), (uint8_t)rnd(129), 0, (uint8_t)rnd(129), (uint8_t)rnd(8), 1, 2, (uint8_t)rnd(128), "GS", "Piano" };
+    switch (rnd(28)) {
     case 0: edit_set_bars(s, (uint8_t)(1u + rnd(64))); break;
     case 1: edit_set_fill(s, rnd(3) ? (uint8_t)rnd(n) : SEQ_NONE); break;
     case 2: edit_set_is_fill(s, rnd(2) != 0u); break;
@@ -774,6 +775,8 @@ static void edit_anything(void)
     case 18: edit_chain_loop(rnd(2) != 0u); break;
     case 19: case 20: case 21: case 22: edit_set_tempo(&t); break;
     case 23: if (edit_song()->tempo_count) { t = edit_song()->tempos[rnd(edit_song()->tempo_count)]; edit_delete_tempo(&t); } break;
+    case 24: case 25: case 26: edit_set_init(&c); break;
+    case 27: if (edit_song()->init_count) { c = edit_song()->inits[rnd(edit_song()->init_count)]; edit_delete_init(&c); } break;
     default: edit_set_pattern(s, p, rnd(2) ? edit_empty_clip((uint8_t)(1u + rnd(8))) : NULL, "pattern"); break;
     }
 }
@@ -1650,6 +1653,114 @@ static void test_tempo_changes(void)
     free(m);
 }
 
+/* ---- INIT changes in the chain ---- */
+
+static bool put_init(uint8_t step, uint8_t pass, uint8_t bar, uint8_t beat, uint8_t part, uint8_t volume, uint8_t program)
+{
+    seq_init_t c = { step, pass, bar, beat, part, (uint8_t)(volume ? volume + 1u : 0u), 0, 0, 0, 0, 0, 0, 0, "", "" };
+    if (program) { c.sound = SEQ_SOUND_PROGRAM | SEQ_SOUND_MSB; c.msb = 8; c.program = program; strcpy(c.sound_name, "Sound"); }
+    return edit_set_init(&c);
+}
+
+/* the control and program changes since the last call, "n" = notes between them: "0:7=90 0:P12 " */
+static const char *setups(uint8_t port)
+{
+    static char b[2000];
+    static uint32_t from;
+    size_t at = 0;
+    b[0] = 0;
+    if (wire_len[port] < from) from = 0;
+    for (uint32_t i = from; i < (uint32_t)wire_len[port] && at < sizeof b - 30u; i++) {
+        uint8_t s = wire[port][i].b;
+        if ((s & 0xF0u) == 0xC0u) at += (size_t)sprintf(b + at, "%u:P%u ", s & 15u, wire[port][i + 1].b);
+        if ((s & 0xF0u) == 0xB0u) at += (size_t)sprintf(b + at, "%u:%u=%u ", s & 15u, wire[port][i + 1].b, wire[port][i + 2].b);
+        if ((s & 0xF0u) == 0x90u && (at < 2u || b[at - 2u] != 'n')) at += (size_t)sprintf(b + at, "n ");
+    }
+    from = (uint32_t)wire_len[port];
+    return b;
+}
+#define SETUPS(text) do { const char *g_ = setups(0); CHECK(strcmp(g_, text) == 0, "sent \"%s\", expected \"%s\"", g_, text); } while (0)
+
+static void test_init_changes(void)
+{
+    static const seq_event_t ev[] = { { 0, 100, 0x90, 60, 100 } };
+    seq_clip_t clip = { ev, 1, BAR };
+    seq_section_t secs[2];
+    seq_song_t s;
+    memset(&s, 0, sizeof s);
+    memset(secs, 0, sizeof secs);
+    s.part_count = 3; s.sections = secs; s.section_count = 2; s.meter_num = s.meter_den = 4;
+    for (int i = 0; i < 2; i++) { secs[i].bars = 2; secs[i].fill = SEQ_NONE; secs[i].name = i ? "B" : "A"; }
+    for (uint8_t p = 0; p < 3; p++) { s.parts[p].channel = p; s.parts[p].name = "P"; }
+    s.parts[0].volume = 101; s.parts[0].sound = SEQ_SOUND_PROGRAM; s.parts[0].program = 5;     /* part 1 has no INIT */
+    secs[1].pattern[0] = &clip;
+    void *m = malloc(edit_memory_size());
+    edit_init(m);
+    edit_load(&s);
+    CHECK(!put_init(0, 1, 0, 0, 0, 90, 0), "no chain, no place");
+    edit_chain_insert(0, 0, 1);
+    edit_chain_insert(1, 1, 1);
+    edit_chain_loop(true);
+    CHECK(put_init(1, 1, 0, 0, 0, 0, 12) && put_init(0, 1, 1, 2, 1, 70, 0) && put_init(0, 1, 1, 2, 0, 90, 0), "changes: %s", edit_error());
+    CHECK(!put_init(0, 1, 0, 0, 3, 90, 0) && !put_init(0, 2, 0, 0, 0, 90, 0), "no such part or place");
+    const seq_song_t *g = edit_song();
+    CHECK(g->init_count == 3 && g->inits[0].part == 0 && g->inits[1].part == 1 && g->inits[2].step == 1, "in order");
+
+    /* each at its beat, before the notes; the loop and the stop give the values of the part back */
+    reset(g);
+    (void)setups(0);
+    seq_engine_chain(0);
+    seq_engine_request_start();
+    run(BAR + BAR / 2u);   SETUPS("");
+    run(1);                SETUPS("0:7=90 1:7=70 ");
+    run(BAR / 2u - 1u);    SETUPS("");
+    run(1);                SETUPS("0:0=8 0:P12 n ");
+    run(2u * BAR - 1u);    SETUPS("n ");
+    run(1);                SETUPS("0:P5 0:7=100 ");         /* the loop; part 2 has no value to go back to */
+    run(3u * BAR);         SETUPS("0:7=90 1:7=70 0:0=8 0:P12 n ");
+    seq_engine_request_stop(); run(2);
+    SETUPS("0:P5 0:7=100 ");
+
+    /* a later step begins with what the changes before it set */
+    seq_engine_chain(1); run(2);
+    SETUPS("0:0=8 0:P12 0:7=90 1:7=70 ");
+    seq_engine_request_section(0); run(2);
+    SETUPS("0:P5 0:7=100 ");
+
+    /* edits while it plays */
+    seq_engine_chain(1); seq_engine_request_start(); run(10); (void)setups(0);
+    CHECK(put_init(0, 1, 1, 2, 0, 60, 0), "another value"); tempo_edit(); run(2); SETUPS("0:7=60 ");
+    CHECK(edit_undo(-1) != NULL, "undo"); tempo_edit(); run(2); SETUPS("0:7=90 ");
+    CHECK(edit_delete_part(0) && edit_song()->init_count == 1 && edit_song()->inits[0].part == 0, "they go with the part"); tempo_edit(); run(2); SETUPS("");
+    CHECK(edit_undo(-1) && edit_song()->init_count == 3, "and come back"); tempo_edit(); run(2); SETUPS("0:0=8 0:P12 0:7=90 ");
+    CHECK(edit_chain_move(1, 0) && edit_song()->inits[0].program == 12 && edit_song()->inits[1].step == 1, "they move with the step");
+    tempo_edit(); run(2); SETUPS("0:7=100 ");
+    seq_engine_request_stop(); run(2); (void)setups(0);
+    seq_part_t v = edit_song()->parts[0];
+    seq_tempo_t at = { 1, 1, 1, 3, 0 };
+    CHECK(seq_init_at(edit_song(), &at, 0, &v) && v.volume == 91 && v.program == 12, "what rules there");
+    CHECK(!seq_init_at(edit_song(), &at, 2, &v), "nothing for part 3");
+
+    /* the file; full */
+    static uint8_t buf[60000];
+    static const project_settings_t set = { .tempo_x100 = 12000u };
+    size_t size = project_write(edit_song(), &set, buf, sizeof buf);
+    project_pool_t *pool = malloc(sizeof *pool);
+    project_settings_t back;
+    CHECK(size > 0u && project_read(buf, size, pool, &back) == PROJECT_OK && pool->song.init_count == 3
+          && memcmp(pool->song.inits, edit_song()->inits, 3 * sizeof(seq_init_t)) == 0, "read back");
+    free(pool);
+    CHECK(edit_chain_delete(0) && edit_song()->init_count == 2, "its changes go with the step");
+    edit_load(&s);
+    edit_chain_insert(0, 0, 40);
+    for (unsigned i = 0; i < SEQ_MAX_INITS; i++) CHECK(put_init(0, (uint8_t)(1u + i / 8u), (uint8_t)(i / 4u % 2u), (uint8_t)(i % 4u), 0, 50, 0), "change %u", i);
+    CHECK(!put_init(0, 40, 0, 0, 0, 90, 0) && put_init(0, 1, 0, 0, 0, 90, 0), "128 at most");
+    CHECK(edit_chain_set(0, 0, 3) && put_init(0, 1, 0, 0, 1, 90, 0) && edit_song()->init_count == 25, "room: %u", edit_song()->init_count);
+    edit_init(NULL);
+    seq_engine_init();
+    free(m);
+}
+
 int main(void)
 {
     test_play_fx();
@@ -1681,6 +1792,7 @@ int main(void)
     test_chain();
     test_chain_edit();
     test_tempo_changes();
+    test_init_changes();
     printf(failures ? "%d FAILURE(S)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }

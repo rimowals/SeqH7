@@ -122,6 +122,9 @@ void     seq_engine_request_stop(void);
  * (seq_tempo_t); a change rules until the next one, also when the chain begins at a later
  * step, during fills, and when a request ends the chain, until the stop. */
 void     seq_engine_set_tempo(uint16_t bpm_x100);
+/* The INIT changes of the chain (seq_init_t) live as long as its tempo changes: they go out
+ * before the notes of their beat; at the stop, and when the loop begins again, the
+ * instruments get the values of the parts back (only those the parts have). */
 /* Another tempo only until the next change or the stop. */
 void     seq_engine_bend_tempo(uint16_t bpm_x100);
 void     seq_engine_set_clock_out(uint8_t port, bool enable);

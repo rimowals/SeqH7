@@ -81,6 +81,10 @@ bool    edit_chain_loop(bool loop);
 bool    edit_set_tempo(const seq_tempo_t *t);
 bool    edit_delete_tempo(const seq_tempo_t *place);
 
+/* INIT changes: the same, one per place and part; they go with a deleted part too. */
+bool    edit_set_init(const seq_init_t *c);
+bool    edit_delete_init(const seq_init_t *place);      /* its values are ignored */
+
 /* Parts. `values` gives all but the name and the mute. */
 bool    edit_set_part(uint8_t part, const seq_part_t *values, const char *what);
 bool    edit_set_part_name(uint8_t part, const char *name);
