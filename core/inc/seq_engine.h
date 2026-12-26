@@ -51,7 +51,7 @@ typedef struct {
     bool    enabled;
     uint8_t outputs;        /* SEQ_CLICK_OUT_* mask, default both */
     uint8_t audio_level;    /* 0..127, default 100 */
-    uint8_t port;           /* SEQ_PORT_OUT_A / SEQ_PORT_OUT_B */
+    uint8_t port;           /* an instrument, as in seq_part_t */
     uint8_t channel;        /* 0..15, default 9 (MIDI ch 10) */
     uint8_t note_accent;    /* default 76 = GM Hi Wood Block */
     uint8_t note_beat;      /* default 77 = GM Low Wood Block */

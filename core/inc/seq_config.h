@@ -9,10 +9,13 @@
  * Must be divisible by 24 (MIDI clock). */
 #define SEQ_PPQN              480u
 
-/* MIDI OUT ports: 0 = OUT-A, 1 = OUT-B (FR-025). */
-#define SEQ_MIDI_PORTS        2u
+/* Physical MIDI outputs: 0 = OUT-A, 1 = OUT-B (FR-025), the rest = USB devices. */
+#define SEQ_MIDI_PORTS        16u
 #define SEQ_PORT_OUT_A        0u
 #define SEQ_PORT_OUT_B        1u
+
+/* Logical instruments the parts play on, see midi_route.h: 0 = OUT-A, 1 = OUT-B. */
+#define SEQ_INSTRUMENTS       64u
 
 /* Per-port TX ring buffer size in bytes, must be a power of two. */
 #define SEQ_MIDI_TXBUF        512u

@@ -10,7 +10,7 @@ SeqH7/
     inc/         seq_config.h, seq_model.h, seq_engine.h, midi_out.h, seq_port.h, demo_pattern.h,
                  song_edit.h (zmiany w utworze z cofaniem, także podczas grania),
                  seq_record.h (nagrywanie nut do patternu), midi_in.h (bajty MIDI IN → komunikaty), clip_job.h (działania na taktach)
-    src/         seq_model.c, seq_engine.c, midi_out.c, demo_pattern.c (demo utworu),
+    src/         seq_model.c, seq_engine.c, midi_out.c, midi_route.c (instrumenty logiczne), demo_pattern.c (demo utworu),
                  project.c (format pliku projektu .sq7), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
                  app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); gfx.c = prostokąty i tekst;
@@ -101,7 +101,7 @@ Kod SeqH7 jest podpięty do projektu Appli jako foldery linkowane `SeqH7/core`, 
 ```
 cd test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/seq_engine.c ../core/src/seq_model.c \
-    ../core/src/midi_out.c ../core/src/demo_pattern.c ../core/src/ctl_map.c \\
+    ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/demo_pattern.c ../core/src/ctl_map.c \\
     ../core/src/project.c ../core/src/song_edit.c ../core/src/seq_record.c ../core/src/midi_in.c ../core/src/clip_job.c host_test.c -o host_test
 ./host_test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/ins.c ins_test.c -o ins_test

@@ -635,7 +635,7 @@ uint8_t edit_new_part(void)
     if (p >= SEQ_MAX_PARTS) { (void)fail("32 parts at most"); return SEQ_NONE; }
     seq_part_t *part = &v->song.parts[p];
     memset(part, 0, sizeof *part);
-    for (uint8_t i = 0; i < SEQ_MIDI_PORTS * 16u; i++) {
+    for (uint8_t i = 0; i < 2u * 16u; i++) {
         bool used = i % 16u == 9u;                              /* channel 10 is for drums */
         for (uint8_t k = 0; k < p; k++) if (current->parts[k].port * 16u + current->parts[k].channel == i) used = true;
         if (used) continue;
