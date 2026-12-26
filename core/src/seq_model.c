@@ -103,6 +103,25 @@ int seq_init_order(const seq_init_t *a, const seq_init_t *b)
     return d != 0 ? d : (int)a->part - (int)b->part;
 }
 
+seq_tempo_t seq_chord_place(const seq_chord_change_t *c) { return (seq_tempo_t){ c->step, c->pass, c->bar, c->beat, 0u }; }
+
+int seq_chord_order(const seq_chord_change_t *a, const seq_chord_change_t *b)
+{
+    seq_tempo_t x = seq_chord_place(a), y = seq_chord_place(b);
+    return seq_tempo_order(&x, &y);
+}
+
+const seq_chord_change_t *seq_chord_at(const seq_song_t *s, const seq_tempo_t *at)
+{
+    const seq_chord_change_t *found = NULL;
+    for (uint16_t i = 0; i < s->chord_count; i++) {
+        seq_tempo_t t = seq_chord_place(&s->chords[i]);
+        if (seq_tempo_order(&t, at) > 0) break;
+        if (seq_tempo_reached(s, &t)) found = &s->chords[i];
+    }
+    return found;
+}
+
 bool seq_init_at(const seq_song_t *s, const seq_tempo_t *at, uint8_t part, seq_part_t *v)
 {
     bool any = false;
@@ -251,6 +270,17 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
             goto out;
         }
     }
+    w = 0;
+    if (s->chord_count > SEQ_MAX_CHORDS || (s->chord_count && s->chords == NULL)) { e = SEQ_ERR_CHORDS; goto out; }
+    for (uint16_t i = 0; i < s->chord_count; i++) {
+        const seq_chord_change_t *c = &s->chords[i];
+        if (c->step >= s->chain_count || c->pass < 1u || c->pass > SEQ_MAX_REPEATS || c->bar >= SEQ_MAX_BARS || c->beat >= s->meter_num ||
+            c->root > 11u || c->type > CHORD_TYPES || (c->bass > 11u && c->bass != CHORD_NO_BASS) || (i && seq_chord_order(c - 1, c) >= 0)) {
+            w = c->step;
+            e = SEQ_ERR_CHORDS;
+            goto out;
+        }
+    }
 out:
     if (where) *where = w;
     return e;
@@ -281,6 +311,7 @@ const char *seq_err_name(seq_err_t e)
     case SEQ_ERR_TEMPO:    return "tempo";
     case SEQ_ERR_INIT:     return "INIT";
     case SEQ_ERR_HARMONY:  return "harmonia";
+    case SEQ_ERR_CHORDS:   return "akordy";
     }
     return "?";
 }

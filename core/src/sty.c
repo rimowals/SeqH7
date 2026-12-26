@@ -360,6 +360,7 @@ smf_err_t sty_build(smf_t *s, const sty_t *y, const sty_options_t *o, project_po
     g->chain = pool->chain;
     g->tempos = pool->tempos;
     g->inits = pool->inits;
+    g->chords = pool->chords;
     g->rules = pool->rules;
     g->meter_num = s->meter_num;
     g->meter_den = s->meter_den;

@@ -27,6 +27,8 @@
  *     HARM  u16 parts, records: rule, high root, low, high, held, from root, from type, skip_hi, u16 skip_roots, u32 skip as
  *           in seq_rule_t; u16 rules of sections, records of the same kind; u16 sections, records: harmony, root and type of
  *           the source chord, u8 parts, u8 rule per part as in seq_section_t (missing in older files)
+ *     CHRD  u16 chords of the chain, each u8 step, repeat, bar, beat, root, type, bass as in seq_chord_change_t
+ *           (missing in older files)
  *   Every record starts with its u32 length; strings are u8 length + UTF-8.
  * A newer program may add chunks and fields at the end of records: they are
  * skipped here. It raises the version only when old programs must not read it.
@@ -79,6 +81,7 @@ typedef struct {
     seq_tempo_t   tempos[SEQ_MAX_TEMPOS];
     seq_init_t    inits[SEQ_MAX_INITS];
     seq_rule_t    rules[SEQ_MAX_RULES];
+    seq_chord_change_t chords[SEQ_MAX_CHORDS];
     char          name[PROJECT_NAME_BYTES];
     /* song.parts[].port is 0 or 1 until the caller finds these instruments on the device */
     project_instrument_t instruments[SEQ_MAX_PARTS];

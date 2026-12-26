@@ -32,6 +32,7 @@ set(SHARED_SRC
     ${ROOT}/app/song.c
     ${ROOT}/app/tracks.c
     ${ROOT}/app/control.c
+    ${ROOT}/app/chords.c
     ${ROOT}/app/encoder.c
     ${ROOT}/app/mapping.c
     ${ROOT}/app/usb_in.c

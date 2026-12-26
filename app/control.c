@@ -167,7 +167,6 @@ bool control_pick(int row, int x)
 {
     if (row == UI_CONTROL_TEMPO || row == UI_CONTROL_INIT) control_track(row == UI_CONTROL_INIT);
     if (song_bars() == 0) { app_say("CONTROL: the chain is empty"); return false; }
-    if (row == 3) { app_say("%s: Coming soon", ui_control_name[row]); return false; }
     if (x < UI_TRACK_X - 4) return false;
     int w = UI_TRACK_WIDTH / views[view], b = first + (x > UI_TRACK_X ? x - UI_TRACK_X : 0) / w, q = 0;
     if (b >= first + views[view]) b = first + views[view] - 1;
@@ -193,6 +192,7 @@ void control_tap(int row, int x)
     if (!control_pick(row, x)) return;
     if (row == 1)      app_say("METER: %u/%u in the whole song", app_song()->meter_num, app_song()->meter_den);
     else if (row == 2) app_say("SECTIONS: change them in CHAIN");
+    else if (row == 3) app_say("CHORDS: change them in CHORDS");
     else if (b == bar && q == beat && !other) {
         if (!control_has()) (void)control_add();
         else if (inits)     app_say("INIT: the fields SOUND to CHORUS change it, DELETE takes it away");

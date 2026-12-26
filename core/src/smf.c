@@ -695,6 +695,7 @@ static smf_err_t build(smf_t *s, const smf_options_t *o, uint8_t split, project_
     g->chain = pool->chain;
     g->tempos = pool->tempos;
     g->inits = pool->inits;
+    g->chords = pool->chords;
     g->meter_num = s->meter_num;
     g->meter_den = s->meter_den;
     for (uint8_t p = 0; p < s->part_count; p++) {

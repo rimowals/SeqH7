@@ -119,6 +119,15 @@ typedef struct {
     char    sound_name[SEQ_SOUND_BYTES];
 } seq_init_t;
 
+/* A chord of the chain from a place like that of a tempo change until the next one. */
+#define SEQ_MAX_CHORDS 512u
+typedef struct {
+    uint8_t step, pass, bar, beat;
+    uint8_t root;       /* 0..11 */
+    uint8_t type;       /* chord_type_t + 1, 0 = none: the patterns play as recorded */
+    uint8_t bass;       /* 0..11 or CHORD_NO_BASS */
+} seq_chord_change_t;
+
 typedef struct {
     seq_part_t     parts[SEQ_MAX_PARTS];
     uint8_t        part_count;
@@ -136,6 +145,8 @@ typedef struct {
     uint8_t        init_count;
     const seq_rule_t *rules;    /* those the sections use; may be NULL when rule_count is 0 */
     uint8_t        rule_count;
+    const seq_chord_change_t *chords;       /* sorted by place, one per place; may be NULL when chord_count is 0 */
+    uint16_t       chord_count;
 } seq_song_t;
 
 typedef enum {
@@ -149,7 +160,8 @@ typedef enum {
     SEQ_ERR_CHAIN,          /* too many steps, a step with no section, a fill or 0 repeats */
     SEQ_ERR_TEMPO,          /* too many changes, not sorted, a step or a value that is not there */
     SEQ_ERR_INIT,           /* the same, or a part that is not there */
-    SEQ_ERR_HARMONY         /* a section or a part with a value that is not there */
+    SEQ_ERR_HARMONY,        /* a section or a part with a value that is not there */
+    SEQ_ERR_CHORDS          /* too many, not sorted, a step or a value that is not there */
 } seq_err_t;
 
 /* Ticks in one bar for the song's meter. */
@@ -191,6 +203,11 @@ int       seq_init_order(const seq_init_t *a, const seq_init_t *b);
 /* Puts what the INIT changes of `part` reached at `at` or before set into *values; the
  * rest stays. False: there is none. */
 bool      seq_init_at(const seq_song_t *s, const seq_tempo_t *at, uint8_t part, seq_part_t *values);
+
+seq_tempo_t seq_chord_place(const seq_chord_change_t *c);
+int       seq_chord_order(const seq_chord_change_t *a, const seq_chord_change_t *b);
+/* The one that rules at `at`, as seq_tempo_at(); NULL = none yet. */
+const seq_chord_change_t *seq_chord_at(const seq_song_t *s, const seq_tempo_t *at);
 
 /* Check the song against the spec rules. `where` (optional) gets the index
  * of the offending section or part. */

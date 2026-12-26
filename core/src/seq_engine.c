@@ -75,6 +75,14 @@ static volatile bool     req_release;
 static volatile uint32_t req_chord;
 static uint32_t          chord_now;
 static seq_chord_t       chord;
+static uint32_t          chord_ruling;              /* that of the chain, 0 = none yet */
+static bool              chord_fresh;               /* it has just started: the chord of the chain comes also when it is an old one */
+static volatile bool     chord_rec;
+static bool              chord_mine;                /* one was played since the start: the chain leaves its own out */
+#define CHORD_QUEUE 8u
+static volatile seq_chord_played_t chord_queue[CHORD_QUEUE];
+static volatile uint8_t  chord_head, chord_tail;
+#define CHORD_WORD(r, t, b) (1ul << 24 | (uint32_t)(r) << 16 | (uint32_t)(t) << 8 | ((b) < 12u ? (b) : CHORD_NO_BASS))
 
 /* the keys that give it */
 #define CHORD_ON_US   8000u             /* no key has moved for so long */
@@ -256,6 +264,18 @@ static void forget_setup(void)
     for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) { setup[p] = none; setup_send[p] = 0u; }
 }
 
+/* the chord of the chain at a place; one that is played stays until the next change */
+static void take_track_chord(const seq_tempo_t *at, bool again, bool on_beat)
+{
+    const seq_chord_change_t *c = song->chord_count != 0u ? seq_chord_at(song, at) : NULL;
+    if (c == NULL) { chord_ruling = 0u; return; }
+    uint32_t v = c->type == 0u ? 1u : CHORD_WORD(c->root, c->type - 1u, c->bass);
+    seq_tempo_t t = seq_chord_place(c);
+    bool here = on_beat && seq_tempo_order(&t, at) == 0;
+    if ((again || here || v != chord_ruling) && !(chord_rec && chord_mine)) req_chord = v == 1u ? 0u : v;
+    chord_ruling = v;
+}
+
 /* The tempo and the INIT changes at the place that plays next. A tempo set by hand stays until the chain gets to
  * a change or another one rules. */
 static void take_changes(void)
@@ -274,9 +294,12 @@ static void take_changes(void)
             if (check == 2u || here || value != ruling) own_tempo = value;
             ruling = value;
             take_setup(&at, running && sec_pos % beat_len == 0u);
+            take_track_chord(&at, check == 2u || (running && chord_fresh), running && sec_pos % beat_len == 0u);
+            if (running) chord_fresh = false;
         }
     } else if (!running && check == 2u) {
         own_tempo = ruling = 0u;
+        chord_ruling = 0u;
         take_setup(NULL, false);
     }
     if (req_bend != 0u) {
@@ -726,6 +749,22 @@ static bool chord_key(uint8_t device, uint8_t key, bool on)
     return was;
 }
 
+static void keep_chord(const seq_chord_t *c)
+{
+    uint8_t next = (uint8_t)((chord_head + 1u) % CHORD_QUEUE);
+    if (next == chord_tail) return;
+    volatile seq_chord_played_t *q = &chord_queue[chord_head];
+    q->chord.root = c->root;
+    q->chord.type = c->type;
+    q->chord.bass = c->bass;
+    q->chain = chain_on && !chain_gone && !in_fill && ((running && chain_started) || counting);
+    q->step = chain_step;
+    q->pass = chain_pass;
+    q->pos = counting ? 0u : sec_pos;
+    if (q->chain) chord_mine = true;
+    chord_head = next;
+}
+
 static void look_for_chord(void)
 {
     for (uint8_t d = 0; d < SEQ_DEVICES; d++) {
@@ -741,7 +780,10 @@ static void look_for_chord(void)
         if (f->wait == 0u) continue;
         if (f->wait > tick_us) { f->wait -= tick_us; continue; }
         f->wait = 0u;
-        if (chord_find((chord_method_t)(s >> 8 & 0xFFu), &f->keys, &c)) seq_engine_set_chord(&c);
+        if (chord_find((chord_method_t)(s >> 8 & 0xFFu), &f->keys, &c)) {
+            seq_engine_set_chord(&c);
+            if (chord_rec) keep_chord(&c);
+        }
     }
 }
 
@@ -961,7 +1003,9 @@ void seq_engine_init(void)
     hands_ready = false;
     picking = false;
     picked = -1;
-    req_chord = chord_now = 0u;
+    req_chord = chord_now = chord_ruling = 0u;
+    chord_rec = chord_mine = chord_fresh = false;
+    chord_head = chord_tail = 0u;
     memset(fingers, 0, sizeof fingers);
     for (uint8_t d = 0; d < SEQ_DEVICES; d++) finger_set[d] = 0u;
     tick_us = 0u;
@@ -1232,7 +1276,23 @@ void     seq_engine_release_input(void)        { req_release = true; }
 void seq_engine_set_chord(const seq_chord_t *c)
 {
     if (c != NULL && (c->root > 11u || c->type >= CHORD_TYPES)) return;
-    req_chord = c == NULL ? 0u : 1ul << 24 | (uint32_t)c->root << 16 | (uint32_t)c->type << 8 | (c->bass < 12u ? c->bass : CHORD_NO_BASS);
+    req_chord = c == NULL ? 0u : CHORD_WORD(c->root, c->type, c->bass);
+}
+
+void seq_engine_record_chords(bool on) { chord_rec = on; }
+
+bool seq_engine_chord_played(seq_chord_played_t *c)
+{
+    uint8_t i = chord_tail;
+    if (i == chord_head) return false;
+    const volatile seq_chord_played_t *q = &chord_queue[i];
+    c->chord = (seq_chord_t){ q->chord.root, q->chord.type, q->chord.bass };
+    c->chain = q->chain;
+    c->step = q->step;
+    c->pass = q->pass;
+    c->pos = q->pos;
+    chord_tail = (uint8_t)((i + 1u) % CHORD_QUEUE);
+    return true;
 }
 
 bool seq_engine_chord(seq_chord_t *c)
@@ -1400,6 +1460,10 @@ uint32_t seq_engine_tick(void)
         begin();
     }
 
+    if (!running) {
+        chord_fresh = true;
+        if (!counting) chord_mine = false;
+    }
     if (counting) {
         process_note_offs();
         play_click();

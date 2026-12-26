@@ -23,6 +23,7 @@ typedef struct {
     seq_tempo_t   tempos[SEQ_MAX_TEMPOS];
     seq_init_t    inits[SEQ_MAX_INITS];
     seq_rule_t    rules[SEQ_MAX_RULES];
+    seq_chord_change_t chords[SEQ_MAX_CHORDS];
     uint8_t       map[SEQ_MAX_SECTIONS];        /* from the version before it in the history */
     uint8_t       parts[SEQ_MAX_PARTS];         /* the same for parts */
     char          label[EDIT_NAME_BYTES + 24u];
@@ -110,6 +111,9 @@ static void copy_version(version_t *v, const seq_song_t *from)
     v->song.rule_count = from->rule_count <= SEQ_MAX_RULES ? from->rule_count : SEQ_MAX_RULES;
     if (v->song.rule_count) memcpy(v->rules, from->rules, v->song.rule_count * sizeof v->rules[0]);
     v->song.rules = v->rules;
+    v->song.chord_count = from->chord_count <= SEQ_MAX_CHORDS ? from->chord_count : SEQ_MAX_CHORDS;
+    if (v->song.chord_count) memcpy(v->chords, from->chords, v->song.chord_count * sizeof v->chords[0]);
+    v->song.chords = v->chords;
     identity(v->map, SEQ_MAX_SECTIONS);
     identity(v->parts, SEQ_MAX_PARTS);
     v->label[0] = 0;
@@ -129,7 +133,7 @@ static version_t *begin(void)
 
 static void drop(uint8_t slot) { unused[unused_count++] = slot; }
 
-/* The tempo and INIT changes are still at the steps of the current version. */
+/* The tempo and INIT changes and the chords are still at the steps of the current version. */
 static void follow_steps(version_t *v)
 {
     uint8_t to[SEQ_MAX_STEPS], n = 0;
@@ -157,6 +161,16 @@ static void follow_steps(version_t *v)
         v->inits[k] = c;
     }
     v->song.init_count = n;
+    uint16_t m = 0;
+    for (uint16_t i = 0; i < v->song.chord_count; i++) {
+        seq_chord_change_t c = v->chords[i];
+        c.step = to[c.step];
+        if (c.step >= v->song.chain_count) continue;
+        uint16_t k = m++;
+        for (; k > 0u && seq_chord_order(&v->chords[k - 1u], &c) > 0; k--) v->chords[k] = v->chords[k - 1u];
+        v->chords[k] = c;
+    }
+    v->song.chord_count = m;
 }
 
 static bool commit(version_t *v, const char *what, const char *name)
@@ -169,7 +183,7 @@ static bool commit(version_t *v, const char *what, const char *name)
         v->chain[steps++].section = s;
     }
     v->song.chain_count = steps;
-    if (v->song.tempo_count || v->song.init_count) follow_steps(v);
+    if (v->song.tempo_count || v->song.init_count || v->song.chord_count) follow_steps(v);
     if (seq_song_validate(&v->song, NULL) != SEQ_OK) return fail("not possible");
     uint8_t slot = unused[0];
     unused_count--;
@@ -613,6 +627,17 @@ bool edit_delete_init(const seq_init_t *place)
     v->song.init_count--;
     memmove(&v->inits[i], &v->inits[i + 1u], (size_t)(v->song.init_count - i) * sizeof v->inits[0]);
     return commit(v, "delete INIT change of", seq_part_name(current, place->part));
+}
+
+bool edit_set_chords(const seq_chord_change_t *c, uint16_t n, const char *what, const char *name)
+{
+    version_t *v = begin();
+    if (v == NULL) return false;
+    if (n > SEQ_MAX_CHORDS) return fail("512 chords at most");
+    for (uint16_t i = 0; i < n; i++) if (c[i].step >= v->song.chain_count || (i && seq_chord_order(&c[i - 1u], &c[i]) >= 0)) return fail("the chain has no such place");
+    if (n) memcpy(v->chords, c, n * sizeof v->chords[0]);
+    v->song.chord_count = n;
+    return commit(v, what, name);
 }
 
 /* ---- parts ------------------------------------------------------------------- */

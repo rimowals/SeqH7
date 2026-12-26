@@ -2121,6 +2121,87 @@ static void test_clock_join(void)
     midi_out_connect(2, false);
 }
 
+/* ---- the chords of the chain ---- */
+
+static bool track_chord(const char *want)
+{
+    seq_chord_t c;
+    char b[CHORD_NAME_BYTES] = "";
+    if (seq_engine_chord(&c)) (void)chord_name(&c, b);
+    if (strcmp(b, want)) printf("chord \"%s\", not \"%s\"\n", b, want);
+    return strcmp(b, want) == 0;
+}
+
+static void test_chord_track(void)
+{
+    void *m = malloc(edit_memory_size());
+    edit_init(m);
+    edit_load(demo_song());
+    edit_set_fill(0, SEQ_NONE); edit_set_fill(1, SEQ_NONE);
+    edit_set_bars(0, 2); edit_set_bars(1, 2);
+    #define CH(s, p, b, q, r, t) { s, p, b, q, r, (t) + 1, CHORD_NO_BASS }
+    seq_chord_change_t c[] = { CH(0, 1, 0, 0, 9, CHORD_MIN7), CH(0, 1, 1, 2, 2, CHORD_MAJ), CH(0, 2, 0, 0, 5, CHORD_MAJ), { 1, 1, 1, 0, 0, 0, CHORD_NO_BASS } };
+    CHECK(!edit_set_chords(c, 1, "chord", "x"), "no chain, no place");
+    edit_chain_insert(0, 0, 2); edit_chain_insert(1, 1, 1); edit_chain_loop(true);      /* A A B, 2 bars each */
+    CHECK(edit_set_chords(c, 4, "chord", "x") && edit_song()->chord_count == 4, "%s", edit_error());
+    seq_chord_change_t bad[2] = { c[1], c[0] };
+    CHECK(!edit_set_chords(bad, 2, "chord", "x") && edit_song()->chord_count == 4, "not sorted");
+    bad[0] = c[0]; bad[0].type = CHORD_TYPES + 1; CHECK(!edit_set_chords(bad, 1, "chord", "x"), "no such type");
+    const seq_song_t *g = edit_song();
+    uint32_t bar = seq_song_bar_ticks(g), beat = bar / 4u;
+
+    /* played: from its beat until the next one, one played by hand too; again in the loop */
+    const seq_chord_t e = { 4, CHORD_MAJ, CHORD_NO_BASS };
+    reset(g); seq_engine_chain(0); run(1); seq_engine_request_start();
+    run(1);              CHECK(track_chord("Am7"), "bar 1");
+    run(bar + 2u * beat - 1u); CHECK(track_chord("Am7"), "bar 2 beat 2");
+    run(1);              CHECK(track_chord("D"), "bar 2 beat 3");
+    seq_engine_set_chord(&e); run(beat); CHECK(track_chord("E"), "by hand");
+    run(beat);           CHECK(track_chord("F"), "bar 3: the next change");
+    run(2u * bar);       CHECK(track_chord("F"), "B goes on with it");
+    run(bar);            CHECK(track_chord(""), "N.C.");
+    run(bar);            CHECK(track_chord("Am7"), "the loop");
+    stop(); run(2);
+
+    /* from a later step the one that rules there; a chord played before the start gives way */
+    seq_engine_set_chord(&e); run(2); seq_engine_chain(1); run(2); seq_engine_request_start(); run(2);
+    CHECK(track_chord("F"), "from step 2"); stop(); run(2);
+    /* outside the chain nothing touches the chord that is played */
+    seq_engine_set_chord(&e); seq_engine_request_section(0); seq_engine_request_start(); run(3u * bar); CHECK(track_chord("E"), "no chain"); stop(); run(2);
+
+    /* the changes go with their steps, one that is deleted takes them away, undo brings them back */
+    CHECK(edit_chain_insert(0, 1, 1) && edit_song()->chords[0].step == 1 && edit_song()->chords[3].step == 2, "a step before");
+    CHECK(edit_chain_delete(1) && edit_song()->chord_count == 1 && edit_song()->chords[0].step == 1, "the step is gone: %u", edit_song()->chord_count);
+    CHECK(edit_undo(-1) && edit_undo(-1) && edit_song()->chord_count == 4 && !memcmp(edit_song()->chords, c, sizeof c), "undo");
+
+    /* the file */
+    static uint8_t buf[60000];
+    static const project_settings_t set = { .tempo_x100 = 12000u };
+    size_t size = project_write(edit_song(), &set, buf, sizeof buf);
+    project_pool_t *pool = malloc(sizeof *pool);
+    project_settings_t back;
+    CHECK(size && project_read(buf, size, pool, &back) == PROJECT_OK && pool->song.chord_count == 4 && !memcmp(pool->song.chords, c, sizeof c), "read back");
+    free(pool);
+
+    /* keys that are recorded: the place comes with them, and the chain leaves its own chords out */
+    seq_chord_input_t in = { true, false, CHORD_FINGERED, 0, 59 };
+    seq_chord_played_t p;
+    const uint32_t few = 9000u / seq_engine_period_us() + 2u;
+    reset(edit_song()); seq_engine_chord_input(2, &in); run(2);
+    KEY(2, 48, 90); KEY(2, 52, 90); KEY(2, 55, 90); run(few); CHECK(track_chord("C") && !seq_engine_chord_played(&p), "not recorded");
+    KEY(2, 48, 0); KEY(2, 52, 0); KEY(2, 55, 0); run(2); seq_engine_record_chords(true);
+    KEY(2, 50, 90); KEY(2, 54, 90); KEY(2, 57, 90); run(few); CHECK(seq_engine_chord_played(&p) && !p.chain && p.chord.root == 2 && !seq_engine_chord_played(&p), "while it stands");
+    KEY(2, 50, 0); KEY(2, 54, 0); KEY(2, 57, 0); run(2);
+    seq_engine_chain(0); run(1); seq_engine_request_start(); run(bar + 10u); CHECK(track_chord("Am7"), "the chain has its own");
+    KEY(2, 48, 90); KEY(2, 52, 90); KEY(2, 55, 90); run(few);
+    CHECK(seq_engine_chord_played(&p) && p.chain && p.step == 0 && p.pass == 1 && p.pos >= bar && p.pos < bar + 10u + few, "its place: %u", (unsigned)p.pos);
+    run(3u * bar); CHECK(track_chord("C"), "none of the chain any more");
+    stop(); seq_engine_record_chords(false); seq_engine_release_input(); run(2);
+    seq_engine_chain(0); run(1); seq_engine_request_start(); run(2); CHECK(track_chord("Am7"), "played back"); stop();
+    seq_engine_init();
+    free(m);
+}
+
 int main(void)
 {
     test_clock_join();
@@ -2157,6 +2238,7 @@ int main(void)
     test_chain_edit();
     test_tempo_changes();
     test_init_changes();
+    test_chord_track();
     printf(failures ? "%d FAILURE(S)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }

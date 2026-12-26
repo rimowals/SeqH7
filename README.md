@@ -14,7 +14,7 @@ SeqH7/
                  project.c (format pliku projektu .sq7), smf.c (plik MIDI → utwór), sty.c (styl Yamahy → utwór), harmony.c (akordy i reguły zmiany nut), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
                  app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); import.c = pliki MIDI i style z karty i ekran IMPORT; gfx.c = prostokąty i tekst;
-                 devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; inputs.c = ekran INPUTS: klawiatury i źródła akordów; harms.c = ekran HARMONY: reguły partii; typing.c = wpisywanie nazw; splash.c = ekran startowy (splash_data.c z tools/splash2c.c); version.h = numer wersji; usb_in.c / usb_out.c = pakiety USB-MIDI;
+                 devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; inputs.c = ekran INPUTS: klawiatury i źródła akordów; harms.c = ekran HARMONY: reguły partii; chords.c = ekran CHORDS: akordy utworu i ich nagrywanie; typing.c = wpisywanie nazw; splash.c = ekran startowy (splash_data.c z tools/splash2c.c); version.h = numer wersji; usb_in.c / usb_out.c = pakiety USB-MIDI;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain) i MIDI IN, board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
@@ -195,7 +195,7 @@ takcie, END = na końcu sekcji), metronom (CLICK), urządzenia. Pod nią: co gra
 miar takty) i FILL; dalej 8 sekcji banku i wszystkie 32 partie: nazwa, aktywność MIDI, pasek pętli (tyle pól, ile taktów
 ma pattern). Kolory: zielony = gra, bursztynowy = czeka, fioletowy = fill, błękitny = wybór i bank kontrolera.
 Każda akcja daje komunikat na 2 s. Fill nie ma numeru w rzędzie sekcji; litera F oznacza sekcję, która ma fill.
-UNDO i MENU działają na każdym ekranie; w SONG widok CHORDS i dalsze ścieżki CONTROL przyjdą w następnych etapach („Coming soon”).
+UNDO i MENU działają na każdym ekranie; miejsca z napisem „Coming soon” przyjdą w następnych etapach.
 
 ### Prawa ręka: R1–R4 (PLAY)
 
@@ -546,7 +546,7 @@ którego krok się zaczyna. Za ostatnim krokiem jest wolne miejsce „+”.
   - POSITION: takt początku kroku, tylko do odczytu.
   - AT END: po ostatnim kroku Stop albo Loop (od pierwszego kroku).
   - TEMPO: tempo na początku kroku, gdy ustala je zmiana z CONTROL; zmienia się je tam.
-  - FILL, TRANSP., INIT oraz widok CHORDS: „Coming soon”.
+  - FILL, TRANSP. i INIT: „Coming soon”.
 - Chain zapisuje się w pliku projektu (blok `CHAN`); starsze pliki otwierają się z pustym. Każda zmiana idzie do UNDO.
   Usunięcie sekcji usuwa jej kroki, a sekcji grającej w chain nie da się zmienić w fill-in.
 
@@ -568,7 +568,7 @@ Przycisk TRACKS w SONG pokazuje, co gra każda partia w każdym takcie chain. To
 ### Ekran SONG / CONTROL
 
 Przycisk CONTROL w SONG pokazuje ścieżki sterujące nad taktami chain. Zmienia się w nich **TEMPO** i **INIT** (brzmienie i poziomy
-partii); METER i SECTIONS są do podglądu, a CHORDS: „Coming soon”. Ścieżkę wybiera dotknięcie jej wiersza albo pole TRACK.
+partii); METER, SECTIONS i CHORDS są do podglądu (akordy zmienia się w widoku CHORDS). Ścieżkę wybiera dotknięcie jej wiersza albo pole TRACK.
 
 **Ścieżka TEMPO**
 
@@ -598,6 +598,29 @@ partii); METER i SECTIONS są do podglądu, a CHORDS: „Coming soon”. Ścież
 - **Wiersz INIT** opisuje zmiany wybranej partii; krótkie kreski na dole to zmiany innych partii. Strzałki w górę i w dół przechodzą po
   zmianach wszystkich partii. ADD, DELETE, UNDO, enkoder i przynależność do kroku chain działają jak w TEMPO. Usunięcie partii usuwa jej zmiany.
 - Liczbę taktów na ekranie zmienia tu MENU → „View: 16, 32 or 64 bars”.
+
+### Ekran SONG / CHORDS
+
+Przycisk CHORDS w SONG pokazuje akordy utworu nad taktami chain, po cztery takty w wierszu i 20 na stronie. Gdy chain gra, akordy
+zmieniają się same, bez klawiatury. Słychać je tylko w sekcjach z włączoną harmonią i w partiach z regułą: patrz „Ekran HARMONY”.
+
+- **Akord** obowiązuje od swojego miejsca (takt i miara) do następnego, także w następnych krokach chain. Utwór może mieć 512 akordów.
+- **Wybór:** dotknięcie taktu wybiera miarę pod palcem. Drugie dotknięcie albo **ADD** wstawia tu ostatni zagrany akord, a gdy żadnego
+  nie zagrano, ten, który tu obowiązuje, albo C. Dotknięcie wybranego akordu otwiera listę podstaw, a po niej listę typów.
+- **Pola u góry:** BAR i BEAT przesuwają kursor, CHANGE przechodzi od akordu do akordu, dalej ROOT, TYPE i BASS (przeciąganie albo
+  lista). Wartość w nawiasie obowiązuje tu z wcześniejszego akordu. „N.C.” na liście ROOT znaczy: bez akordu, patterny grają jak nagrane.
+- **REC, gdy sekwencer stoi:** każdy akord zagrany na klawiaturze trafia w miejsce kursora, a kursor idzie dalej o STEP
+  (1 lub 2 miary, 1 lub 2 takty). Klawiatura musi być źródłem akordów: patrz „Ekran INPUTS”.
+- **REC, gdy chain gra** (START): akord trafia w najbliższą miarę. Od pierwszego zagranego akordu do STOP chain nie gra swoich akordów,
+  a te, które miniesz, znikają. Całe nagranie cofa jedno UNDO. REC kończy się też po wyjściu z ekranu.
+- **MENU** (także przytrzymanie taktu): poprzedni i następny akord, „In every such section” (akordy z tego powtórzenia we wszystkich
+  powtórzeniach tej samej sekcji), „Delete all chords”.
+- **Klawisze:** strzałki = takt i wiersz, z Shift w bok = miara, Enter = ADD albo lista, Delete, R = REC, Home, End, PgUp, PgDn.
+  **Enkoder:** takt, naciśnięcie = wybór, drugie = ADD albo lista; miarę wybiera się polem BEAT.
+- **Granie:** START od dalszego kroku zaczyna od akordu, który tam obowiązuje. Akord zagrany z klawiatury bez REC trwa do następnego
+  akordu utworu. Przed pierwszym akordem utworu i poza chain liczy się tylko klawiatura.
+- Akordy należą do kroku chain, tak jak zmiany tempa: przesuwają się i znikają razem z nim. Są w UNDO i w pliku projektu (blok `CHRD`);
+  starsza wersja programu otworzy taki plik, ale bez nich.
 - **Granie:** komunikaty wychodzą w swojej mierze, przed nutami. START od dalszego kroku ustawia najpierw to, co tam obowiązuje. Na początku
   pętli i po STOP wracają wartości z PARTS / INIT, ale tylko te, które są tam ustawione: gdy partia ma „—”, instrument zostaje przy ostatniej zmianie.
 - Edycja przy zatrzymanym utworze niczego nie wysyła; podczas grania słychać od razu zmianę, która właśnie obowiązuje.

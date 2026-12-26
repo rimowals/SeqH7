@@ -197,6 +197,16 @@ typedef struct {
     uint8_t low, high;
 } seq_chord_input_t;
 void     seq_engine_chord_input(uint8_t device, const seq_chord_input_t *c);     /* NULL: none, e.g. it is gone */
+/* While it is on, the chords found from the keys are also kept for the main loop, and after the first one
+ * the chain leaves its own chords out until it stops. */
+typedef struct {
+    seq_chord_t chord;
+    bool     chain;         /* the chain plays (or counts in): the place is */
+    uint8_t  step, pass;
+    uint32_t pos;           /* ticks from the beginning of the section */
+} seq_chord_played_t;
+void     seq_engine_record_chords(bool on);
+bool     seq_engine_chord_played(seq_chord_played_t *c);        /* false = no more */
 void     seq_engine_live_part(uint8_t part);        /* one part, all keys as they are; SEQ_NONE: nothing is heard */
 /* The keys play on up to four parts at once. A key that is held ends where it began, whatever
  * is set meanwhile; a pedal, wheel or pressure is let go also on a part that has left. */

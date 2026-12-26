@@ -33,6 +33,7 @@
 #include "hands.h"
 #include "inputs.h"
 #include "harms.h"
+#include "chords.h"
 #include "projects.h"
 #include "import.h"
 #include <stdarg.h>
@@ -2088,8 +2089,7 @@ static void test_tracks_screen(void)
     run(20);
     seq_engine_status(&st);
     if (st.running) { key(0x2C, 0); run(5); }
-    tap(312, 450); tap(750, 274); SAYS("CHORDS: Coming soon");
-    tap(750, 226); run(2500); check_screen("d0-tracks-empty"); resync();
+    tap(312, 450); tap(750, 226); run(2500); check_screen("d0-tracks-empty"); resync();
     CHECK(ui_hit(300, 200, &arg) == UI_TRACK && arg == 1, "TRACKS is open");
     tap(300, 200); key(0x4F, 0); key(0x28, 0); SAYS("TRACKS: the chain is empty");
     tap(750, 370); SAYS("JOB: the chain is empty");
@@ -2324,7 +2324,7 @@ static void test_control_screen(void)
     tap(TX(12), 160); tap(750, 370); SAYS("TEMPO: change at bar 13 beat 1 deleted");
     tap(750, 370); CHECK(edit_song()->tempo_count == 2 && edit_song()->tempos[1].tempo_x100 == base - 2975, "ADD: the tempo that rules there");
     field_to(CONTROL_P_TEMPO, 50);
-    tap(300, 210); tap(300, 262); SAYS("SECTIONS: change them in CHAIN"); tap(300, 310); SAYS("CHORDS: Coming soon");
+    tap(300, 210); tap(300, 262); SAYS("SECTIONS: change them in CHAIN"); tap(300, 310); SAYS("CHORDS: change them in CHORDS");
     test_control_inits();
 
 
@@ -2854,6 +2854,94 @@ static void test_inputs(void)
     check_screen("inputs7-random"); resync();
     storage_remove("inputs.txt"); storage_remove("inputs.tmp");
     card_state = STORAGE_NO_CARD; poll(300); app_init_song(mock_song(10)); run(20);
+}
+
+/* SONG / CHORDS */
+#define CX(bar) (4 + 176 * ((bar) % 4))
+#define CY(bar) (112 + 58 * ((bar) / 4) + 27)
+static const char *chart(void)                  /* "1.1 Am7 2.3 D " */
+{
+    static char b[400];
+    char t[CHORD_NAME_BYTES];
+    size_t n = 0;
+    b[0] = 0;
+    chords_refresh();
+    for (int i = 0; i < chords_count() && n < sizeof b - 30; i++) n += (size_t)snprintf(b + n, sizeof b - n, "%d.%d %s ", chords_get(i)->bar + 1, chords_get(i)->beat + 1, chords_text(chords_get(i)->c, t));
+    return b;
+}
+#define CHART(t) CHECK(strcmp(chart(), t) == 0, "chart \"%s\", expected \"%s\"", chart(), t)
+
+static void test_chords(void)
+{
+    int arg;
+    device_info_t keys = { .vid = 0x0763, .pid = 0x1234, .place = 2, .inputs = 1, .name = "Oxygen Pro Mini" };
+    n_fingers = 0; card_state = STORAGE_READY; storage_remove("inputs.txt");
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    tap(312, 450); tap(750, 274); poll(2500);
+    CHECK(ui_hit(100, 130, &arg) == UI_CHORD_BAR && arg == 0, "CHORDS is open"); check_screen("ch0-empty"); resync();
+    tap(100, 130); SAYS("CHORDS: the chain is empty, add steps in CHAIN"); key(0x28, 0); key(0x4C, 0); key(0x4F, 0); key(0x51, 0); field_to(CHORDS_P_TYPE, 8); tap(750, 370); CHART("");
+    CHECK(edit_chain_insert(0, 0, 1) && edit_chain_insert(1, 1, 2) && edit_chain_insert(2, 3, 1), "a chain"); app_edited(); run(5);
+    const int intro = SEC(0)->bars, verse = SEC(1)->bars, all = intro + 2 * verse + SEC(3)->bars;
+    CHECK(chords_bars() == all && all > 8, "%d bars", all);
+
+    /* touch: the place, again: a chord, again: the list of roots, then of types */
+    tap(CX(1) + 100, CY(1)); tap(CX(1) + 100, CY(1)); CHART("2.3 C "); CHECK(strstr(app_message(), "but no section follows") != 0, "%s", app_message());
+    edit_set_harmony(SEQ_NONE, SEQ_HARMONY_ON); app_edited(); run(5);
+    tap(CX(1) + 100, CY(1)); poll(10); CHECK(ui_hit(100, 80, &arg) == UI_MENU_ITEM, "the roots"); check_screen("ch1-root"); resync();
+    for (int i = 0; i < 4; i++) key(0x51, 0); key(0x4F, 0); key(0x28, 0); poll(10); CHART("2.3 A "); CHECK(ui_hit(100, 80, &arg) == UI_MENU_ITEM, "the types"); check_screen("ch2-type"); resync();
+    key(0x29, 0); poll(10);
+    /* knobs, one undo step; keys */
+    run(3000); field_to(CHORDS_P_ROOT, -16); field_to(CHORDS_P_TYPE, 8); field_to(CHORDS_P_BASS, 4); CHECK(edit_song()->chords[0].root == 5 && edit_song()->chords[0].bass == 0, "%s", chart());
+    key(0x4C, 0); CHART(""); key(0x1D, 1); CHECK(edit_song()->chord_count == 1, "undo"); key(0x4C, 0); CHART("");
+    key(0x4A, 0); { int b, q; chords_cursor(&b, &q); CHECK(b == 0 && q == 0, "Home"); key(0x51, 0); key(0x4F, 0); key(0x4F, 2); chords_cursor(&b, &q); CHECK(b == 5 && q == 1, "arrows %d.%d", b, q); key(0x4A, 0); }
+
+    /* from the keyboard while it stands: one after another, a bar each */
+    inputs_attach(0, &keys); poll(10); while (inputs_selected() != 1) inputs_tap(1); if (!inputs_at(1)->chords) inputs_tap(1);
+    key(0x15, 0); CHECK(chords_recording(), "%s", app_message());
+    press(SEQ_DEVICE_USB, 4, 45, 48, 52, 43); poll(10); press(SEQ_DEVICE_USB, 3, 41, 45, 48); poll(10); press(SEQ_DEVICE_USB, 3, 43, 47, 50); poll(10);
+    CHART("1.1 Am7 2.1 F 3.1 G "); poll(2500); check_screen("ch3-rec"); resync();
+    /* STEP: 2 beats; N.C. */
+    field_to(CHORDS_P_STEP, -4); press(SEQ_DEVICE_USB, 3, 36, 40, 43); poll(10); press(SEQ_DEVICE_USB, 3, 40, 43, 47); poll(10); CHART("1.1 Am7 2.1 F 3.1 G 4.1 C 4.3 Em ");
+    key(0x15, 0); CHECK(!chords_recording(), "off"); press(SEQ_DEVICE_USB, 3, 36, 40, 43); poll(10); CHART("1.1 Am7 2.1 F 3.1 G 4.1 C 4.3 Em ");
+
+    /* the same in every pass of the section; one undo step */
+    chords_move(-100, 0); chords_move(intro, 0); { int b, q; chords_cursor(&b, &q); chords_move(0, -q); }
+    char before[400]; snprintf(before, sizeof before, "%s", chart());
+    chords_add(); chords_everywhere(); CHECK(strstr(app_message(), "2 times") != 0, "%s", app_message()); CHECK(strcmp(before, chart()) != 0, "%s", chart());
+    run(5); poll(2500); check_screen("ch4-everywhere"); resync();
+    key(0x1D, 1); key(0x1D, 1); CHECK(strcmp(before, chart()) == 0, "undo: %s", chart());
+
+    /* while the chain plays: into the nearest beat, what is passed over goes, one undo step */
+    seq_status_t st;
+    chords_move(-100, 0); { int b, q; chords_cursor(&b, &q); chords_move(0, -q); }
+    song_select(0); key(0x15, 0); tap(750, 326); run(20); seq_engine_status(&st); CHECK(st.running && st.chain, "START");
+    while (seq_engine_position() < st.bar_len + st.beat_len * 9 / 10) run(1);
+    press(SEQ_DEVICE_USB, 3, 38, 42, 45); poll(5); CHECK(strstr(chart(), "1.1 Am7 2.1 F 2.3 D ") == chart() || strstr(chart(), "1.1 Am7 2.1 F 2.2 D ") == chart(), "%s", chart());
+    while (seq_engine_position() < st.bar_len * 3 + st.beat_len / 5) run(1);
+    press(SEQ_DEVICE_USB, 3, 36, 40, 43); run(5); CHECK(strstr(chart(), "3.1") == 0 && strstr(chart(), "4.1 C ") != 0, "%s", chart());
+    ui_invalidate(); run(5); check_screen("ch5-playing"); resync();
+    cmd(CTL_STOP, 0); run(20); key(0x15, 0); CHECK(!chords_recording(), "off"); key(0x1D, 1); CHECK(strcmp(before, chart()) == 0, "undo of the take: %s", chart());
+
+    /* CONTROL shows them; leaving ends REC */
+    key(0x15, 0); tap(750, 180); poll(2500); CHECK(!chords_recording(), "left"); check_screen("ch6-control"); resync();
+    tap(750, 274); poll(10); chords_clear(); CHART(""); key(0x1D, 1); CHECK(strcmp(before, chart()) == 0, "all back");
+    hold(CX(0) + 20, CY(0), 700); up(); poll(10); check_screen("ch7-menu"); resync(); key(0x29, 0); poll(10);
+
+    /* any touches, keys, chords and edits */
+    for (int r = 0; r < 1500; r++) {
+        static const uint8_t k[] = { 0x28, 0x4C, 0x4F, 0x50, 0x51, 0x52, 0x15, 0x4B, 0x4E, 0x2C, 0x49 };
+        int x = rand() % 800, y = 50 + rand() % 350, w = rand() % 8;
+        if (w == 0) { hold(x, y, 700); up(); } else if (w < 4) tap(x, y); else if (w < 6) app_key(k[rand() % sizeof k], (uint8_t)(rand() % 3)); else field_to(rand() % CHORDS_PARAMS, rand() % 21 - 10);
+        if (r % 4 == 0) press(SEQ_DEVICE_USB, 3, 40 + rand() % 19, 40 + rand() % 19, 40 + rand() % 19);
+        if (r % 50 == 0) { (void)edit_chain_insert((uint8_t)(rand() % 3), (uint8_t)(rand() % 2), (uint8_t)(1 + rand() % 3)); app_edited(); }
+        if (r % 70 == 0 && edit_song()->chain_count > 1) { (void)edit_chain_delete(0); app_edited(); }
+        run(5);
+        CHECK(seq_song_validate(edit_song(), 0) == SEQ_OK, "a song that is not right");
+        if (ui_hit(100, 130, &arg) != UI_CHORD_BAR) { key(0x29, 0); key(0x29, 0); tap(312, 450); tap(750, 274); }
+    }
+    cmd(CTL_STOP, 0); run(20); check_screen("ch8-random"); resync();
+    inputs_detach(0); storage_remove("inputs.txt"); storage_remove("inputs.tmp"); card_state = STORAGE_NO_CARD; poll(300); app_init_song(mock_song(10)); run(20);
 }
 
 static int instrument(const char *name)
@@ -3580,6 +3668,7 @@ int main(int argc, char **argv)
     test_hands();
     test_inputs();
     test_harms();
+    test_chords();
     test_import();
     test_import_style();
     test_splash();

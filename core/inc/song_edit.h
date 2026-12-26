@@ -99,6 +99,9 @@ bool    edit_set_chord(uint8_t section, uint8_t root, uint8_t type);        /* t
 bool    edit_set_rule(uint8_t section, uint8_t part, const seq_rule_t *r);
 bool    edit_set_rules(const seq_rule_t *r);                    /* those of all parts in one step */
 
+/* The chords of the chain, all of them in place of those that are there; sorted, one per place. */
+bool    edit_set_chords(const seq_chord_change_t *c, uint16_t n, const char *what, const char *name);
+
 /* dir -1 undo, +1 redo. edit_undo_map(): what edit_map() will be, or NULL when
  * there is nothing to undo. edit_undo(): the name of the step or NULL. */
 const uint8_t *edit_undo_map(int dir);
