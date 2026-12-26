@@ -2,6 +2,19 @@
 
 Nazwa robocza, łatwo ją zmienić.
 
+## Stan: beta
+
+Od wersji 1.0.0-beta.1 dochodzą tylko poprawki błędów, a nowe funkcje czekają na wersję po 1.0.
+
+Przed 1.0 trzeba:
+
+1. Zdecydować o OUT-B: jest na liście wyjść, ale nie ma UART-u i jego dane są odrzucane. Dorobić go albo ukryć.
+2. Sprawdzić na płytce długie granie (godzina i więcej), odłączanie urządzeń USB i zapis na kartę w trakcie.
+3. Porównać z dokumentacją odświeżanie PSRAM (`Refresh = 0` w `fw/Boot/Src/main.c`).
+
+Nie ma i nie będzie w 1.0: SysEx (także z importu), EXPRESSION i dowolnych CC, zmian metrum w utworze, eksportu do pliku MIDI,
+MIDI learn dla pokręteł, kopiowania samych wybranych nut.
+
 ## Struktura repo
 
 ```
@@ -50,7 +63,7 @@ SeqH7/
   bieżącej sekcji i do niej wraca (według trybu zmiany BAR / END).
 - Mute działa od razu: brzmiące nuty dostają note off. CC i Program Change wyciszonej partii nadal idą.
 - Stop w trakcie fill-inu: kolejny start gra sekcję docelową, bez fill-inu.
-- Jeszcze nie ma: SysEx w klipach, Chord Track, Song Mode, Pattern Chain, wejście MIDI.
+- Ten rozdział opisuje sam początek rdzenia. Chain, akordy i wejście MIDI doszły później, patrz niżej; czego nadal nie ma, mówi rozdział „Stan: beta”.
   Patterny demo nie mają ustawionych brzmień: wybierz je na ekranie INIT (kanał 1 bas, 2 lead, 10 perkusja).
 
 ## Kamień milowy 1: pattern grany na MIDI DIN
@@ -651,7 +664,7 @@ Po włączeniu przez 2,5 s widać grafikę z numerem wersji. Projekt z karty wcz
 Palec, enkoder, przycisk USER albo komenda z klawiatury lub kontrolera zamyka grafikę wcześniej; START, sekcje i mute przy tym działają,
 a dotknięcie i enkoder tylko ją zamykają. Komunikat ze startu („Opened: …”) pojawia się dopiero po niej.
 
-- **Numer wersji** jest w jednym miejscu: `SEQH7_VERSION` w `app/version.h`. Rośnie o jeden (ostatnia cyfra) przy każdym scaleniu do `main`.
+- **Numer wersji** jest w jednym miejscu: `SEQH7_VERSION` w `app/version.h`. Ostatnia cyfra rośnie o jeden przy każdym scaleniu do `main`: 1.0.0-beta.1, 1.0.0-beta.2 itd., aż do 1.0.0.
 - **Data kompilacji** (ekran INFO) zmienia się przy każdym budowaniu w CubeIDE: krok „pre-build” usuwa `version.o`. W symulatorze zmienia się
   tylko wtedy, gdy kompiluje się `app/version.c`.
 - **Zmiana grafiki:** BMP 800×480, 24 bity, biała na jednolitym ciemnym tle, puste linie 430–470 (tam jest numer wersji), potem
@@ -975,8 +988,9 @@ wybór wyjść: L (MIDI + słuchawki → MIDI → słuchawki).
 
 ## Następne kroki
 
-1. Etap 2 rdzenia: Chord Track i transpozycja sekcji (FR-032), SysEx w klipach.
+Dopiero po wersji 1.0 (co jest do zrobienia przed nią, mówi „Stan: beta”):
+
+1. SysEx w klipach, EXPRESSION i dowolne CC, zmiany metrum.
 2. FreeRTOS: zadania UI / pliki / USB, sekwencer zostaje w przerwaniu timera.
 3. Eksport SMF na kartę, dokładanie ścieżek z pliku MIDI do sekcji otwartego projektu.
-4. Ekran: etapy 2–4 z `Othernfo/ux-claude/SeqH7-UX.md`.
-5. USB: device MIDI na CN17 (FS).
+4. USB: device MIDI na CN17 (FS).
