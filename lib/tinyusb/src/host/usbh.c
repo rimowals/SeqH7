@@ -372,6 +372,8 @@ static void remove_device_tree(uint8_t rhport, uint8_t hub_addr, uint8_t hub_por
 
 static bool usbh_edpt_control_open(uint8_t dev_addr, uint8_t max_packet_size);
 static bool usbh_control_xfer_cb (uint8_t daddr, uint8_t ep_addr, xfer_result_t result, uint32_t xferred_bytes);
+static bool enum_overdue(void); // SeqH7
+static void enum_watchdog(void);
 static void control_xfer_dispatch_pending(void);
 static void control_xfer_complete(uint8_t daddr, xfer_result_t result);
 
@@ -674,6 +676,10 @@ bool tuh_task_event_ready(void) {
   }
   #endif
 
+  if (enum_overdue()) {
+    return true; // SeqH7
+  }
+
   // Pending control xfer waiting for an idle slot
   if (_usbh_data.ctrl_xfer_info.stage == CONTROL_STAGE_IDLE &&
       !tu_fifo_empty(&_usbh_pending_ctrl_q)) {
@@ -720,6 +726,8 @@ void tuh_task_ext(uint32_t timeout_ms, bool in_isr) {
     _usbh_data.task_hdl = osal_task_get_current_handle();
   }
 #endif
+
+  enum_watchdog(); // SeqH7
 
   // Loop until there are no more events in the queue or CFG_TUH_TASK_EVENTS_PER_RUN is reached
   for (unsigned epr = 0;; epr++) {
@@ -1695,7 +1703,10 @@ enum {                                      // USB 2.0 specs 7.1.7 for timing
   ENUM_RESET_ROOT_DELAY_MS           = 50,  // T(DRSTr)  minimum 50 ms for reset from root port
   ENUM_RESET_ROOT_POST_DELAY_MS      = 2,   // 2 ms delay after root port reset before getting speed/status
   ENUM_RESET_HUB_DELAY_MS            = 20,  // T(DRST)   10-20 ms for hub reset
-  ENUM_RESET_RECOVERY_DELAY_MS       = 10,  // T(RSTRCY) minimum 10 ms for reset recovery
+  ENUM_RESET_RECOVERY_DELAY_MS       = 50,  // T(RSTRCY) minimum 10 ms for reset recovery. SeqH7: 50 as in Linux
+  ENUM_RETRY_DELAY_MS                = 300, // SeqH7: before the port of a device that did not answer is reset again
+  ENUM_ATTEMPTS                      = 3,   // SeqH7
+  ENUM_WATCHDOG_MS                   = 10000, // SeqH7: one attempt; whatever it waits for, the others have their turn
   ENUM_SET_ADDRESS_RECOVERY_DELAY_MS = 2,   // USB 2.0 Spec 9.2.6.3 min is 2 ms
 };
 
@@ -1727,6 +1738,7 @@ static uint8_t enum_get_new_address(bool is_hub);
 static bool    enum_parse_configuration_desc(uint8_t dev_addr, const tusb_desc_configuration_t *desc_cfg);
 static void    enum_full_complete(bool success);
 static void    process_enumeration(tuh_xfer_t *xfer);
+static void    enum_delay_async(uintptr_t state);
 
 enum {
   ENUM_AFTER_DEBOUNCING_DELAY,
@@ -1738,6 +1750,86 @@ enum {
   ENUM_AFTER_SET_ADDRESS_RECOVERY_DELAY,
 };
 
+// SeqH7: devices given up, and the last of them, for a message
+volatile uint32_t       tuh_enum_given_up;
+volatile tuh_bus_info_t tuh_enum_given_up_bus;
+static uint8_t  enum_attempt;
+static uint32_t enum_start_ms;
+
+#if CFG_TUH_HUB
+static void enum_port_disabled(tuh_xfer_t *xfer) {
+  (void) xfer;
+  enum_full_complete(false);
+}
+#endif
+
+// SeqH7: the device did not answer: reset its port and try again, later let the next one have its turn
+static void enum_failed(bool again) {
+  const tuh_bus_info_t *bus = &_usbh_data.dev0_bus;
+  const uint8_t daddr = _usbh_data.enumerating_daddr;
+  bool there;
+  #if CFG_TUH_HUB
+  if (bus->hub_addr != 0) {
+    there = tuh_connected(bus->hub_addr);
+  } else
+  #endif
+  {
+    there = hcd_port_connect_status(bus->rhport);
+  }
+
+  // give the address back
+  hcd_device_close(bus->rhport, 0);
+  for (uint8_t i = 0; i < TOTAL_DEVICES; i++) {
+    usbh_device_t *dev = &_usbh_devices[i];
+    if (dev->connected && !dev->configured && (daddr == 0 || daddr == i + 1u) && 0 == memcmp(&dev->bus_info, bus, sizeof(*bus))) {
+      hcd_device_close(bus->rhport, (uint8_t) (i + 1u));
+      clear_device(dev);
+    }
+  }
+
+  if (again && there && enum_attempt < ENUM_ATTEMPTS) {
+    enum_attempt++;
+    enum_start_ms = tusb_time_millis_api();
+    _usbh_data.enumerating_daddr = 0;
+    usbh_defer_func_ms_async(ENUM_RETRY_DELAY_MS, enum_delay_async, ENUM_AFTER_DEBOUNCING_DELAY);
+    return;
+  }
+  if (there) {
+    tuh_enum_given_up_bus = *bus;
+    tuh_enum_given_up++;
+  #if CFG_TUH_HUB
+    // it still listens to address 0 and would disturb the next one
+    if (bus->hub_addr != 0) {
+      _usbh_data.enumerating_daddr = 0;
+      if (hub_port_clear_feature(bus->hub_addr, bus->hub_port, HUB_FEATURE_PORT_ENABLE, enum_port_disabled, 0)) {
+        return;
+      }
+    }
+  #endif
+  }
+  enum_full_complete(false);
+}
+
+// SeqH7: called by tuh_task_ext()
+static bool enum_overdue(void) {
+  return _usbh_data.enumerating_daddr != TUSB_INDEX_INVALID_8 &&
+         _usbh_data.ctrl_xfer_info.stage == CONTROL_STAGE_IDLE && // a transfer has a time limit of its own
+         tusb_time_millis_api() - enum_start_ms >= ENUM_WATCHDOG_MS;
+}
+
+static void enum_watchdog(void) {
+  const uint8_t daddr = _usbh_data.enumerating_daddr;
+  if (!enum_overdue()) {
+    return;
+  }
+  _usbh_data.call_after.func = NULL;
+  if (daddr != 0 && get_device(daddr)->configured) {
+    enum_full_complete(true); // a class driver did not finish
+  } else {
+    enum_failed(true);
+  }
+}
+
 // process async delay in enumeration
 static void enum_delay_async(uintptr_t state) {
   tuh_bus_info_t *dev0_bus = &_usbh_data.dev0_bus;
@@ -1747,8 +1839,9 @@ static void enum_delay_async(uintptr_t state) {
       if (dev0_bus->hub_addr != 0) {
         // connected via hub
         TU_VERIFY(dev0_bus->hub_port != 0, );
-        TU_ASSERT(hub_port_get_status(dev0_bus->hub_addr, dev0_bus->hub_port, NULL, process_enumeration,
-                                      ENUM_HUB_RERSET), );
+        if (!hub_port_get_status(dev0_bus->hub_addr, dev0_bus->hub_port, NULL, process_enumeration, ENUM_HUB_RERSET)) {
+          enum_failed(false); // SeqH7: the hub is gone
+        }
       } else
   #endif
       {
@@ -1791,9 +1884,11 @@ static void enum_delay_async(uintptr_t state) {
     case ENUM_AFTER_RESET_HUB_DELAY:
     case ENUM_AFTER_RESET_HUB_DELAY_RETRY:
       // get status after reset complete to check for reset change
-      TU_ASSERT(hub_port_get_status(dev0_bus->hub_addr, dev0_bus->hub_port, NULL, process_enumeration,
-                                    state == ENUM_AFTER_RESET_HUB_DELAY ? ENUM_HUB_CLEAR_RESET
-                                                                        : ENUM_HUB_CLEAR_RESET_RETRY), );
+      if (!hub_port_get_status(dev0_bus->hub_addr, dev0_bus->hub_port, NULL, process_enumeration,
+                               state == ENUM_AFTER_RESET_HUB_DELAY ? ENUM_HUB_CLEAR_RESET
+                                                                   : ENUM_HUB_CLEAR_RESET_RETRY)) {
+        enum_failed(false); // SeqH7
+      }
       break;
   #endif
 
@@ -1836,13 +1931,15 @@ static void enum_new_device(hcd_event_t *event) {
   dev0_bus->rhport         = event->rhport;
   dev0_bus->hub_addr       = event->connection.hub_addr;
   dev0_bus->hub_port       = event->connection.hub_port;
+  enum_attempt  = 1;
+  enum_start_ms = tusb_time_millis_api();
   usbh_defer_func_ms_async(ENUM_DEBOUNCING_DELAY_MS, enum_delay_async, ENUM_AFTER_DEBOUNCING_DELAY);
 }
 
 // process device enumeration
 static void process_enumeration(tuh_xfer_t *xfer) {
   if (XFER_RESULT_FAILED == xfer->result) {
-    enum_full_complete(false); // failed to enum
+    enum_failed(true); // SeqH7
     return;
   }
 
@@ -1926,7 +2023,10 @@ static void process_enumeration(tuh_xfer_t *xfer) {
       }
 
       const uint8_t new_addr = enum_get_new_address(desc_device->bDeviceClass == TUSB_CLASS_HUB);
-      TU_ASSERT(new_addr != 0,);
+      if (new_addr == 0) { // SeqH7: too many of them, the others go on
+        enum_failed(false);
+        break;
+      }
 
       usbh_device_t* new_dev = get_device(new_addr);
       new_dev->bus_info = *dev0_bus;
@@ -2056,7 +2156,10 @@ static void process_enumeration(tuh_xfer_t *xfer) {
       uint16_t const total_len = tu_le16toh(tu_unaligned_read16(desc_config + offsetof(tusb_desc_configuration_t, wTotalLength)));
 
       // TODO not enough buffer to hold configuration descriptor
-      TU_ASSERT(total_len <= CFG_TUH_ENUMERATION_BUFSIZE,);
+      if (total_len > CFG_TUH_ENUMERATION_BUFSIZE) { // SeqH7
+        enum_failed(false);
+        break;
+      }
 
       // Get full configuration descriptor
       uint8_t const config_idx = (uint8_t) tu_le16toh(xfer->setup->wIndex);
@@ -2237,7 +2340,7 @@ static void enum_full_complete(bool success) {
 
   #if CFG_TUH_HUB
   // Hub status is already requested in case of successful enumeration
-  if (!success && _usbh_data.dev0_bus.hub_addr != 0) {
+  if (!success && _usbh_data.dev0_bus.hub_addr != 0 && tuh_connected(_usbh_data.dev0_bus.hub_addr)) {
     hub_edpt_status_xfer(_usbh_data.dev0_bus.hub_addr);
   }
   #endif

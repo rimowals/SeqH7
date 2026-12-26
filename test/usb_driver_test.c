@@ -77,12 +77,14 @@ bool tuh_bus_info_get(uint8_t daddr, tuh_bus_info_t *b)
 }
 
 static uint8_t buf_in[9][64], buf_out[9][64];
+static int done_control, control_result;
 
 void hcd_event_handler(hcd_event_t const *e, bool in_isr)
 {
     (void)in_isr;
     if (e->event_id != HCD_EVENT_XFER_COMPLETE) return;
     int d = e->dev_addr;
+    if ((e->xfer_complete.ep_addr & 0x7F) == 0) { done_control++; control_result = e->xfer_complete.result; return; }
     if (e->xfer_complete.ep_addr & 0x80) {
         done_in[d]++;
         in_len[d] += (int)e->xfer_complete.len;
@@ -101,6 +103,7 @@ static struct { int state; int ready; int answer; int len; } tt[16];       /* th
 static uint32_t pend[16];
 static int  halting[16];
 static long now;
+uint32_t tusb_time_millis_api(void) { return (uint32_t)(now / 500); }
 enum { A_ACK, A_NAK, A_STALL, A_NONE };
 
 static void irq(void)
@@ -241,6 +244,26 @@ int main(void)
 #ifndef OLD
     CHECK(done_out[1] == 1, "sent anew");
     dev[1].gives = 4; run_ms(20); CHECK(in_len[1] == 4, "received");
+#endif
+
+    /* asked for its descriptor, a device says NAK for ever; so does a hub that forgets */
+#ifndef OLD
+    for (int k = 0; k < 2; k++) {
+        static const uint8_t setup[8] = { 0x80, 6, 0, 1, 0, 0, 8, 0 };
+        tusb_desc_endpoint_t e = { .bLength = 7, .bDescriptorType = TUSB_DESC_ENDPOINT, .bEndpointAddress = 0, .wMaxPacketSize = 8 };
+        fresh(1); done_control = 0;
+        hcd_edpt_open(1, 2, &e);
+        hcd_setup_send(1, 2, setup); run_ms(5);
+        CHECK(done_control == 1 && control_result == XFER_RESULT_SUCCESS, "setup: %d", done_control);
+        hcd_edpt_xfer(1, 2, 0x80, buf_in[2], 8);
+        for (int m = 0; m < 1900; m++) { run_ms(1); if (k) memset(tt, 0, sizeof tt); }
+        CHECK(done_control == 1, "too early");
+        run_ms(200);
+        CHECK(done_control == 2 && control_result == XFER_RESULT_FAILED, "a silent device keeps the control pipe: %d", done_control);
+        hcd_setup_send(1, 2, setup); run_ms(5); hcd_edpt_xfer(1, 2, 0x80, buf_in[2], 8); run_ms(5);
+        dev[2].gives = 8; dev[2].toggle_in = 1; run_ms(5);
+        CHECK(done_control == 4 && control_result == XFER_RESULT_SUCCESS, "and answers later: %d", done_control);
+    }
 #endif
 
     /* everything changes at random, then all are well: all goes through */

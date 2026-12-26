@@ -431,13 +431,23 @@ static void vbus_watch(void)
 }
 
 /* What is wrong with a device goes to the screen: NAK = no room, ERR = no answer, HUB = lost in the hub, STALL = refused. */
+/* usbh.c, changed for us: devices that did not let themselves be recognized */
+extern volatile uint32_t       tuh_enum_given_up;
+extern volatile tuh_bus_info_t tuh_enum_given_up_bus;
+
 static void report(void)
 {
     static uint32_t last, said, before[CFG_TUH_MIDI];
     static bool quiet = true;
+    static uint32_t given_up;
     uint32_t now = HAL_GetTick();
     if ((uint32_t)(now - last) < 1000u) return;
     last = now;
+    if (given_up != tuh_enum_given_up) {
+        given_up = tuh_enum_given_up;
+        app_say("USB: a device does not answer (hub %u, socket %u)", tuh_enum_given_up_bus.hub_addr > CFG_TUH_DEVICE_MAX ?
+                (unsigned)(tuh_enum_given_up_bus.hub_addr - CFG_TUH_DEVICE_MAX) : 0u, (unsigned)tuh_enum_given_up_bus.hub_port);
+    }
     int idx = stuck;
     stuck = -1;
     int flood = -1;

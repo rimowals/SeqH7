@@ -107,6 +107,7 @@ typedef struct {
   uint16_t fifo_bytes;     // bytes written/read from/to FIFO (may not be transferred on USB bus).
   uint8_t  pause;          // SeqH7: 1: slave mode, bulk channel is being halted, the endpoint goes on after a pause
   uint16_t nyet_count;     // SeqH7: complete-splits of a bulk endpoint answered NYET in a row
+  uint32_t start_ms;       // SeqH7: for the time limit of control transfers
   uint8_t  retry_disabled; // 1: channel was disabled to throttle a split retry (NAK in / XactErr out); re-arm on its halt
 } hcd_xfer_t;
 
@@ -120,6 +121,8 @@ typedef struct {
 #ifndef CFG_TUH_DWC2_BULK_NAK_UFRAMES
   #define CFG_TUH_DWC2_BULK_NAK_UFRAMES 0
 #endif
+#define SEQH7_CONTROL_MS0 500u   // a control transfer stage answered only NAK or NYET fails after that: address 0
+#define SEQH7_CONTROL_MS  2000u  // and the others. usbh.c sends SETUP again, 3 times
 #define SEQH7_NYET_MAX 1000u  // a few ms: the hub does not know the transaction any more, start it anew
 
 // SeqH7: for messages about devices that do not answer: OUT NAK, errors, transactions lost in a hub, OUT given up, STALL
@@ -730,6 +733,7 @@ static bool edpt_xfer_kickoff(dwc2_regs_t* dwc2, uint8_t ep_id) {
   hcd_xfer_t* xfer = &_hcd_data.xfer[ch_id];
   xfer->ep_id = ep_id;
   xfer->result = XFER_RESULT_INVALID;
+  xfer->start_ms = tusb_time_millis_api();
 
   return channel_xfer_start(dwc2, ch_id);
 }
@@ -813,6 +817,12 @@ bool hcd_edpt_clear_stall(uint8_t rhport, uint8_t dev_addr, uint8_t ep_addr) {
 // SeqH7: bulk endpoint, not control
 TU_ATTR_ALWAYS_INLINE static inline bool may_pause(const hcd_endpoint_t* edpt) {
   return CFG_TUH_DWC2_BULK_NAK_UFRAMES > 0 && edpt->hcchar_bm.ep_num != 0 && !channel_is_periodic(edpt->hcchar);
+}
+
+// SeqH7: a device that says NAK for ever stopped the recognition of all others
+static bool control_too_long(const hcd_xfer_t* xfer, const hcd_endpoint_t* edpt) {
+  return edpt->hcchar_bm.ep_num == 0 &&
+         tusb_time_millis_api() - xfer->start_ms > (edpt->hcchar_bm.dev_addr == 0 ? SEQH7_CONTROL_MS0 : SEQH7_CONTROL_MS);
 }
 
 // SeqH7: free the halted channel, handle_sof_irq() starts the transfer again as for periodic endpoints.
@@ -1066,6 +1076,9 @@ static bool handle_channel_in_slave(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t h
       hcd_dwc2_counts[2]++;
       xfer->pause = 1;
     }
+    if (control_too_long(xfer, edpt)) {
+      xfer->result = XFER_RESULT_FAILED;
+    }
     channel_disable(dwc2, channel);
   } else if (hcint & HCINT_NAK) {
     // NAK received, disable channel to flush all posted request and try again
@@ -1075,6 +1088,9 @@ static bool handle_channel_in_slave(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t h
     }
 
     xfer->pause = may_pause(edpt);
+    if (control_too_long(xfer, edpt)) {
+      xfer->result = XFER_RESULT_FAILED;
+    }
     channel_disable(dwc2, channel);
   } else if (hcint & HCINT_ACK) {
     xfer->err_count = 0;
@@ -1155,6 +1171,9 @@ static bool handle_channel_out_slave(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t 
       xfer->pause = 1;
       channel_xfer_out_wrapup(dwc2, ch_id);
       channel_disable(dwc2, channel);
+    } else if (hcsplt.split_en == 1u && control_too_long(xfer, edpt)) {
+      xfer->result = XFER_RESULT_FAILED;
+      channel_disable(dwc2, channel);
     } else if (hcsplt.split_en == 1u) {
       // retry complete split
       hcsplt.split_compl = 1;
@@ -1180,6 +1199,9 @@ static bool handle_channel_out_slave(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t 
       // NAK disable channel to flush all posted request and try again
       edpt->next_do_ping = 1;
       xfer->err_count = 0;
+      if (control_too_long(xfer, edpt)) {
+        xfer->result = XFER_RESULT_FAILED;
+      }
     }
   } else if (hcint & HCINT_HALTED) {
     channel->hcintmsk &= ~HCINT_HALTED;

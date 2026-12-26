@@ -170,6 +170,8 @@ Złącze **CN18 (USB1, HS)** pracuje jako host: hub USB → klawiatura HID, Korg
 USB-MIDI (do 8 naraz, do nich też wysyła, patrz „Ekran DEVICES”). Płytka sama daje 5 V na CN18 (układ TCPP03 przez I2C1) i na liniach CC zgłasza się jako host, czego wymagają stacje USB-C; stosu USB-PD nie ma.
 Gdy zworka JP1 stoi na STLK (domyślnie), płytka razem z hubem i urządzeniami bierze prąd z portu PC: do 500 mA. Kilka syntezatorów
 zasilanych z USB to za dużo: użyj huba z własnym zasilaczem. Zasilanie samej płytki z CN18 wymaga JP1 na 7-8 i innego programu.
+Stacja USB-C z własnym zasilaczem ma w środku kilka hubów (razem może ich być 6). Urządzenie, które nie odpowiada, dostaje trzy próby,
+potem na dole ekranu jest „USB: a device does not answer”, a kolej mają następne; po ponownym wpięciu próby zaczynają się od nowa.
 Do huba z wtykiem USB-A potrzebna przejściówka USB-C (wtyk) → USB-A (gniazdo), typu OTG.
 CN17 (FS) jest tylko urządzeniem – nie do klawiatury.
 
