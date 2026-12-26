@@ -202,7 +202,7 @@ UNDO i MENU działają na każdym ekranie; miejsca z napisem „Coming soon” p
 ### Prawa ręka: R1–R4 (PLAY)
 
 Klawiatura może grać naraz na czterech partiach, jak głosy prawej ręki w aranżerach. Dół ekranu PLAY to cztery
-miejsca R1–R4: biały przycisk = gra, szary = wyłączone, „+ part” = puste.
+miejsca R1–R4: biały przycisk = gra, szary = wyłączone, „+ part” = puste. Obok są cztery zestawy One Touch.
 
 - **Dotknięcie** włącza i wyłącza miejsce od razu, także podczas grania. Puste miejsce otwiera listę partii.
 - **Przytrzymanie** pozwala wybrać inną partię. RIGHT HAND obok (albo MENU → Right hand) otwiera ekran ustawień.
@@ -212,6 +212,14 @@ miejsca R1–R4: biały przycisk = gra, szary = wyłączone, „+ part” = pust
   granicą i nie gra. Można próbować wiele razy. Wybór innego pola albo wyjście z ekranu przywraca granie. Gdy granice się
   miną, druga przesuwa się na ten sam klawisz. Bez klawiatury: przeciągnięcie pola albo lista po przytrzymaniu.
 - Przełączać można też klawiszami Shift+1–4 i padami: funkcje RIGHT 1–4 na ekranie MAPPING.
+- **One Touch (OTS 1–4)** pamięta całą prawą rękę: partie R1–R4, które z nich grają, oktawy i zakresy klawiszy. Głośność i brzmienie
+  należą do partii, więc zestaw ich nie zmienia.
+  - Dotknięcie przywołuje zestaw od razu, także podczas grania. Biały = gra ten zestaw, biała ramka = coś w nim potem zmieniono.
+  - Przytrzymanie pustego zapisuje w nim R1–R4. Przytrzymanie zajętego otwiera listę: przywołaj albo „Store in…”. Zapis przy pustych
+    R1–R4 czyści zestaw („Clear…”). To samo jest w polu ONE TOUCH na ekranie prawej ręki.
+  - **OTS LINK** (pole obok) = sekcja przywołuje swój zestaw, gdy zaczyna grać: Main A → OTS 1, Main B → OTS 2 itd. Sekcje bez litery
+    A–D liczą się po kolei. Intro, ending, fill i pusty zestaw niczego nie zmieniają.
+  - Też klawisze Shift+5–8 i pady (OTS 1–4 na ekranie MAPPING). Zestawy zapisują się w projekcie.
 - Klawisz trzymany podczas zmiany kończy się tam, gdzie się zaczął. Zmiana działa od następnego klawisza. Puszczony pedał,
   pitch bend, modulacja i aftertouch wracają do zera także na partii, która już nie gra.
 - Zanim wybierze się pierwsze miejsce, klawiatura gra na wybranej partii, jak dotąd. Gdy miejsca są, ale wszystkie wyłączone, milczy.
@@ -814,6 +822,7 @@ Jeśli MIDI shield ma własne przyciski na D2–D4, przycisk na D4 działa też 
 | T | zmiana sekcji: takt / koniec sekcji |
 | K / L | metronom wł./wył. / wyjścia |
 | Shift+1–4 | prawa ręka R1–R4: włącz / wyłącz |
+| Shift+5–8 | One Touch: przywołaj OTS 1–4 |
 | Ctrl+Z / Ctrl+Y | cofnij / ponów zmianę utworu |
 | M | menu (strzałki, Enter) |
 | Esc | wstecz (anuluj pytanie, zamknij menu albo warstwę, wróć do PLAY) – **nie zatrzymuje już grania** |
@@ -834,8 +843,8 @@ Insert = nowa partia, Delete = usuń partię, `[` `]` i + − jak na SECTIONS.
 
 ### Ekran MAPPING (zakładka SYSTEM): MIDI learn
 
-Pad, przycisk albo klawisz dowolnego urządzenia USB-MIDI może dostać jedną z 44 funkcji: sekcje 1–8 banku, transport,
-bank sekcji, FILL, CANCEL, SWITCH, CLICK, bank partii, UNDO, wszystkie nuty off, mute i wybór partii 1–8, prawa ręka R1–R4.
+Pad, przycisk albo klawisz dowolnego urządzenia USB-MIDI może dostać jedną z 48 funkcji: sekcje 1–8 banku, transport,
+bank sekcji, FILL, CANCEL, SWITCH, CLICK, bank partii, UNDO, wszystkie nuty off, mute i wybór partii 1–8, prawa ręka R1–R4, One Touch 1–4.
 
 1. SYSTEM → MAPPING, dotknij funkcji, np. SECTION 1 (cyjan).
 2. LEARN albo drugie dotknięcie funkcji: pole robi się bursztynowe („press it”).

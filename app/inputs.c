@@ -312,6 +312,7 @@ void inputs_change(int p, int steps, value_source_t from)
 
 int inputs_choices(int p)
 {
+    if (p < 0 || p >= INPUTS_PARAMS) return 0;          /* the empty places of the strip */
     return p == INPUTS_P_INPUT ? count : p == INPUTS_P_METHOD ? (int)CHORD_METHODS : p == INPUTS_P_LOW || p == INPUTS_P_HIGH ? 128 : 2;
 }
 

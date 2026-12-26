@@ -260,6 +260,7 @@ typedef enum {
     UI_HARM,                        /* PARTS / HARMONY, arg: 0..7 in the bank */
     UI_HARM_OP,                     /* arg: 0 harmony on, off, 1 USUAL */
     UI_HAND,                        /* PLAY: arg 0..3 = R1..R4, 4 = their screen */
+    UI_ONE_TOUCH,                   /* PLAY: arg 0..3 = OTS 1..4 */
     UI_HAND_CARD,                   /* RIGHT HAND: arg 0..3 */
     UI_HAND_OP,                     /* arg: 0 PART, 1 on or off, 2 CLEAR */
     UI_PART_VIEW,                   /* arg: 0..3, view of the PARTS tab */

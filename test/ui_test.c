@@ -457,7 +457,7 @@ static void test_zones(void)
             int r = (y - 278) / 36;
             if (ui_hit(x, y, &arg) != (c < 8 ? UI_PART : UI_PART_BANK) || arg != (c < 8 ? r * 8 + c : r)) bad++;
         }
-        for (int y = 354; y < 402; y++) if (ui_hit(x, y, &arg) != UI_HAND || arg != (c < 8 ? c / 2 : 4)) bad++;
+        for (int y = 354; y < 402; y++) if (ui_hit(x, y, &arg) != (c >= 4 && c < 8 ? UI_ONE_TOUCH : UI_HAND) || arg != (c < 4 ? c : c < 8 ? c - 4 : 4)) bad++;
         for (int y = 432; y < 480; y++) if (ui_hit(x, y, &arg) != UI_TAB || arg != c) bad++;
     }
     CHECK(bad == 0, "%d points of the screen give a wrong zone", bad);
@@ -1104,10 +1104,10 @@ static void test_card_lists(void)
     for (int r = 0; r < 60; r++) {
         for (n = 0; n < 3000; n++) {
             seed = seed * 1103515245u + 12345u;
-            big[n] = "[]=.,*0129\n\n\r\xc3\xa9PK; "[(seed >> 16) % 21u];
+            big[n] = "[]=.,*0129\n\n\r\xc3\xa9PK; "[(seed >> 16) % 19u];
         }
         n = 0;
-        memcpy(big + 100, "\n.Patch Names\n[P]\n0=", 21); memcpy(big + 1500, "\n.Instrument Definitions\n[Q]\nPatch[*]=P\nPatch[", 48);
+        memcpy(big + 100, "\n.Patch Names\n[P]\n0=", 21); memcpy(big + 1500, "\n.Instrument Definitions\n[Q]\nPatch[*]=P\nPatch[", 47);
         storage_write("x.ins", (const uint8_t *)big, 3000);
         char why[120];
         (void)sounds_load_card(why, sizeof why);
@@ -2573,7 +2573,7 @@ static void test_mapping_screen(void)
     run(20);
     CHECK(!midi(0, 0x99, 40, 100), "nothing learned: the pad plays");
     tap(488, 450); tap(750, 280); poll(10);                        /* SYSTEM, MAPPING */
-    CHECK(ui_hit(100, 130, &arg) == UI_MAP && arg == 1 && ui_hit(690, 300, &arg) == UI_MAP && arg == 39 && ui_hit(300, 340, &arg) == UI_MAP && arg == 43 && ui_hit(400, 340, &arg) == UI_NONE, "the functions");
+    CHECK(ui_hit(100, 130, &arg) == UI_MAP && arg == 1 && ui_hit(690, 300, &arg) == UI_MAP && arg == 39 && ui_hit(300, 340, &arg) == UI_MAP && arg == 43 && ui_hit(700, 340, &arg) == UI_MAP && arg == 47, "the functions");
     CHECK(ui_hit(100, 370, &arg) == UI_MAP_ACTION && arg == 0 && ui_hit(500, 370, &arg) == UI_MAP_ACTION && arg == 2, "the buttons");
     run(2500); check_screen("m0-mapping"); resync();
 
@@ -2844,6 +2844,7 @@ static void test_inputs(void)
     ctl(CTL_KNOB, INPUTS_P_METHOD, -4); ctl(CTL_KNOB, INPUTS_P_METHOD, -4); ctl(CTL_KNOB, INPUTS_P_LOW, -40); ctl(CTL_KNOB, INPUTS_P_HIGH, -5); inputs_detach(3); poll(10); CHECK(inputs_count() == 1, "the usual settings are not kept: %d %d %d", inputs_count(), inputs_at(1)->method, inputs_at(1)->high);
     storage_write("inputs.txt", (const uint8_t *)"K|a|b|1\r\nK|x|X|0|1|9|0|127|0\r\nK|y|Y|0|1|1|60|20|0\r\nzz\r\nK|z|Z|0|1|4|0|127|1", 74);
     app_init_song(mock_song(10)); run(20); CHECK(inputs_count() == 2 && !strcmp(inputs_name(1), "Z"), "only what is right: %d", inputs_count());
+    hold(48 + 88 * INPUTS_PARAMS, 80, 700); up(); poll(10); CHECK(ui_hit(100, 80, &arg) != UI_MENU_ITEM, "no list in an empty place");
     /* more than there is room for, and any touches */
     tap(488, 450); tap(750, 230);
     for (int i = 0; i < 40; i++) { keys.pid = (uint16_t)(0x2000 + i); inputs_attach(i % 8, &keys); inputs_tap(inputs_count() - 1); inputs_tap(inputs_count() - 1); poll(5); if (i % 3) inputs_detach(i % 8); }
@@ -3293,7 +3294,7 @@ static void test_hands(void)
 
     /* two play, one below the split, three with R3 */
     CHECK(sounds_on(72) == 2 && sounds_on(48) == 1, "R1 and R2");
-    tap(400, 376); CHECK(hands_at(2)->on && sounds_on(72) == 3, "R3 on: %s", app_message());
+    tap(224, 376); CHECK(hands_at(2)->on && sounds_on(72) == 3, "R3 on: %s", app_message());
     ctl(CTL_HAND, 0, 2); ctl(CTL_HAND, 0, 1); ctl(CTL_HAND, 0, 0);
     CHECK(sounds_on(72) == 0, "all off: %s", app_message());
     app_key(0x1E, 0x02); CHECK(hands_at(0)->on, "Shift+1");
@@ -3316,15 +3317,86 @@ static void test_hands(void)
     project_settings_t set;
     const char *error = 0;
     CHECK(projects_load(edit_song()->name, &set, &error) != 0 || error != 0, "read");
-    seq_hand_t h[SEQ_HANDS];
-    hands_get(h);
-    CHECK(error == 0 && memcmp(h, set.hands, sizeof h) == 0, "saved: %s", error ? error : app_message());
+    project_settings_t h;
+    hands_get(&h);
+    CHECK(error == 0 && memcmp(h.hands, set.hands, sizeof h.hands) == 0, "saved: %s", error ? error : app_message());
 
     /* CLEAR */
     hold(48, 376, 700); up(); poll(10); tap(750, 450); poll(10); tap(750, 230); CHECK(!hands_has(0), "CLEAR: %s", app_message());
     tap(750, 450); poll(10);
     app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
     CHECK(!hands_has(1), "another song: none");
+}
+
+#define HAND_IS(i, p, o) CHECK(hands_at(i)->part == (p) && hands_at(i)->on == (o), "R%d: part %d %s, %s", (i) + 1, hands_at(i)->part, hands_at(i)->on ? "on" : "off", app_message())
+#define OTS(i, s) CHECK(hands_set_state(i) == (s), "OTS %d: state %d, %s", (i) + 1, hands_set_state(i), app_message())
+
+static void give_part(int hand, int part) { hands_select(hand); hands_choose(HANDS_P_PART, part); }
+
+static void test_one_touch(void)
+{
+    int arg;
+    char b[64];
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD | APP_USB_MIDI);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20); tap(48, 450);
+    /* empty ones */
+    CHECK(ui_hit(400, 376, &arg) == UI_ONE_TOUCH && arg == 0, "the place");
+    tap(400, 376); SAYS("OTS 1 is empty: hold it on PLAY to store R1–R4"); OTS(0, HANDS_SET_EMPTY);
+    hold(400, 376, 700); up(); SAYS("R1–R4 are empty: choose their parts first");
+    /* two are stored by a hold */
+    give_part(0, 3); give_part(1, 5); hands_change(HANDS_P_OCTAVE, 1, VALUE_KEY); hands_change(HANDS_P_LOW, 48, VALUE_KEY);
+    hold(400, 376, 700); up(); SAYS("Stored in OTS 1: Pad +1"); OTS(0, HANDS_SET_NOW);
+    CHECK(ui_hit(400, 376, &arg) == UI_ONE_TOUCH, "PLAY stays");
+    give_part(0, 7); OTS(0, HANDS_SET_CHANGED); hands_toggle(1); hold(490, 376, 700); up(); SAYS("Stored in OTS 2: Strings"); OTS(1, HANDS_SET_NOW); OTS(0, HANDS_SET_READY);
+    poll(2500); check_screen("ots0-play"); resync();
+    /* and recalled by a tap, a key, a pad */
+    tap(400, 376); SAYS("OTS 1: Pad +1"); HAND_IS(0, 3, true); HAND_IS(1, 5, true);
+    CHECK(hands_at(1)->octave == 1 && hands_at(1)->low == 48, "all of it"); CHECK(sounds_on(72) == 2 && sounds_on(40) == 1, "it plays");
+    key(0x23, 0x02); HAND_IS(0, 7, true); HAND_IS(1, 5, false); key(0x22, 0x02); HAND_IS(0, 3, true); ctl(CTL_ONE_TOUCH, 0, 1); HAND_IS(0, 7, true); ctl(CTL_ONE_TOUCH, 0, 3); SAYS("OTS 4 is empty: hold it on PLAY to store R1–R4"); HAND_IS(0, 7, true);
+    /* a held key ends on the part it began on */
+    ctl(CTL_ONE_TOUCH, 0, 0); hands_toggle(1); poll(2500); check_screen("ots1-changed"); resync(); hands_toggle(1); OTS(0, HANDS_SET_NOW);
+
+    /* a full one asks: the list */
+    hold(490, 376, 700); up(); poll(10); CHECK(ui_hit(100, 80, &arg) == UI_MENU_ITEM, "the list"); check_screen("ots2-list"); resync(); key(0x28, 0); poll(10); SAYS("Stored in OTS 2: Pad +1"); hold(48 + 88 * HANDS_P_SET, 80, 700); up(); poll(10); hands_recall(0); poll(10);
+    tap(500, 138); poll(10); SAYS("Stored in OTS 2: Pad +1"); OTS(1, HANDS_SET_NOW); check_screen("ots3-screen"); resync();
+    hold(48 + 88 * HANDS_P_SET, 80, 700); up(); poll(10); tap(500, 196); poll(10); SAYS("Stored in OTS 3: Pad +1");
+    give_part(0, 1); ctl(CTL_KNOB, HANDS_P_SET, -4); SAYS("OTS 2: Pad +1"); ctl(CTL_KNOB, HANDS_P_SET, -8); SAYS("OTS 1: Pad +1"); ctl(CTL_KNOB, HANDS_P_SET, 4); hands_value(HANDS_P_SET, b, sizeof b); CHECK(!strcmp(b, "OTS 2"), "%s", b);
+    give_part(0, 1); give_part(1, 2); hands_value(HANDS_P_SET, b, sizeof b); CHECK(!strcmp(b, "OTS 2*"), "%s", b); hands_store(1); SAYS("Stored in OTS 2: Bass +1");
+    /* nothing in R1..R4: it empties */
+    give_part(0, 0); give_part(1, 0); hands_store(2); SAYS("OTS 3: cleared"); OTS(2, HANDS_SET_EMPTY); hands_store(2); SAYS("R1–R4 are empty: choose their parts first");
+    hands_recall(0); tap(750, 450); poll(10); tap(48, 450);
+
+    /* deleted parts and UNDO, also in the sets */
+    CHECK(edit_delete_part(1), "Lead is deleted"); app_edited(); poll(10); HAND_IS(0, 2, true); HAND_IS(1, 4, true);
+    hands_recall(1); HAND_IS(0, 1, true); CHECK(!hands_has(1), "it has no R2 now"); tap(570, 450); poll(10); hands_recall(0); HAND_IS(0, 3, true); hands_recall(1); HAND_IS(1, 2, true);
+
+    /* OTS LINK: Verse is the first plain section when Intro is an intro, Chorus the second */
+    CHECK(edit_set_type(0, SEQ_TYPE_INTRO), "intro"); app_edited(); run(5); hands_recall(0);
+    ctl(CTL_KNOB, 0, 0); hands_param(HANDS_P_LINK); SAYS("OTS LINK: Main A brings OTS 1, Main B OTS 2..."); poll(10);
+    cmd(CTL_SECTION, 2); run(20); poll(10); OTS(1, HANDS_SET_NOW); cmd(CTL_SECTION, 0); run(20); poll(10); OTS(1, HANDS_SET_NOW);
+    cmd(CTL_START, 0); run(50); poll(10); OTS(1, HANDS_SET_NOW);                   /* the intro keeps it */
+    seq_status_t st;
+    for (int i = 0; i < 40000 && (seq_engine_status(&st), st.section == 0); i++) run(1);
+    poll(10); CHECK(st.section == 1, "Verse"); OTS(0, HANDS_SET_NOW);
+    hands_toggle(0); cmd(CTL_SECTION, 2); run(5); poll(10); OTS(0, HANDS_SET_CHANGED);      /* not before the section */
+    for (int i = 0; i < 40000 && (seq_engine_status(&st), st.section != 2 || st.in_fill); i++) { run(1); if (st.in_fill) CHECK(hands_set_state(0) == HANDS_SET_CHANGED, "not in the fill"); }
+    poll(10); OTS(1, HANDS_SET_NOW);
+    cmd(CTL_SECTION, 3); for (int i = 0; i < 40000 && (seq_engine_status(&st), st.section != 3); i++) run(1);
+    poll(10); OTS(1, HANDS_SET_NOW); cmd(CTL_STOP, 0); run(20);                      /* the third is empty: nothing changes */
+
+    /* the file */
+    card_state = STORAGE_READY; poll(2500);
+    projects_delete("Bossa 01");
+    cmd(CTL_SAVE, 0); poll(20);
+    project_settings_t set, now;
+    const char *error = 0;
+    memset(&now, 0, sizeof now);
+    hands_get(&now);
+    CHECK(projects_load(edit_song()->name, &set, &error) != 0 && error == 0 && set.set_link && memcmp(set.sets, now.sets, sizeof now.sets) == 0 && memcmp(set.hands, now.hands, sizeof now.hands) == 0, "saved: %s", error ? error : app_message());
+    hands_set(&set); OTS(1, HANDS_SET_NOW); OTS(0, HANDS_SET_READY);
+    app_init_song(mock_song(10)); run(20);
+    OTS(0, HANDS_SET_EMPTY); projects_delete("Bossa 01"); card_state = STORAGE_NO_CARD; poll(300);
 }
 
 static void test_mixer(void)
@@ -3754,6 +3826,7 @@ int main(int argc, char **argv)
     test_names();
     test_mixer();
     test_hands();
+    test_one_touch();
     test_inputs();
     test_harms();
     test_chords();

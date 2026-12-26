@@ -85,6 +85,20 @@ static void write_rule(out_t *o, const seq_rule_t *k)
 
 bool (*project_instrument)(uint8_t instrument, project_instrument_t *i);
 
+static void write_hands(out_t *o, const seq_hand_t *h, uint32_t n)
+{
+    w16(o, n);
+    for (uint32_t i = 0; i < n; i++) {
+        size_t r = begin(o);
+        w8(o, h[i].part);
+        w8(o, h[i].on ? 1u : 0u);
+        w8(o, (uint8_t)h[i].octave);
+        w8(o, h[i].low);
+        w8(o, h[i].high);
+        end(o, r);
+    }
+}
+
 size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t *buf, size_t cap)
 {
     /* a clip used in several places is stored once */
@@ -271,16 +285,13 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
 
     wtag(&o, "HAND");
     c0 = begin(&o);
-    w16(&o, SEQ_HANDS);
-    for (uint8_t i = 0; i < SEQ_HANDS; i++) {
-        size_t r = begin(&o);
-        w8(&o, set->hands[i].part);
-        w8(&o, set->hands[i].on ? 1u : 0u);
-        w8(&o, (uint8_t)set->hands[i].octave);
-        w8(&o, set->hands[i].low);
-        w8(&o, set->hands[i].high);
-        end(&o, r);
-    }
+    write_hands(&o, set->hands, SEQ_HANDS);
+    end(&o, c0);
+
+    wtag(&o, "OTS1");
+    c0 = begin(&o);
+    w8(&o, set->set_link ? 1u : 0u);
+    write_hands(&o, set->sets[0], PROJECT_SETS * SEQ_HANDS);
     end(&o, c0);
 
     wtag(&o, "HARM");
@@ -381,7 +392,7 @@ static project_err_t read_song(in_t c, project_pool_t *m, project_settings_t *s)
     return PROJECT_OK;
 }
 
-static project_err_t read_hands(in_t c, uint8_t parts, project_settings_t *s)
+static project_err_t read_hands(in_t c, uint8_t parts, seq_hand_t *to, uint32_t max)
 {
     uint32_t n = r16(&c);
     for (uint32_t i = 0; i < n && !c.bad; i++) {
@@ -393,11 +404,17 @@ static project_err_t read_hands(in_t c, uint8_t parts, project_settings_t *s)
         h.low = (uint8_t)r8(&r);
         h.high = (uint8_t)r8(&r);
         if (r.bad) return PROJECT_DAMAGED;
-        if (i >= SEQ_HANDS || h.part == 0u || h.part > parts) continue;
+        if (i >= max || h.part == 0u || h.part > parts) continue;
         if (h.octave < -SEQ_HAND_OCTAVES || h.octave > SEQ_HAND_OCTAVES || h.low > h.high || h.high > 127u) return PROJECT_DAMAGED;
-        s->hands[i] = h;
+        to[i] = h;
     }
     return c.bad ? PROJECT_DAMAGED : PROJECT_OK;
+}
+
+static project_err_t read_sets(in_t c, uint8_t parts, project_settings_t *s)
+{
+    s->set_link = r8(&c) != 0u;
+    return read_hands(c, parts, s->sets[0], PROJECT_SETS * SEQ_HANDS);
 }
 
 static project_err_t read_rule(in_t *c, seq_rule_t *k)
@@ -646,9 +663,9 @@ static project_err_t read_instruments(in_t c, project_pool_t *m)
 project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, project_settings_t *set)
 {
     in_t f = { buf, n, false };
-    in_t chunk[11];
-    static const char tags[11][5] = { "SONG", "PART", "CLIP", "SECT", "CHAN", "TEMP", "INIT", "INST", "HAND", "HARM", "CHRD" };
-    bool have[11] = { false };                          /* the last seven may be missing */
+    in_t chunk[12];
+    static const char tags[12][5] = { "SONG", "PART", "CLIP", "SECT", "CHAN", "TEMP", "INIT", "INST", "HAND", "HARM", "CHRD", "OTS1" };
+    bool have[12] = { false };                          /* the last eight may be missing */
     project_settings_t s;
     uint32_t clips = 0u;
 
@@ -667,7 +684,7 @@ project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, proj
         f.n -= 4u;
         in_t w = window(&f);
         if (f.bad) return PROJECT_DAMAGED;
-        for (int i = 0; i < 11; i++) {
+        for (int i = 0; i < 12; i++) {
             if (memcmp(tag, tags[i], 4) == 0) { chunk[i] = w; have[i] = true; }
         }
     }
@@ -683,7 +700,8 @@ project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, proj
     if (e == PROJECT_OK && have[4]) e = read_chain(chunk[4], m);
     if (e == PROJECT_OK && have[5]) e = read_tempos(chunk[5], m);
     if (e == PROJECT_OK && have[6]) e = read_inits(chunk[6], m);
-    if (e == PROJECT_OK && have[8]) e = read_hands(chunk[8], m->song.part_count, &s);
+    if (e == PROJECT_OK && have[8]) e = read_hands(chunk[8], m->song.part_count, s.hands, SEQ_HANDS);
+    if (e == PROJECT_OK && have[11]) e = read_sets(chunk[11], m->song.part_count, &s);
     if (e == PROJECT_OK && have[9]) e = read_harmony(chunk[9], m);
     if (e == PROJECT_OK && have[10]) e = read_chords(chunk[10], m);
     m->instrument_count = 0u;

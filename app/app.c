@@ -510,7 +510,7 @@ static void save_project(const char *as)
     set.tempo_x100 = tempo;
     set.switch_mode = seq_engine_switch_mode();
     seq_engine_get_click(&set.click);
-    hands_get(set.hands);
+    hands_get(&set);
 
     /* a project that is not a file yet never replaces one that is */
     if (as)         strcpy(name, as);
@@ -636,7 +636,7 @@ static void use_settings(const project_settings_t *s)
     seq_engine_set_tempo(tempo);
     seq_engine_set_switch_mode(s->switch_mode);
     seq_engine_set_click(&s->click);
-    hands_set(s->hands);
+    hands_set(s);
 }
 
 static void show_tab(int tab);
@@ -1068,6 +1068,7 @@ static bool open_choices(int param)
         if (choice_count == 0) return true;
     } else if (on_inputs()) {
         choice_count = inputs_choices(param);
+        if (choice_count == 0) return true;
     } else if (on_devices()) {
         choice_count = devices_choices(param);
         if (choice_count == 0) return true;             /* it said why */
@@ -1742,6 +1743,7 @@ void app_command(const struct ctl_cmd *cmd)
     case CTL_MUTE_TOGGLE:   mute_part((uint8_t)(part_bank * CTL_BANK_SIZE + (unsigned)cmd->value)); break;
     case CTL_RECORD:        record(); break;
     case CTL_HAND:          if (!opening) hands_toggle(cmd->value); break;
+    case CTL_ONE_TOUCH:     if (!opening) hands_recall(cmd->value); break;
     case CTL_FADER:
         if (on_pattern() && !pattern_jobs()) { if (ask == ASK_NOTHING && !menu_open) pattern_fader(cmd->index, cmd->value); }
         else if (!opening) mixer_fader(cmd->index, (uint8_t)cmd->value);
@@ -1829,6 +1831,7 @@ static void on_tap(ui_target_t target, int arg)
     case UI_SECTION_BANK: tap_section_bank(arg); break;
     case UI_PART:         mute_part(shown_part(arg)); break;
     case UI_HAND:         if (arg >= (int)SEQ_HANDS) open_hands(-1); else if (hands_has(arg)) hands_toggle(arg); else open_hands(arg); break;
+    case UI_ONE_TOUCH:    if (!opening) hands_recall(arg); break;
     case UI_HAND_CARD:    if (hands_has(arg)) hands_tap(arg); else open_hands(arg); break;
     case UI_HAND_OP:      if (arg == 0) (void)open_choices(HANDS_P_PART); else if (arg == 1) hands_toggle(hands_selected()); else hands_clear(); break;
     case UI_PART_BANK:                              /* as tap_section_bank() */
@@ -1995,6 +1998,13 @@ static bool on_hold(ui_target_t target, int arg)
     case UI_TAB:          if (arg != 6) return false; undo(1); return true;
     case UI_HAND:         if (arg >= (int)SEQ_HANDS) return false; open_hands(arg); return true;
     case UI_HAND_CARD:    open_hands(arg); return true;
+    case UI_ONE_TOUCH:
+        if (opening) return false;
+        if (hands_set_state(arg) == HANDS_SET_EMPTY) { hands_store(arg); return true; }
+        open_hands(-1);                         /* it holds something: ask */
+        (void)open_choices(HANDS_P_SET);
+        if (menu_open) menu_sel = 2 * arg + 1;  /* "Store in" of this one */
+        return true;
     case UI_INPUT:
         if (inputs_first() + arg >= inputs_count()) return false;
         inputs_select(inputs_first() + arg);
@@ -2333,7 +2343,8 @@ static void draw(uint32_t now)
     if (seq_engine_chord(&chord)) (void)chord_name(&chord, model.chord);
     model.hands_pick = hands_pick() ? 1u + (now / 400u & 1u) : 0u;
     model.menu = menu_open ? menu : 0;
-    model.menu_title = choice < 0 ? 0 : on_harm() ? harms_choice_title(choice) : on_parts() ? parts_choice_title(choice) : on_pattern() ? pattern_choice_title(choice) : on_tracks() ? tracks_choice_title(choice) : on_control() ? control_choice_title(choice) : on_chords() ? chords_choice_title(choice) : on_hands() ? hands_choice_title(choice) : on_inputs() ? inputs_choice_title(choice) : on_devices() ? devices_choice_title(choice) : on_import() ? import_choice_title(choice) : on_song() ? song_choice_title(choice) : sections_choice_title(choice);
+    /* a closed list leaves its number: a field of the screen it was on */
+    model.menu_title = !menu_open || choice < 0 ? 0 : on_harm() ? harms_choice_title(choice) : on_parts() ? parts_choice_title(choice) : on_pattern() ? pattern_choice_title(choice) : on_tracks() ? tracks_choice_title(choice) : on_control() ? control_choice_title(choice) : on_chords() ? chords_choice_title(choice) : on_hands() ? hands_choice_title(choice) : on_inputs() ? inputs_choice_title(choice) : on_devices() ? devices_choice_title(choice) : on_import() ? import_choice_title(choice) : on_song() ? song_choice_title(choice) : sections_choice_title(choice);
     model.menu_count = menu_count;
     model.menu_sel = menu_sel;
     model.confirm.title = ask != ASK_NOTHING ? ask_title : 0;
@@ -2547,6 +2558,7 @@ void app_poll(void)
     sections_selected(&sec, &part);
     parts_model(&model);
     if (!opening) mixer_poll(now);
+    if (!opening) hands_follow(&model.st);
     /* where a part is edited one hears that part, elsewhere those of the right hand */
     pattern_poll(on_parts() && !on_mixer() ? model.part : on_pattern() ? part : SEQ_NONE);
     chords_poll(on_chords());

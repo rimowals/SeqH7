@@ -29,6 +29,7 @@ static const struct { const char *name; uint8_t action; int8_t value; } function
     { "PART 1", CTL_PART_SELECT, 0 }, { "PART 2", CTL_PART_SELECT, 1 }, { "PART 3", CTL_PART_SELECT, 2 }, { "PART 4", CTL_PART_SELECT, 3 },
     { "PART 5", CTL_PART_SELECT, 4 }, { "PART 6", CTL_PART_SELECT, 5 }, { "PART 7", CTL_PART_SELECT, 6 }, { "PART 8", CTL_PART_SELECT, 7 },
     { "RIGHT 1", CTL_HAND, 0 }, { "RIGHT 2", CTL_HAND, 1 }, { "RIGHT 3", CTL_HAND, 2 }, { "RIGHT 4", CTL_HAND, 3 },
+    { "OTS 1", CTL_ONE_TOUCH, 0 }, { "OTS 2", CTL_ONE_TOUCH, 1 }, { "OTS 3", CTL_ONE_TOUCH, 2 }, { "OTS 4", CTL_ONE_TOUCH, 3 },
 };
 
 typedef struct { mapping_source_t from; uint8_t status, number; } control_t;    /* status 0 = nothing */

@@ -24,6 +24,8 @@
  *           (missing in older files). By name: the one of this name on the device comes first, this copy is
  *           for a device that has none. "port" of a part is 0 or 1 for older programs.
  *     HAND  u16 count, records: u8 part + 1 (0 = none), u8 1 = it plays, octave, low, high as in seq_hand_t (missing in older files)
+ *     OTS1  u8 1 = a section brings its set, u16 count, the records of HAND for four hands of each One Touch set in turn
+ *           (missing in older files)
  *     HARM  u16 parts, records: rule, high root, low, high, held, from root, from type, skip_hi, u16 skip_roots, u32 skip as
  *           in seq_rule_t; u16 rules of sections, records of the same kind; u16 sections, records: harmony, root and type of
  *           the source chord, u8 parts, u8 rule per part as in seq_section_t (missing in older files)
@@ -47,6 +49,7 @@
 #define PROJECT_MAX_EVENTS  65535u
 #define PROJECT_MAX_CLIPS   (SEQ_MAX_SECTIONS * SEQ_MAX_PARTS)
 #define PROJECT_NAME_BYTES  48u            /* with the terminating zero */
+#define PROJECT_SETS        4u             /* One Touch sets of the right hand */
 /* A buffer of this size holds any project. */
 #define PROJECT_MAX_FILE    (11u * PROJECT_MAX_EVENTS + 10u * PROJECT_MAX_CLIPS + 65536u)
 
@@ -56,6 +59,8 @@ typedef struct {
     seq_switch_t switch_mode;
     seq_click_t  click;
     seq_hand_t   hands[SEQ_HANDS];
+    seq_hand_t   sets[PROJECT_SETS][SEQ_HANDS];     /* One Touch: remembered hands, no part at all = empty */
+    bool         set_link;                          /* a section brings its set */
 } project_settings_t;
 
 /* An instrument with the outputs spelled out, so that it means the same on another device. */
