@@ -371,7 +371,7 @@ static void z_file_params(int arg)
     (void)arg;
     char b[24];
     param(0, "TYPE", m->midi ? "MIDI" : "project", false);
-    param(1, "FOLDER", STORAGE_FOLDER, false);
+    param(1, "FOLDER", m->midi ? STORAGE_MIDI : STORAGE_PROJECTS, false);
     param(2, "SORT", "name", false);
     if (m->card != STORAGE_READY)  snprintf(b, sizeof b, "-");
     else if (m->free_mb >= 102400u) snprintf(b, sizeof b, "%lu GB", (unsigned long)(m->free_mb / 1024u));
@@ -400,7 +400,7 @@ static void z_file(int row)
         gfx_frame(4, y, 524, 44, 1, C_PANEL1);
         if (row != 0) return;
         gfx_text(12, y + 14, 16, m->card == STORAGE_ERROR ? C_RED : C_DIM, GFX_LEFT, 0,
-                 m->card == STORAGE_READY && m->midi ? "No MIDI files: copy .mid to the folder seqh7 of the card"
+                 m->card == STORAGE_READY && m->midi ? "No MIDI files: copy .mid to seqh7/midi on the card"
                  : m->card == STORAGE_READY ? "No projects yet: SAVE makes the first one"
                  : m->card == STORAGE_ERROR ? "The card cannot be read (FAT32 or exFAT needed)" : "No card: insert a microSD card");
         return;

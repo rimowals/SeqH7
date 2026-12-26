@@ -433,7 +433,7 @@ Niebieski pasek pod grupą pokazuje, gdzie jest obecne brzmienie partii.
 - Klawisze: strzałki = brzmienia, Home i End = poprzednia i następna grupa, `[` `]` = pole, `+` `−` = wartość.
 - INIT wszystkich partii idzie też po otwarciu projektu. Brzmienie zapisuje się w projekcie razem z nazwą.
 - Zestawy perkusyjne GM, GS i SD1000 grają tylko na kanale 10 (program o tym przypomina); w XG na każdym.
-- **Własne listy:** skopiuj pliki `.ins` (Cakewalk / SONAR) na kartę do folderu `/seqh7`, obok projektów. Są czytane
+- **Własne listy:** skopiuj pliki `.ins` (Cakewalk / SONAR) na kartę do folderu `/seqh7`. Są czytane
   przy starcie i po włożeniu karty („Card ready: 3 lists of sounds”) i pojawiają się w LIST za wbudowanymi. Zostają
   w pamięci po wyjęciu karty.
   - Jeden plik może mieć wiele instrumentów; do 64 plików po najwyżej 4 MB, w ANSI albo UTF-8.
@@ -544,8 +544,11 @@ INFO zajęło miejsce planowanego widoku DISPLAY.
 
 ### Ekran FILES (zakładka SYSTEM) i karta SD
 
-Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7`, po jednym pliku `.sq7`. Plik zawiera sekcje,
+Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7/projects`, po jednym pliku `.sq7`. Plik zawiera sekcje,
 patterny, partie (port, kanał, INIT, transpozycja, mute), metrum, tempo, tryb zmiany i ustawienia metronomu.
+Foldery `projects` i `midi` powstają same po włożeniu karty. Projekty zapisane wcześniej wprost w `/seqh7` są wtedy przenoszone
+do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przenoszony dostaje numer. W `/seqh7` zostają listy `.ins`,
+`devices.txt`, `midimap.txt` i `last.txt`.
 
 - **SAVE** (na każdym ekranie też Ctrl+S) zapisuje otwarty projekt; poprzednia wersja zostaje jako `.bak`.
 - **SAVE AS** zapisuje kopię z następnym numerem, np. „Bossa 02”. Nazwy wpisywać się jeszcze nie da.
@@ -559,7 +562,7 @@ patterny, partie (port, kanał, INIT, transpozycja, mute), metrum, tempo, tryb z
 
 #### Import pliku MIDI
 
-Pliki `.mid`, `.midi` i `.kar` (format 0 i 1, do około 800 KB) kopiuje się do folderu `/seqh7` na karcie. IMPORT… pokazuje ich listę;
+Pliki `.mid`, `.midi` i `.kar` (format 0 i 1, do około 800 KB) kopiuje się do folderu `/seqh7/midi` na karcie. IMPORT… pokazuje ich listę;
 drugie dotknięcie pliku, LOOK IN albo Enter otwiera ekran IMPORT. BACK (Esc) wraca do listy, a potem do projektów.
 
 - Kafelki to **partie** znalezione w pliku: nazwa ścieżki, kanał i liczba nut. Dotknięcie zostawia partię poza importem, ALL i NONE

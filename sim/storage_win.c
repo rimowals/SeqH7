@@ -22,12 +22,14 @@ void storage_win_root(const char *dir, bool create)
 
 static const WCHAR *path(const char *name, WCHAR out[MAX_PATH])
 {
-    WCHAR w[STORAGE_NAME_BYTES];
-    MultiByteToWideChar(CP_UTF8, 0, name, -1, w, STORAGE_NAME_BYTES);
+    WCHAR w[STORAGE_PATH_BYTES];
+    MultiByteToWideChar(CP_UTF8, 0, name, -1, w, STORAGE_PATH_BYTES);
     _snwprintf(out, MAX_PATH - 1, L"%ls\\%ls", folder, w);
     out[MAX_PATH - 1] = 0;
     return out;
 }
+
+static bool make_folder(const WCHAR *name) { return CreateDirectoryW(name, NULL) || GetLastError() == ERROR_ALREADY_EXISTS; }
 
 storage_state_t storage_state(void)
 {
@@ -36,16 +38,19 @@ storage_state_t storage_state(void)
         with_folder = false;
         return STORAGE_NO_CARD;
     }
-    if (!with_folder) with_folder = CreateDirectoryW(folder, NULL) || GetLastError() == ERROR_ALREADY_EXISTS;
+    WCHAR p[MAX_PATH];
+    if (!with_folder) with_folder = make_folder(folder) && make_folder(path(STORAGE_PROJECTS, p)) && make_folder(path(STORAGE_MIDI, p));
     return with_folder ? STORAGE_READY : STORAGE_ERROR;
 }
 
-int storage_list(storage_file_t *f, int max)
+int storage_list(const char *folder_name, storage_file_t *f, int max)
 {
+    char all[STORAGE_PATH_BYTES];
     WCHAR p[MAX_PATH];
     WIN32_FIND_DATAW d;
     int n = 0;
-    HANDLE h = FindFirstFileW(path("*", p), &d);
+    snprintf(all, sizeof all, folder_name[0] ? "%s/*" : "%s*", folder_name);
+    HANDLE h = FindFirstFileW(path(all, p), &d);
     if (h == INVALID_HANDLE_VALUE) return -1;
     do {
         if (n >= max || (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;

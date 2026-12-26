@@ -1,8 +1,9 @@
 /*
- * storage.h - files on the memory card, in one folder (/seqh7).
+ * storage.h - files on the memory card, in the folder /seqh7 and two in it.
  *
  * Implemented twice: port_stm32/storage_sd.c (FatFs on the microSD card) and
- * sim/storage_win.c (a folder on the PC). Names are UTF-8 without a path.
+ * sim/storage_win.c (a folder on the PC). Names are UTF-8: "devices.txt" is in /seqh7,
+ * "projects/X.sq7" and "midi/X.mid" in its folders, which are made when they are missing.
  * All calls block until done, at most a few seconds; the MIDI engine runs in
  * interrupts and plays on.
  */
@@ -13,7 +14,10 @@
 #include <stdbool.h>
 
 #define STORAGE_FOLDER      "/seqh7"
+#define STORAGE_PROJECTS    "projects"
+#define STORAGE_MIDI        "midi"
 #define STORAGE_NAME_BYTES  64u         /* with the terminating zero */
+#define STORAGE_PATH_BYTES  (STORAGE_NAME_BYTES + 16u)      /* the same with a folder before it */
 
 typedef enum {
     STORAGE_NO_CARD = 0,
@@ -29,9 +33,9 @@ typedef struct {
 /* Looks whether a card was put in or taken out and gets it ready. Call often. */
 storage_state_t storage_state(void);
 
-/* Files in the folder, in any order; returns how many, -1 on error. Files
- * with longer names are left out. */
-int      storage_list(storage_file_t *f, int max);
+/* Files in STORAGE_PROJECTS, STORAGE_MIDI or "" (/seqh7 itself), in any order;
+ * returns how many, -1 on error. Files with longer names are left out. */
+int      storage_list(const char *folder, storage_file_t *f, int max);
 
 /* The whole file into buf; returns its size, -1 on error or when it is
  * missing or larger than cap. */

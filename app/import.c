@@ -62,7 +62,7 @@ int import_list(void)
 {
     count = 0;
     if (mem == 0) return -1;
-    int n = storage_list(mem->all, MAX_FILES);
+    int n = storage_list(STORAGE_MIDI, mem->all, MAX_FILES);
     if (n < 0) return -1;
     for (int i = 0; i < n && count < IMPORT_MAX; i++) {
         if (extension(mem->all[i].name) == 0) continue;
@@ -93,12 +93,14 @@ const char *import_open(int i, uint8_t output)
 {
     const storage_file_t *f = import_file(i);
     size_t cap;
+    char path[STORAGE_PATH_BYTES];
     if (mem == 0) return "no memory";
     if (f == 0) return "no file chosen";
     uint8_t *b = projects_buffer(&cap);
     file_name[0] = 0;
     if (f->size > cap) return "the file is too big";
-    int32_t n = storage_read(f->name, b, (uint32_t)cap);
+    snprintf(path, sizeof path, STORAGE_MIDI "/%s", f->name);
+    int32_t n = storage_read(path, b, (uint32_t)cap);
     if (n < 0) return "cannot read the file";
     result = smf_read(b, (size_t)n, &mem->smf);
     if (result != SMF_OK) return smf_err_text(result);

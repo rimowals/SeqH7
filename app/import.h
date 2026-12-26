@@ -1,5 +1,5 @@
 /*
- * import.h - SYSTEM / FILES / IMPORT: MIDI files on the card (.mid, .midi, .kar) and the screen
+ * import.h - SYSTEM / FILES / IMPORT: MIDI files on the card (/seqh7/midi: .mid, .midi, .kar) and the screen
  * that shows what is in one before it becomes a new project (core/inc/smf.h).
  */
 #ifndef IMPORT_H
