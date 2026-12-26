@@ -92,6 +92,13 @@ bool    edit_set_part_name(uint8_t part, const char *name);
 uint8_t edit_new_part(void);                /* after the last, on a channel no part uses */
 bool    edit_delete_part(uint8_t part);     /* with its patterns */
 
+/* Harmony. SEQ_NONE = every section; ON leaves those alone that already follow in their way. */
+bool    edit_set_harmony(uint8_t section, uint8_t harmony);     /* seq_harmony_t */
+bool    edit_set_chord(uint8_t section, uint8_t root, uint8_t type);        /* the source chord; chord_type_t */
+/* The rule of a part in one section (NULL = as the part), or with SEQ_NONE that of the part. */
+bool    edit_set_rule(uint8_t section, uint8_t part, const seq_rule_t *r);
+bool    edit_set_rules(const seq_rule_t *r);                    /* those of all parts in one step */
+
 /* dir -1 undo, +1 redo. edit_undo_map(): what edit_map() will be, or NULL when
  * there is nothing to undo. edit_undo(): the name of the step or NULL. */
 const uint8_t *edit_undo_map(int dir);

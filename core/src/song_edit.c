@@ -631,6 +631,69 @@ bool edit_set_part(uint8_t p, const seq_part_t *values, const char *what)
     return commit(v, what, part_name_of(p));
 }
 
+/* Leaves only the rules some section uses. */
+static void pack_rules(version_t *v)
+{
+    uint8_t to[SEQ_MAX_RULES + 1u] = { 0 }, n = 0;
+    for (uint8_t s = 0; s < v->song.section_count; s++) for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) to[v->sections[s].rule[p]] = 1u;
+    to[0] = 0u;
+    for (uint8_t i = 0; i < v->song.rule_count; i++) {
+        if (to[i + 1u] == 0u) continue;
+        v->rules[n] = v->rules[i];
+        to[i + 1u] = ++n;
+    }
+    v->song.rule_count = n;
+    for (uint8_t s = 0; s < v->song.section_count; s++) for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) v->sections[s].rule[p] = to[v->sections[s].rule[p]];
+}
+
+bool edit_set_rule(uint8_t s, uint8_t p, const seq_rule_t *r)
+{
+    version_t *v = begin();
+    if (v == NULL || p >= v->song.part_count || (s != SEQ_NONE && s >= v->song.section_count) || (s == SEQ_NONE && r == NULL)) return false;
+    if (r != NULL && !harm_rule_ok(r)) return fail("not possible");
+    if (s == SEQ_NONE) {
+        v->song.parts[p].harm = *r;
+    } else {
+        v->sections[s].rule[p] = 0u;
+        pack_rules(v);
+        if (r != NULL) {
+            uint8_t i = 0;
+            while (i < v->song.rule_count && !harm_rule_same(&v->rules[i], r)) i++;
+            if (i == SEQ_MAX_RULES) return fail("128 rules of sections at most");
+            if (i == v->song.rule_count) v->rules[v->song.rule_count++] = *r;
+            v->sections[s].rule[p] = (uint8_t)(i + 1u);
+        }
+    }
+    return commit(v, "harmony of", part_name_of(p));
+}
+
+bool edit_set_rules(const seq_rule_t *r)
+{
+    version_t *v = begin();
+    if (v == NULL) return false;
+    for (uint8_t p = 0; p < v->song.part_count; p++) v->song.parts[p].harm = r[p];
+    return commit(v, "harmony of", "all parts");
+}
+
+bool edit_set_harmony(uint8_t s, uint8_t harmony)
+{
+    version_t *v = begin();
+    if (v == NULL || (s != SEQ_NONE && s >= v->song.section_count)) return false;
+    for (uint8_t i = 0; i < v->song.section_count; i++) {
+        if (s == SEQ_NONE ? harmony != SEQ_HARMONY_ON || v->sections[i].harmony == SEQ_HARMONY_OFF : i == s) v->sections[i].harmony = harmony;
+    }
+    return commit(v, "harmony of", s == SEQ_NONE ? "all sections" : name_of(s));
+}
+
+bool edit_set_chord(uint8_t s, uint8_t root, uint8_t type)
+{
+    version_t *v = begin();
+    if (v == NULL || s >= v->song.section_count) return false;
+    v->sections[s].chord_root = root;
+    v->sections[s].chord_type = (uint8_t)(type + 1u);
+    return commit(v, "chord of", name_of(s));
+}
+
 bool edit_set_part_name(uint8_t p, const char *name)
 {
     version_t *v = begin();

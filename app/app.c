@@ -22,6 +22,7 @@
 #include "mixer.h"
 #include "hands.h"
 #include "inputs.h"
+#include "harms.h"
 #include "song.h"
 #include "tracks.h"
 #include "control.h"
@@ -135,7 +136,7 @@ void app_unsaved(void) { unsaved = true; }
 
 uint8_t app_edited_part(void)
 {
-    if (screen == UI_SCREEN_PARTS || screen == UI_SCREEN_INIT || screen == UI_SCREEN_MIXER) return model.part;
+    if (screen == UI_SCREEN_PARTS || screen == UI_SCREEN_INIT || screen == UI_SCREEN_MIXER || screen == UI_SCREEN_HARMONY) return model.part;
     uint8_t s, p;
     sections_selected(&s, &p);
     return p;
@@ -622,6 +623,7 @@ static void finish_open(void)
     devices_new_song();
     sections_reset();
     parts_reset();
+    harms_reset();
     mixer_reset();
     song_reset();
     tracks_reset();
@@ -864,7 +866,8 @@ static const struct { const char *name; section_op_t op; } section_menu[] = {
 };
 #define SECTION_MENU (int)(sizeof section_menu / sizeof section_menu[0])
 
-static bool on_parts(void) { return screen == UI_SCREEN_PARTS || screen == UI_SCREEN_INIT || screen == UI_SCREEN_MIXER; }
+static bool on_parts(void) { return screen == UI_SCREEN_PARTS || screen == UI_SCREEN_INIT || screen == UI_SCREEN_MIXER || screen == UI_SCREEN_HARMONY; }
+static bool on_harm(void)  { return screen == UI_SCREEN_HARMONY; }
 static bool on_mixer(void) { return screen == UI_SCREEN_MIXER; }
 /* the field in this column of the row at the top */
 static int  part_field(int i) { return on_mixer() ? mixer_param() : screen == UI_SCREEN_INIT ? ui_init_row[i] : i; }
@@ -960,7 +963,8 @@ static void toggle_menu(void)
 
 static void choice_get(int param, int i, ui_menu_item_t *item)
 {
-    if (on_parts())        parts_choice(param, i, item);
+    if (on_harm())         harms_choice(param, i, item);
+    else if (on_parts())   parts_choice(param, i, item);
     else if (on_pattern()) pattern_choice(param, i, item);
     else if (on_tracks())  tracks_choice(param, i, item);
     else if (on_control()) control_choice(param, i, item);
@@ -988,7 +992,10 @@ static void fill_choices(void)
 static bool open_choices(int param)
 {
     if (ask != ASK_NOTHING) return false;
-    if (on_parts()) {
+    if (on_harm()) {
+        choice_count = harms_choices(param);
+        if (choice_count == 0) return true;             /* it said why */
+    } else if (on_parts()) {
         choice_count = parts_choices(param);
         if (choice_count == 0 || model.part >= song->part_count) return false;
         parts_param(param);
@@ -1022,7 +1029,7 @@ static bool open_choices(int param)
         if (choice_count == 0) return false;
         song_param(param);
     } else {
-        if (param != UI_P_NAME && param != UI_P_TYPE && param != UI_P_FILL) return false;
+        if (param != UI_P_NAME && param != UI_P_TYPE && param != UI_P_FILL && param != UI_P_HARMONY && param != UI_P_CHORD) return false;
         sections_param(param);
         choice_count = sections_choices(param);
         if (choice_count == 0) return true;
@@ -1054,7 +1061,7 @@ static void undo(int dir)
 /* RIGHT HAND or INPUTS waits for a key that is to be a limit */
 static bool hands_pick(void)
 {
-    return !menu_open && ask == ASK_NOTHING && !opening && model.rec == 0 && ((on_hands() && hands_picks()) || (on_inputs() && inputs_picks()));
+    return !menu_open && ask == ASK_NOTHING && !opening && model.rec == 0 && ((on_hands() && hands_picks()) || (on_inputs() && inputs_picks()) || (on_harm() && harms_picks()));
 }
 
 static void open_hands(int i)                   /* i >= 0: with the list of parts for it */
@@ -1079,7 +1086,8 @@ static void menu_do(int i)
         }
         menu_open = false;
         i += choice_page * CHOICE_ROWS;
-        if (on_parts())        parts_choose(choice, i);
+        if (on_harm())         harms_choose(choice, i);
+        else if (on_parts())   parts_choose(choice, i);
         else if (on_pattern()) pattern_choose(choice, i);
         else if (on_tracks())  tracks_choose(choice, i);
         else if (on_control()) { if (control_choose(choice, i)) (void)open_choices(choice); }
@@ -1194,6 +1202,13 @@ static void open_mixer(void)
     parts_view(false);
 }
 
+static void open_harmony(void)
+{
+    if (!on_harm()) harms_first_param();        /* no key is taken until a limit is chosen */
+    screen = UI_SCREEN_HARMONY;
+    parts_view(false);
+}
+
 static void open_init(void)
 {
     screen = UI_SCREEN_INIT;
@@ -1206,7 +1221,7 @@ static void back(void)
     else if (menu_open)     menu_open = false;
     else if (typing_on())   typing_cancel();
     else if (screen == UI_SCREEN_MAPPING && mapping_learning()) mapping_learn(false);
-    else                    show_tab(screen == UI_SCREEN_SECTION ? 1 : screen == UI_SCREEN_INIT || on_mixer() ? 4 : screen == UI_SCREEN_MAPPING || screen == UI_SCREEN_INFO || on_import() || (screen == UI_SCREEN_FILES && midi_files) || on_devices() || on_inputs() ? 5 : screen == UI_SCREEN_TRACKS || screen == UI_SCREEN_CONTROL ? 3 : 0);
+    else                    show_tab(screen == UI_SCREEN_SECTION ? 1 : screen == UI_SCREEN_INIT || on_mixer() || on_harm() ? 4 : screen == UI_SCREEN_MAPPING || screen == UI_SCREEN_INFO || on_import() || (screen == UI_SCREEN_FILES && midi_files) || on_devices() || on_inputs() ? 5 : screen == UI_SCREEN_TRACKS || screen == UI_SCREEN_CONTROL ? 3 : 0);
 }
 
 static void open_layer(void)
@@ -1347,6 +1362,21 @@ static void part_key(const struct ctl_cmd *cmd)
         case CTL_PARAM:       mixer_next_param(v); return;
         case CTL_KNOB:        mixer_knob(cmd->index, v); return;
         case CTL_VALUE_DELTA: mixer_change(cell, mixer_param(), steps); return;
+        case CTL_INSERT:      return;
+        default:              break;
+        }
+    }
+    if (on_harm()) {
+        switch (cmd->action) {
+        case CTL_UP:          parts_next(-1); return;
+        case CTL_DOWN:        parts_next(1); return;
+        case CTL_LEFT:        harms_next_param(-1); return;
+        case CTL_RIGHT:       harms_next_param(1); return;
+        case CTL_ENTER:       (void)open_choices(harms_param_now()); return;
+        case CTL_DELETE:      harms_clear(); return;
+        case CTL_PARAM:       harms_next_param(v); return;
+        case CTL_KNOB:        harms_change(cmd->index, v, VALUE_KNOB); return;
+        case CTL_VALUE_DELTA: harms_change(-1, v / 100 ? v / 100 : v > 0 ? 1 : -1, VALUE_KEY); return;
         case CTL_INSERT:      return;
         default:              break;
         }
@@ -1756,8 +1786,10 @@ static void on_tap(ui_target_t target, int arg)
     case UI_SONG_OP:      if (arg) { if (on_tracks()) leave_tracks(true); else if (on_control()) { if (control_has()) control_delete(); else (void)control_add(); } else song_add(); } else if (song_start()) transport(true); break;
     case UI_MIX:          mixer_focus(true); parts_select((uint8_t)(part_bank * 8 + arg)); break;
     case UI_MIX_MUTE:     mute_part((uint8_t)(part_bank * 8 + arg)); break;       /* the encoder */
+    case UI_HARM:         if (part_bank * 8 + arg == model.part && model.part < song->part_count) (void)open_choices(HARMS_P_RULE); else if (part_bank * 8 + arg < song->part_count) parts_select((uint8_t)(part_bank * 8 + arg)); else say("Part %d is empty", part_bank * 8 + arg + 1); break;
+    case UI_HARM_OP:      if (arg == 0) harms_switch(); else harms_usual(); break;
     case UI_MIX_OP:       if (arg == 0) mixer_next_knobs(); else { parts_model(&model); mixer_defaults(model.part); } break;
-    case UI_PARAM:        if (on_mixer()) { parts_select((uint8_t)(part_bank * 8 + arg)); mixer_focus(false); } else if (on_parts()) { if (part_field(arg) == UI_PP_NAME) parts_rename(); else parts_param(part_field(arg)); } else if (on_devices()) devices_tap_param(arg); else if (on_hands()) hands_param(arg); else if (on_inputs()) inputs_param(arg); else if (on_import()) import_param(arg); else if (on_pattern()) pattern_param(arg); else if (on_tracks()) tracks_param(arg); else if (on_control()) control_param(arg); else if (on_song()) song_param(arg); else if (arg == UI_P_NAME) sections_rename(); else sections_param(arg); break;
+    case UI_PARAM:        if (on_mixer()) { parts_select((uint8_t)(part_bank * 8 + arg)); mixer_focus(false); } else if (on_harm()) harms_param(arg); else if (on_parts()) { if (part_field(arg) == UI_PP_NAME) parts_rename(); else parts_param(part_field(arg)); } else if (on_devices()) devices_tap_param(arg); else if (on_hands()) hands_param(arg); else if (on_inputs()) inputs_param(arg); else if (on_import()) import_param(arg); else if (on_pattern()) pattern_param(arg); else if (on_tracks()) tracks_param(arg); else if (on_control()) control_param(arg); else if (on_song()) song_param(arg); else if (arg == UI_P_NAME) sections_rename(); else sections_param(arg); break;
     case UI_PATTERN_VIEW: pattern_view(arg); break;
     case UI_RULER:        pattern_page(arg < UI_ROLL_COLUMNS / 2 ? -1 : 1); break;
     case UI_ROLL:
@@ -1785,7 +1817,7 @@ static void on_tap(ui_target_t target, int arg)
         if (arg == 0)      show_tab(4);
         else if (arg == 1) open_mixer();
         else if (arg == 2) open_init();
-        else               say("%s: Coming soon", ui_part_view_name[arg]);
+        else               open_harmony();
         break;
     case UI_SOUND_GROUP:  parts_group(arg); break;
     case UI_SOUND:        parts_tap_sound(arg); break;
@@ -1841,7 +1873,7 @@ static bool on_hold(ui_target_t target, int arg)
     case UI_MIX:          parts_select((uint8_t)(part_bank * 8 + arg)); mixer_focus(true); toggle_menu(); return true;
     case UI_PARAM:
         if (on_mixer()) { parts_select((uint8_t)(part_bank * 8 + arg)); mixer_focus(false); (void)open_choices(mixer_param()); return true; }
-        return open_choices(on_parts() ? part_field(arg) : arg);
+        return open_choices(on_parts() && !on_harm() ? part_field(arg) : arg);
     case UI_CORNER:
         if (screen == UI_SCREEN_SONG)      song_page(-1);
         else if (on_import())              return false;
@@ -1880,6 +1912,11 @@ static bool on_hold(ui_target_t target, int arg)
         (void)open_choices(INPUTS_P_METHOD);
         return true;
     case UI_PART:         show_tab(4); if (arg < song->part_count) parts_select((uint8_t)arg); return true;
+    case UI_HARM:
+        if (part_bank * 8 + arg >= song->part_count) return false;
+        parts_select((uint8_t)(part_bank * 8 + arg));
+        (void)open_choices(HARMS_P_RULE);
+        return true;
     case UI_PART_CELL:
         if (part_bank * 8 + arg >= song->part_count) return false;
         parts_tap(arg);
@@ -1945,13 +1982,14 @@ static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
         if (target == UI_BAR_STEP) { song_bar_page(steps); return true; }
         if (target == UI_TRACK) { tracks_page(steps); return true; }
         if (target == UI_CONTROL) { control_page(steps); return true; }
-        if (target != UI_CELL && target != UI_PART_CELL && target != UI_MIX) return false;
+        if (target != UI_CELL && target != UI_PART_CELL && target != UI_MIX && target != UI_HARM) return false;
         set_part_bank(part_bank + steps);
         return true;
     case TOUCH_DRAG:
         if (target == UI_PARAM) {
             if (on_mixer())        { mixer_focus(false); parts_select((uint8_t)(part_bank * 8 + arg)); mixer_knob(arg, steps); }
-            else if (on_parts())        parts_change(part_field(arg), steps, VALUE_DRAG);
+            else if (on_harm())    harms_change(arg, steps, VALUE_DRAG);
+            else if (on_parts())   parts_change(part_field(arg), steps, VALUE_DRAG);
             else if (on_pattern()) pattern_change(arg, steps, VALUE_DRAG);
             else if (on_tracks())  tracks_change(arg, steps, VALUE_DRAG);
             else if (on_control()) control_change(arg, steps, VALUE_DRAG);
@@ -1988,7 +2026,8 @@ void encoder_do_value(ui_target_t target, int arg, int steps)
     if (target == UI_MIX)    mixer_change(arg, UI_PP_VOLUME, steps);
     if (target != UI_PARAM)  return;
     if (on_mixer())          mixer_knob(arg, steps);
-    else if (on_parts())          parts_change(part_field(arg), steps, VALUE_KEY);
+    else if (on_harm())      harms_change(arg, steps, VALUE_KEY);
+    else if (on_parts())     parts_change(part_field(arg), steps, VALUE_KEY);
     else if (on_pattern())   pattern_change(arg, steps, VALUE_KEY);
     else if (on_tracks())    tracks_change(arg, steps, VALUE_KEY);
     else if (on_control())   control_change(arg, steps, VALUE_KEY);
@@ -2034,6 +2073,7 @@ bool encoder_do_page(ui_target_t target, int dir)
     }
     case UI_INPUT: return inputs_page(dir);
     case UI_MIX:
+    case UI_HARM:
     case UI_PART_CELL:
         if (part_bank + dir < 0 || (part_bank + dir) * 8 > song->part_count || part_bank + dir >= (int)PART_BANKS) return false;
         set_part_bank(part_bank + dir);
@@ -2048,6 +2088,7 @@ int encoder_do_selected(ui_target_t target)
     case UI_CELL:       return sections_cell();
     case UI_CHAIN_STEP: return model.chain_sel - model.chain_first;
     case UI_MIX:
+    case UI_HARM:
     case UI_PART_CELL:  return model.part % 8;
     case UI_FILE:       return (midi_files ? midi_sel : file_sel) % UI_FILE_ROWS;
     case UI_MAP:        return mapping_selected();
@@ -2195,7 +2236,7 @@ static void draw(uint32_t now)
     if (seq_engine_chord(&chord)) (void)chord_name(&chord, model.chord);
     model.hands_pick = hands_pick() ? 1u + (now / 400u & 1u) : 0u;
     model.menu = menu_open ? menu : 0;
-    model.menu_title = choice < 0 ? 0 : on_parts() ? parts_choice_title(choice) : on_pattern() ? pattern_choice_title(choice) : on_tracks() ? tracks_choice_title(choice) : on_control() ? control_choice_title(choice) : on_hands() ? hands_choice_title(choice) : on_inputs() ? inputs_choice_title(choice) : on_devices() ? devices_choice_title(choice) : on_import() ? import_choice_title(choice) : on_song() ? song_choice_title(choice) : sections_choice_title(choice);
+    model.menu_title = choice < 0 ? 0 : on_harm() ? harms_choice_title(choice) : on_parts() ? parts_choice_title(choice) : on_pattern() ? pattern_choice_title(choice) : on_tracks() ? tracks_choice_title(choice) : on_control() ? control_choice_title(choice) : on_hands() ? hands_choice_title(choice) : on_inputs() ? inputs_choice_title(choice) : on_devices() ? devices_choice_title(choice) : on_import() ? import_choice_title(choice) : on_song() ? song_choice_title(choice) : sections_choice_title(choice);
     model.menu_count = menu_count;
     model.menu_sel = menu_sel;
     model.confirm.title = ask != ASK_NOTHING ? ask_title : 0;
@@ -2252,6 +2293,7 @@ static void setup(const seq_song_t *s)
     devices_new_song();
     sections_reset();
     parts_reset();
+    harms_reset();
     mixer_reset();
     song_reset();
     tracks_reset();
@@ -2413,6 +2455,7 @@ void app_poll(void)
     int key = seq_engine_picked();
     if (on_hands())       hands_picked(key);
     else if (on_inputs()) inputs_picked(key);
+    else if (on_harm())   harms_picked(key);
     if (sections_open_pattern()) show_tab(2);
     check_card(now);
     mapping_task(now, card == STORAGE_READY, screen == UI_SCREEN_MAPPING);

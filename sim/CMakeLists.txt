@@ -28,6 +28,7 @@ set(SHARED_SRC
     ${ROOT}/app/mixer.c
     ${ROOT}/app/hands.c
     ${ROOT}/app/inputs.c
+    ${ROOT}/app/harms.c
     ${ROOT}/app/song.c
     ${ROOT}/app/tracks.c
     ${ROOT}/app/control.c

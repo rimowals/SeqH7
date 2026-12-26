@@ -1926,6 +1926,38 @@ static const char *heard_on(uint8_t ch)
 }
 #define HEARD(want, ch) do { const char *h = heard_on(ch); CHECK(strcmp(h, want) == 0, "%s, not %s", h, want); } while (0)
 
+/* ---- the changes of harmony, with undo ---- */
+
+static void test_harmony_edit(void)
+{
+    static seq_section_t sec[SEQ_MAX_SECTIONS];
+    static seq_song_t g;
+    void *m = malloc(edit_memory_size());
+    memset(&g, 0, sizeof g); memset(sec, 0, sizeof sec);
+    for (int s = 0; s < 8; s++) { sec[s].bars = 1; sec[s].fill = SEQ_NONE; }
+    g.sections = sec; g.section_count = 8; g.meter_num = g.meter_den = 4; g.part_count = 32;
+    edit_init(m); edit_load(&g);
+    seq_rule_t r;
+    memset(&r, 0, sizeof r);
+    r.rule = HARM_BASS;
+    CHECK(!edit_set_rule(0, 32, &r) && !edit_set_rule(8, 0, &r) && !edit_set_rule(SEQ_NONE, 0, NULL), "places that are not there");
+    r.high = 10; r.low = 20; CHECK(!edit_set_rule(0, 0, &r), "a wrong rule"); r.high = r.low = 0;
+    CHECK(edit_set_rule(0, 3, &r) && edit_set_rule(1, 4, &r) && edit_song()->rule_count == 1 && edit_song()->sections[1].rule[4] == 1, "shared");
+    r.rule = HARM_ROOT; CHECK(edit_set_rule(0, 3, &r) && edit_song()->rule_count == 2 && seq_rule_of(edit_song(), &edit_song()->sections[0], 3)->rule == HARM_ROOT && seq_rule_of(edit_song(), &edit_song()->sections[1], 4)->rule == HARM_BASS, "apart");
+    CHECK(edit_set_rule(1, 4, NULL) && edit_song()->rule_count == 1 && seq_rule_of(edit_song(), &edit_song()->sections[0], 3)->rule == HARM_ROOT, "packed");
+    CHECK(edit_undo(-1) && seq_rule_of(edit_song(), &edit_song()->sections[1], 4)->rule == HARM_BASS && edit_song()->rule_count == 2, "undo");
+    /* no more than there is room for */
+    int n = 0;
+    for (int s = 0; s < 8; s++) for (int p = 0; p < 32; p++) { r.rule = HARM_CHORD; r.low = (uint8_t)(n % 128); r.held = (uint8_t)(n / 128); r.high_root = 3; if (!edit_set_rule((uint8_t)s, (uint8_t)p, &r)) break; n++; }
+    CHECK(edit_song()->rule_count == SEQ_MAX_RULES && n >= 127 && n < 256, "%d rules, %d set", edit_song()->rule_count, n);
+    CHECK(seq_rule_of(edit_song(), &edit_song()->sections[1], 0)->low == 32 && seq_song_validate(edit_song(), NULL) == SEQ_OK, "each has its own");
+    r = edit_song()->rules[5]; CHECK(edit_set_rule(7, 31, &r), "one that is there");
+    CHECK(edit_set_chord(2, 9, CHORD_MIN7) && !edit_set_chord(2, 12, 0) && !edit_set_chord(2, 0, CHORD_TYPES), "chords");
+    CHECK(edit_set_harmony(2, SEQ_HARMONY_ROOT) && edit_set_harmony(SEQ_NONE, SEQ_HARMONY_ON) && edit_song()->sections[2].harmony == SEQ_HARMONY_ROOT && edit_song()->sections[3].harmony == SEQ_HARMONY_ON, "all but one");
+    CHECK(edit_set_harmony(SEQ_NONE, SEQ_HARMONY_OFF) && edit_song()->sections[2].harmony == 0 && !edit_set_harmony(0, SEQ_HARMONY_MODES), "off");
+    edit_init(NULL); free(m);
+}
+
 static void test_harmony(void)
 {
     /* a chord of a bar, a bass on every beat, drums; two sections of one bar */
@@ -2093,6 +2125,7 @@ int main(void)
 {
     test_clock_join();
     test_harmony();
+    test_harmony_edit();
     test_instruments();
     test_play_fx();
     test_jobs();

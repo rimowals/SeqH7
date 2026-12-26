@@ -32,6 +32,7 @@
 #include "splash.h"
 #include "hands.h"
 #include "inputs.h"
+#include "harms.h"
 #include "projects.h"
 #include "import.h"
 #include <stdarg.h>
@@ -801,7 +802,7 @@ static void test_sections(void)
 
     /* order and type */
     key(0x4A, 0);
-    key(0x30, 0); key(0x30, 0); key(0x30, 0); key(0x2E, 0); SAYS("Intro: position 2");     /* from NAME */
+    for (int i = 0; i < 5; i++) key(0x30, 0); key(0x2E, 0); SAYS("Intro: position 2");     /* from NAME */
     NAMED_AS(0, "Verse"); NAMED_AS(1, "Intro");
     key(0x30, 0); key(0x2E, 0); SAYS("TYPE: it has a fill of its own, set FILL to none first");
     key(0x2F, 0);
@@ -2688,9 +2689,91 @@ static void plug(int device, uint16_t pid, const char *name, const char *serial,
     run(20);
 }
 
-/* ---- SYSTEM / INPUTS ---- */
+/* ---- PARTS / HARMONY and the fields of a section ---- */
 
 static void ctl(int action, int index, int value);
+#define TOP(i) tap(48 + 88 * (i), 80)
+static const seq_rule_t *own_rule(int s, int p) { const seq_song_t *g = app_song(); return g->sections[s].rule[p] ? &g->rules[g->sections[s].rule[p] - 1] : 0; }
+
+static void test_harms(void)
+{
+    int arg;
+    char b[96];
+    n_fingers = 0;
+    app_init_song(mock_song(10)); run(20); ctl(CTL_STOP, 0, 0); run(20);
+    const seq_song_t *g = app_song();
+    int n = g->section_count, parts = g->part_count, on = 0;
+    for (int i = 0; i < n; i++) CHECK(g->sections[i].harmony == 0, "off at first");
+
+    /* SECTIONS: the two fields */
+    tap(136, 450); poll(10); CHECK(ui_hit(100, 160, &arg) == UI_CELL, "SECTIONS");
+    uint8_t s0, p0; sections_selected(&s0, &p0);
+    TOP(3); SAYS("HARMONY: hold to choose from a list, or drag up or down");
+    key(0x57, 0); CHECK(app_song()->sections[s0].harmony == SEQ_HARMONY_ON, "on: %s", app_message()); SAYS("Harmony on, but no part has a rule: PARTS / HARMONY");
+    key(0x57, 0); CHECK(app_song()->sections[s0].harmony == SEQ_HARMONY_ROOT, "root");
+    TOP(4); key(0x56, 0); { seq_rule_t none = { 0 }; seq_chord_t c = seq_source_chord(&app_song()->sections[s0], &none); CHECK(c.root == 11 && c.type == CHORD_MAJ7, "BMaj7: %d %d", c.root, c.type); }
+    seq_chord_t am = { 9, CHORD_MIN7, 7 };
+    seq_engine_set_chord(&am); run(5);
+    hold(48 + 88 * 4, 80, 700); up(); poll(10); CHECK(ui_hit(100, 80, &arg) == UI_MENU_ITEM, "list of chords"); check_screen("harm0-chords"); resync();
+    tap(100, 80); CHECK(app_song()->sections[s0].chord_root == 9 && app_song()->sections[s0].chord_type == CHORD_MIN7 + 1, "as played: %s", app_message());
+    poll(2500); check_screen("harm1-sections"); resync();
+    sections_choose(UI_P_HARMONY, 3); run(5); on = 0; for (int i = 0; i < n; i++) on += app_song()->sections[i].harmony == SEQ_HARMONY_ON;
+    CHECK(on == n - 1 && app_song()->sections[s0].harmony == SEQ_HARMONY_ROOT, "all but the one that has its way: %d", on);
+    sections_undo(-1); run(5); on = 0; for (int i = 0; i < n; i++) on += app_song()->sections[i].harmony != 0; CHECK(on == 1, "one step: %d", on);
+    seq_engine_set_chord(0); run(5); sections_choose(UI_P_CHORD, 0); SAYS("No chord is played: SYSTEM / INPUTS chooses the keyboard");
+
+    /* PARTS / HARMONY */
+    tap(400, 450); tap(750, 274); poll(10); CHECK(ui_hit(100, 130, &arg) == UI_HARM && arg == 0, "HARMONY"); CHECK(harms_section() == -1 && !harms_picks(), "all");
+    poll(2500); check_screen("harm2-off"); resync();
+    tap(750, 374); CHECK(strstr(app_message(), "USUAL: rules for") != 0, "%s", app_message());
+    CHECK(app_song()->parts[0].harm.rule == HARM_BASS && app_song()->parts[1].harm.rule == HARM_MELODY && app_song()->parts[2].harm.rule == HARM_CHORD && app_song()->parts[9].harm.rule == HARM_OFF, "usual");
+    tap(750, 374); SAYS("USUAL: every part but the drums has a rule already");
+    tap(750, 326); SAYS("All sections: harmony on, follows the chord"); CHECK(harms_on(b, sizeof b) == 2, "%s", b);
+    tap(100, 130 + 36); poll(10); CHECK(ui_hit(100, 130, &arg) == UI_HARM, "chosen");
+    tap(100, 130 + 36); poll(10); CHECK(ui_hit(100, 80, &arg) == UI_MENU_ITEM, "again: the list"); check_screen("harm3-rules"); resync(); key(0x29, 0); poll(10);
+    ctl(CTL_KNOB, HARMS_P_RULE, 4); CHECK(app_song()->parts[1].harm.rule == HARM_CHORD, "knob: %d", app_song()->parts[1].harm.rule);
+    ctl(CTL_KNOB, HARMS_P_ROOT, 40); CHECK(app_song()->parts[1].harm.high_root == 12, "B"); ctl(CTL_KNOB, HARMS_P_ROOT, -4); CHECK(app_song()->parts[1].harm.high_root == 11, "Bb");
+    ctl(CTL_KNOB, HARMS_P_HELD, 4); CHECK(app_song()->parts[1].harm.held == HARM_HELD_STOP, "held");
+    ctl(CTL_KNOB, HARMS_P_SOURCE, 8); CHECK(app_song()->parts[1].harm.from_root == 1 && app_song()->parts[1].harm.from_type == CHORD_MAJ7 + 1, "source"); harms_choose(HARMS_P_SOURCE, CHORD_MIN7 + 1); run(5); harms_value(HARMS_P_SOURCE, 1, b, sizeof b); CHECK(!strcmp(b, "C#m7"), "%s", b);
+    /* limits from the keys: silent here */
+    TOP(HARMS_P_LOW); SAYS("LOW NOTE: press a key of the MIDI keyboard"); CHECK(harms_picks(), "waits"); note(48, 90); run(10); poll(10); note(48, 0); run(5); CHECK(app_song()->parts[1].harm.low == 48, "low %d", app_song()->parts[1].harm.low);
+    TOP(HARMS_P_HIGH); note(40, 90); run(10); poll(10); note(40, 0); run(5); CHECK(app_song()->parts[1].harm.low == 40 && app_song()->parts[1].harm.high == 40, "the other one makes room");
+    note(72, 90); run(10); poll(10); note(72, 0); run(5); TOP(HARMS_P_RULE); CHECK(!harms_picks(), "no more");
+    /* only over some chords */
+    harms_choose(HARMS_P_CHORDS, 1); run(5);
+    { seq_chord_t c = { 0, CHORD_MAJ, CHORD_NO_BASS }; const seq_rule_t *r = &app_song()->parts[1].harm; CHECK(harm_plays(r, &c), "C"); c.type = CHORD_7; CHECK(harm_plays(r, &c), "C7"); c.type = CHORD_MIN7; CHECK(!harm_plays(r, &c), "Cm7"); c.type = CHORD_DIM; CHECK(!harm_plays(r, &c), "dim"); }
+    harms_change(HARMS_P_CHORDS, 1, VALUE_KEY); run(5); harms_value(HARMS_P_CHORDS, 1, b, sizeof b); CHECK(!strcmp(b, "minor"), "%s", b);
+    { seq_chord_t c = { 0, CHORD_MAJ, CHORD_NO_BASS }; const seq_rule_t *r = &app_song()->parts[1].harm; CHECK(!harm_plays(r, &c), "C"); c.type = CHORD_MIN; CHECK(harm_plays(r, &c), "Cm"); c.type = CHORD_SUS2; CHECK(!harm_plays(r, &c), "sus2"); }
+
+    /* a section with a rule of its own */
+    TOP(HARMS_P_SECTION); key(0x57, 0); poll(10); CHECK(harms_section() >= 0, "a section"); int s = harms_section();
+    CHECK(!own_rule(s, 1), "none yet"); harms_choose(HARMS_P_RULE, 1 + HARM_ARPEGGIO); run(5);
+    CHECK(own_rule(s, 1) && own_rule(s, 1)->rule == HARM_ARPEGGIO && own_rule(s, 1)->low == 40 && app_song()->parts[1].harm.rule == HARM_CHORD, "only here, the rest as the part");
+    poll(2500); check_screen("harm4-section"); resync(); tap(100, 166); poll(10); check_screen("harm5-list"); resync(); key(0x29, 0); poll(10);
+    tap(750, 326); CHECK(app_song()->sections[s].harmony == SEQ_HARMONY_OFF, "%s", app_message()); tap(750, 326); CHECK(app_song()->sections[s].harmony == SEQ_HARMONY_ON, "%s", app_message());
+    parts_select(2); run(5); harms_choose(HARMS_P_RULE, 1 + HARM_ARPEGGIO); run(5); CHECK(app_song()->rule_count == 2, "%d rules", app_song()->rule_count);
+    parts_select(1); run(5); key(0x4C, 0); run(5); CHECK(!own_rule(s, 1) && app_song()->rule_count == 1 && own_rule(s, 2)->rule == HARM_ARPEGGIO && own_rule(s, 2)->low == 0, "as the part; the other one keeps its own");
+    harms_choose(HARMS_P_SECTION, 0); run(5); harms_where(2, b, sizeof b); CHECK(harms_section() == -1 && !strcmp(b, "other in 1"), "%s", b);
+    poll(2500); check_screen("harm6-all"); resync();
+    CHECK(app_song()->part_count == parts, "parts"); parts_select(1); run(5); key(0x4C, 0); run(5); CHECK(app_song()->parts[1].harm.rule == HARM_OFF && app_song()->parts[1].harm.low == 0, "Delete: off"); tap(576, 450); run(5); CHECK(app_song()->parts[1].harm.low == 40, "UNDO: %s", app_message());
+
+    /* it is heard: the chord moves the bass while it plays */
+    seq_chord_t f = { 5, CHORD_MAJ, CHORD_NO_BASS };
+    seq_engine_request_start(); run(50); seq_engine_set_chord(&f); run(400);
+    /* any touches, with and without a chord, while it plays */
+    for (int r = 0; r < 900; r++) {
+        int x = rand() % 800, y = 50 + rand() % 350;
+        if (rand() % 4 == 0) { hold(x, y, 700); up(); } else if (rand() % 4 == 0) ctl(CTL_KNOB, rand() % 8, rand() % 41 - 20); else tap(x, y);
+        if (r % 5 == 0) { seq_chord_t c = { (uint8_t)(rand() % 12), (uint8_t)(rand() % CHORD_TYPES), CHORD_NO_BASS }; seq_engine_set_chord(&c); }
+        poll(5);
+        CHECK(seq_song_validate(app_song(), 0) == SEQ_OK, "valid");
+        if (ui_hit(100, 130, &arg) != UI_HARM && r % 3 == 0) { key(0x29, 0); key(0x29, 0); tap(400, 450); tap(750, 274); }
+    }
+    check_screen("harm7-random"); resync();
+    ctl(CTL_STOP, 0, 0); run(20); seq_engine_set_chord(0); app_init_song(mock_song(10)); run(20);
+}
+
+/* ---- SYSTEM / INPUTS ---- */
 
 static void press(uint8_t device, int n, ...)          /* these keys, longer than the fingers need, then none */
 {
@@ -3496,6 +3579,7 @@ int main(int argc, char **argv)
     test_mixer();
     test_hands();
     test_inputs();
+    test_harms();
     test_import();
     test_import_style();
     test_splash();

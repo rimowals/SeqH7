@@ -21,13 +21,13 @@
 #define UI_SECTION_ROWS_BAR 4       /* the same with the bar CHAIN under it */
 #define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT, UI_SCREEN_MIXER, UI_SCREEN_HANDS, UI_SCREEN_INPUTS } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT, UI_SCREEN_MIXER, UI_SCREEN_HANDS, UI_SCREEN_INPUTS, UI_SCREEN_HARMONY } ui_screen_t;
 
 #define UI_CHAIN_TILES 40           /* SONG / CHAIN: 5 rows of 8 steps */
 
 /* The fields over the table of sections. */
 typedef enum {
-    UI_P_NAME = 0, UI_P_LENGTH, UI_P_FILL, UI_P_TRANSP, UI_P_INIT, UI_P_POSITION, UI_P_TYPE, UI_P_HOTKEY, UI_PARAMS
+    UI_P_NAME = 0, UI_P_LENGTH, UI_P_FILL, UI_P_HARMONY, UI_P_CHORD, UI_P_POSITION, UI_P_TYPE, UI_P_HOTKEY, UI_PARAMS
 } ui_param_t;
 
 /* The first 8 are the same row on PARTS, ui_init_row the one on INIT. */
@@ -255,6 +255,8 @@ typedef enum {
     UI_MIX,                         /* arg: 0..7 in the bank */
     UI_MIX_MUTE,                    /* the same */
     UI_MIX_OP,                      /* arg: 0 parameter of the knobs, 1 RESET */
+    UI_HARM,                        /* PARTS / HARMONY, arg: 0..7 in the bank */
+    UI_HARM_OP,                     /* arg: 0 harmony on, off, 1 USUAL */
     UI_HAND,                        /* PLAY: arg 0..3 = R1..R4, 4 = their screen */
     UI_HAND_CARD,                   /* RIGHT HAND: arg 0..3 */
     UI_HAND_OP,                     /* arg: 0 PART, 1 on or off, 2 CLEAR */
