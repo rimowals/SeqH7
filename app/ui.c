@@ -349,7 +349,7 @@ static void z_part_bank(int i)
 /* ---- SYSTEM / FILES ------------------------------------------------------------------- */
 
 const char *const ui_file_action_name[UI_FILE_ACTIONS] = {
-    "OPEN", "SAVE", "SAVE AS", "NEW", "IMPORT…", "EXPORT…", "RENAME…", "COPY", "DELETE…"
+    "OPEN", "SAVE", "SAVE AS…", "NEW", "IMPORT…", "EXPORT…", "RENAME…", "COPY", "DELETE…"
 };
 const char *const ui_view_name[6] = { "FILES", "METRONOME", "MIDI/SYNC", "MAPPING", "DEVICES", "INFO" };
 
@@ -423,7 +423,7 @@ static void z_file_action(int i)
         gfx_text(x + 42, y + 18, 16, C_BLACK, GFX_CENTER, 0, ui_file_action_name[i]);
         return;
     }
-    bool on = i == UI_NEW || i == UI_IMPORT ? i == UI_NEW || m->card == STORAGE_READY : i == UI_DELETE && m->midi ? false : i == UI_NEW || i == UI_OPEN || i == UI_DELETE ? file : (i == UI_SAVE || i == UI_SAVE_AS) && m->card == STORAGE_READY;
+    bool on = i == UI_NEW || i == UI_IMPORT ? i == UI_NEW || m->card == STORAGE_READY : (i == UI_DELETE || i == UI_RENAME || i == UI_COPY) && m->midi ? false : i == UI_OPEN || i == UI_DELETE || i == UI_RENAME || i == UI_COPY ? file : (i == UI_SAVE || i == UI_SAVE_AS) && m->card == STORAGE_READY;
     uint16_t c = !on ? C_EMPTY : i == UI_DELETE ? C_RED : C_WHITE;
     gfx_frame(x, y, 84, 52, 2, !on ? C_PANEL2 : i == UI_DELETE ? C_RED : C_DIM);
     gfx_text(x + 42, y + 18, 16, c, GFX_CENTER, 0, i == UI_OPEN && m->midi ? "LOOK IN" : ui_file_action_name[i]);

@@ -42,6 +42,7 @@ void edit_join(bool on);
 bool    edit_set_bars(uint8_t section, uint8_t bars);
 bool    edit_set_fill(uint8_t section, uint8_t fill);           /* SEQ_NONE = no fill */
 bool    edit_set_is_fill(uint8_t section, bool fill);
+bool    edit_set_section_name(uint8_t section, const char *name);
 bool    edit_move(uint8_t section, uint8_t to);                 /* to the place of section `to` */
 uint8_t edit_new_section(uint8_t after);                        /* SEQ_NONE = after the last */
 uint8_t edit_new_fill(uint8_t section);     /* and gives it to `section` if that has none */

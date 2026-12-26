@@ -5,6 +5,7 @@
 #include "song.h"
 #include "app_priv.h"
 #include "song_edit.h"
+#include "typing.h"
 #include "board.h"
 #include <stdio.h>
 #include <string.h>
@@ -327,7 +328,7 @@ void sections_param(int p)
 {
     param = p;
     switch (p) {
-    case UI_P_NAME:   app_say("NAME: Coming soon"); break;
+    case UI_P_NAME:   app_say("NAME: tap to type it, hold to choose from a list"); break;
     case UI_P_TRANSP: app_say("TRANSPOSE: Coming soon"); break;
     case UI_P_INIT:   app_say("INIT: Coming soon"); break;
     case UI_P_HOTKEY: app_say("The F key follows POSITION"); break;
@@ -341,10 +342,10 @@ void sections_param(int p)
 
 void sections_next_param(int dir)
 {
-    static const int usable[4] = { UI_P_LENGTH, UI_P_FILL, UI_P_POSITION, UI_P_TYPE };
+    static const int usable[5] = { UI_P_NAME, UI_P_LENGTH, UI_P_FILL, UI_P_POSITION, UI_P_TYPE };
     int k = 0;
-    while (k < 3 && usable[k] < param) k++;
-    param = usable[(k + 4 + dir) % 4];
+    while (k < 4 && usable[k] < param) k++;
+    param = usable[(k + 5 + dir) % 5];
 }
 
 static void change_length(int d)
@@ -413,10 +414,37 @@ static bool used_as_fill(uint8_t s)
     return false;
 }
 
-/* TYPE: section, fill. FILL: none, every fill, a new one. */
+static const char *const names[] = {
+    "Intro", "Verse", "Pre-chorus", "Chorus", "Bridge", "Solo", "Break", "Interlude", "Build", "Drop", "Outro", "Ending"
+};
+
+static uint8_t typed_for;
+
+static void rename_to(const char *text)
+{
+    if (typed_for >= app_song()->section_count) return;
+    if (strcmp(text, seq_section_name(app_song(), typed_for)) != 0) {
+        if (!edit_set_section_name(typed_for, text)) { failed("NAME"); return; }
+        app_edited();
+    }
+    app_say("%s %d: %s", seq_section_is_fill(app_song(), typed_for) ? "Fill" : "Section",
+            seq_section_is_fill(app_song(), typed_for) ? row_of(typed_for) - seq_slot_count(app_song()) + 1 : row_of(typed_for) + 1,
+            seq_section_name(app_song(), typed_for));
+}
+
+void sections_rename(void)
+{
+    last.param = -1;                            /* its own undo step */
+    param = UI_P_NAME;
+    typed_for = sel;
+    typing_open(seq_section_is_fill(app_song(), sel) ? "Name of the fill" : "Name of the section", name(), EDIT_NAME_BYTES, rename_to);
+}
+
+/* NAME: usual ones. TYPE: section, fill. FILL: none, every fill, a new one. */
 int sections_choices(int p)
 {
     const seq_song_t *s = app_song();
+    if (p == UI_P_NAME) return (int)(sizeof names / sizeof names[0]);
     if (p == UI_P_TYPE) return 2;
     if (p != UI_P_FILL) return 0;
     if (seq_section_is_fill(s, sel)) { app_say("A fill has no fill of its own"); return 0; }
@@ -429,6 +457,11 @@ void sections_choice(int p, int i, ui_menu_item_t *item)
     const seq_section_t *sec = &s->sections[sel];
     bool is = seq_section_is_fill(s, sel);
     memset(item, 0, sizeof *item);
+    if (p == UI_P_NAME) {
+        item->name = names[i];
+        item->now = strcmp(names[i], name()) == 0;
+        return;
+    }
     if (p == UI_P_TYPE) {
         item->name = i ? "fill" : "section";
         item->now = is == (i == 1);
@@ -453,7 +486,10 @@ void sections_choose(int p, int i)
     const seq_song_t *before = app_song();
     param = p;
     last.param = -1;                            /* its own undo step */
-    if (p == UI_P_TYPE) {
+    if (p == UI_P_NAME) {
+        typed_for = sel;
+        rename_to(names[i]);
+    } else if (p == UI_P_TYPE) {
         change_type(i ? 1 : -1);
     } else if (i > 0 && i == sections_choices(p) - 1) {
         uint8_t f = edit_new_fill(sel);
@@ -480,7 +516,7 @@ void sections_choose(int p, int i)
 const char *sections_choice_title(int p)
 {
     static char t[EDIT_NAME_BYTES + 12u];
-    snprintf(t, sizeof t, "%s of %s", p == UI_P_TYPE ? "TYPE" : "FILL", name());
+    snprintf(t, sizeof t, "%s of %s", p == UI_P_NAME ? "NAME" : p == UI_P_TYPE ? "TYPE" : "FILL", name());
     return t;
 }
 

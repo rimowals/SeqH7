@@ -444,7 +444,8 @@ static bool card_ready(const char *what)
     return false;
 }
 
-static void save_project(bool as_new)
+/* as: another name for it, NULL = the one it has */
+static void save_project(const char *as)
 {
     static seq_song_t copy;                 /* the song with the mutes set now */
     project_settings_t set;
@@ -458,8 +459,9 @@ static void save_project(bool as_new)
     seq_engine_get_click(&set.click);
 
     /* a project that is not a file yet never replaces one that is */
-    if (saved && !as_new) strcpy(name, project);
-    else                  projects_free_name(project, saved, name);
+    if (as)         strcpy(name, as);
+    else if (saved) strcpy(name, project);
+    else            projects_free_name(project, false, name);
     copy.name = name;
     const char *error = projects_save(name, &copy, &set);
     if (error) {
@@ -473,6 +475,81 @@ static void save_project(bool as_new)
     projects_set_last(project);
     read_list(project);
     say("Saved: %s", project);
+}
+
+static char old_name[PROJECT_NAME_BYTES];      /* the file RENAME is for */
+
+static void type_file_name(const char *title, const char *text, void (*done)(const char *))
+{
+    typing_open(title, text, PROJECT_NAME_BYTES, done);
+}
+
+/* false: the name is taken, another one is typed */
+static bool new_name(const char *text, char name[PROJECT_NAME_BYTES], void (*done)(const char *))
+{
+    char t[PROJECT_NAME_BYTES + 32u];
+    projects_clean_name(text, name);
+    if (!projects_exists(name)) return true;
+    snprintf(t, sizeof t, "There is a project %.30s, another name:", name);
+    type_file_name(t, name, done);
+    return false;
+}
+
+static void save_as_done(const char *text)
+{
+    char name[PROJECT_NAME_BYTES];
+    if (opening || !card_ready("SAVE AS") || !new_name(text, name, save_as_done)) return;
+    save_project(name);
+}
+
+static void save_as(void)
+{
+    char name[PROJECT_NAME_BYTES];
+    if (opening || !card_ready("SAVE AS")) return;
+    projects_free_name(project, saved, name);
+    type_file_name("Save as a new project, its name", name, save_as_done);
+}
+
+static void rename_done(const char *text)
+{
+    char name[PROJECT_NAME_BYTES], last[PROJECT_NAME_BYTES];
+    if (opening || !card_ready("RENAME")) return;
+    projects_clean_name(text, name);
+    if (strcmp(name, old_name) == 0) return;
+    if (!projects_same_name(name, old_name) && !new_name(text, name, rename_done)) return;
+    const char *error = projects_rename(old_name, name);
+    if (error) {
+        read_list(old_name);
+        failed("RENAME", error);
+        return;
+    }
+    if (projects_last(last) && strcmp(last, old_name) == 0) projects_set_last(name);
+    if (saved && strcmp(project, old_name) == 0) strcpy(project, name);     /* the one that is open */
+    read_list(name);
+    say("Renamed: %s", name);
+}
+
+static void rename_file(void)
+{
+    const projects_entry_t *e = projects_entry(file_sel);
+    if (opening || !card_ready("RENAME")) return;
+    if (e == 0) { say("RENAME: no project chosen"); return; }
+    snprintf(old_name, sizeof old_name, "%s", e->name);
+    type_file_name("New name of the project", old_name, rename_done);
+}
+
+static void copy_file(void)
+{
+    const projects_entry_t *e = projects_entry(file_sel);
+    char from[PROJECT_NAME_BYTES], to[PROJECT_NAME_BYTES];
+    if (opening || !card_ready("COPY")) return;
+    if (e == 0) { say("COPY: no project chosen"); return; }
+    snprintf(from, sizeof from, "%s", e->name);
+    projects_free_name(from, true, to);
+    const char *error = projects_copy(from, to);
+    read_list(error ? from : to);
+    if (error) failed("COPY", error);
+    else       say("Copied: %s", to);
 }
 
 static void open_project(const char *name)
@@ -711,8 +788,10 @@ static void file_action(int a)
     switch (a) {
     case UI_OPEN:    if (midi_files) look_in(); else ask_open(); break;
     case UI_IMPORT:  show_midi_files(!midi_files); break;
-    case UI_SAVE:    save_project(false); break;
-    case UI_SAVE_AS: save_project(true); break;
+    case UI_SAVE:    save_project(NULL); break;
+    case UI_SAVE_AS: save_as(); break;
+    case UI_RENAME:  if (midi_files) say("RENAME is only for projects"); else rename_file(); break;
+    case UI_COPY:    if (midi_files) say("COPY is only for projects"); else copy_file(); break;
     case UI_DELETE:  if (midi_files) say("DELETE is only for projects"); else ask_delete(); break;
     case UI_NEW:     ask_new(); break;
     default:         say("%s: Coming soon", ui_file_action_name[a]); break;
@@ -906,7 +985,7 @@ static bool open_choices(int param)
         if (choice_count == 0) return false;
         song_param(param);
     } else {
-        if (param != UI_P_TYPE && param != UI_P_FILL) return false;
+        if (param != UI_P_NAME && param != UI_P_TYPE && param != UI_P_FILL) return false;
         sections_param(param);
         choice_count = sections_choices(param);
         if (choice_count == 0) return true;
@@ -983,9 +1062,9 @@ static void menu_do(int i)
         else if (pattern_menu[i].op == OP_NEW_PART) pattern_new_part();
         else                                        sections_do(pattern_menu[i].op);
     } else if (i == 0) {
-        save_project(false);
+        save_project(NULL);
     } else if (i == 1) {
-        save_project(true);
+        save_as();
     } else if (i == 2) {
         show_tab(5);
     } else if (i == 3) {
@@ -1453,7 +1532,7 @@ void app_command(const struct ctl_cmd *cmd)
     case CTL_CLICK_OUTPUT:  cycle_click_output(); break;
     case CTL_TAB:           show_tab(cmd->value); break;
     case CTL_BACK:          back(); break;
-    case CTL_SAVE:          if (ask == ASK_NOTHING) save_project(false); break;
+    case CTL_SAVE:          if (ask == ASK_NOTHING) save_project(NULL); break;
     case CTL_UNDO:          undo(-1); break;
     case CTL_REDO:          undo(1); break;
     case CTL_MENU:          toggle_menu(); break;
@@ -1535,7 +1614,7 @@ static void on_tap(ui_target_t target, int arg)
     case UI_TRACK:        touch_point(&x, &y); if (tracks_tap(arg, x)) screen = UI_SCREEN_PATTERN; break;
     case UI_CONTROL:      touch_point(&x, &y); control_tap(arg, x); break;
     case UI_SONG_OP:      if (arg) { if (on_tracks()) leave_tracks(true); else if (on_control()) { if (control_has()) control_delete(); else (void)control_add(); } else song_add(); } else if (song_start()) transport(true); break;
-    case UI_PARAM:        if (on_parts()) { if (part_field(arg) == UI_PP_NAME) parts_rename(); else parts_param(part_field(arg)); } else if (on_devices()) devices_param(arg); else if (on_import()) import_param(arg); else if (on_pattern()) pattern_param(arg); else if (on_tracks()) tracks_param(arg); else if (on_control()) control_param(arg); else if (on_song()) song_param(arg); else sections_param(arg); break;
+    case UI_PARAM:        if (on_parts()) { if (part_field(arg) == UI_PP_NAME) parts_rename(); else parts_param(part_field(arg)); } else if (on_devices()) devices_param(arg); else if (on_import()) import_param(arg); else if (on_pattern()) pattern_param(arg); else if (on_tracks()) tracks_param(arg); else if (on_control()) control_param(arg); else if (on_song()) song_param(arg); else if (arg == UI_P_NAME) sections_rename(); else sections_param(arg); break;
     case UI_PATTERN_VIEW: pattern_view(arg); break;
     case UI_RULER:        pattern_page(arg < UI_ROLL_COLUMNS / 2 ? -1 : 1); break;
     case UI_ROLL:

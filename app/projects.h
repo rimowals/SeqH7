@@ -51,6 +51,15 @@ void projects_use(void);
 
 bool projects_delete(const char *name);
 
+/* The file under another name; `to` made by projects_clean_name() or projects_free_name().
+ * NULL = done, otherwise what went wrong. A power loss leaves the old file, or both. */
+const char *projects_copy(const char *from, const char *to);
+const char *projects_rename(const char *from, const char *to);
+bool projects_exists(const char *name);     /* on the card, which takes capital letters like small ones */
+bool projects_same_name(const char *a, const char *b);
+
+void projects_clean_name(const char *name, char out[PROJECT_NAME_BYTES]);   /* without what a file name cannot have */
+
 /* A name for a new file: `name` made legal, with a number when it is taken
  * ("Bossa 01" -> "Bossa 02", "Demo" -> "Demo 01"). always = also when free. */
 void projects_free_name(const char *name, bool always, char out[PROJECT_NAME_BYTES]);

@@ -44,6 +44,7 @@ int  sections_choices(int param);
 void sections_choice(int param, int i, ui_menu_item_t *item);
 void sections_choose(int param, int i);
 const char *sections_choice_title(int param);
+void sections_rename(void);                 /* type the name of the chosen section */
 typedef enum { VALUE_KEY = 0, VALUE_KNOB, VALUE_DRAG } value_source_t;
 void sections_change(int param, int steps, value_source_t from);    /* param -1: the chosen one */
 

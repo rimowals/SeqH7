@@ -191,18 +191,17 @@ int projects_find(const char *name)
     return -1;
 }
 
+bool projects_same_name(const char *a, const char *b) { return compare(a, b) == 0; }
+
 /* ---- save and open --------------------------------------------------------------- */
 
-const char *projects_save(const char *name, const seq_song_t *song, const project_settings_t *set)
+/* mem->file becomes the project `name`: written beside the old version and read back first. */
+static const char *put_file(const char *name, size_t n)
 {
     char sq7[STORAGE_PATH_BYTES], bak[STORAGE_PATH_BYTES], tmp[STORAGE_PATH_BYTES];
-    if (mem == 0) return "no memory";
     with_ext(sq7, name, EXT);
     with_ext(bak, name, EXT_BAK);
     with_ext(tmp, name, EXT_TMP);
-
-    size_t n = project_write(song, set, mem->file, PROJECT_MAX_FILE);
-    if (n == 0u) return "project too big";
     if (!storage_write(tmp, mem->file, (uint32_t)n)) {
         (void)storage_remove(tmp);
         return "card error or card full";
@@ -214,6 +213,42 @@ const char *projects_save(const char *name, const seq_song_t *song, const projec
     if (storage_exists(sq7) && (!storage_remove(bak) || !storage_rename(sq7, bak))) return "card error";
     if (!storage_rename(tmp, sq7)) return "card error";
     return 0;
+}
+
+const char *projects_save(const char *name, const seq_song_t *song, const project_settings_t *set)
+{
+    if (mem == 0) return "no memory";
+    size_t n = project_write(song, set, mem->file, PROJECT_MAX_FILE);
+    return n == 0u ? "project too big" : put_file(name, n);
+}
+
+const char *projects_copy(const char *from, const char *to)
+{
+    char f[STORAGE_PATH_BYTES];
+    if (mem == 0) return "no memory";
+    if (projects_exists(to)) return "there is one of this name";
+    int32_t n = storage_read(with_ext(f, from, EXT), mem->file, PROJECT_MAX_FILE);
+    return n <= 0 ? "cannot read the file" : put_file(to, (size_t)n);
+}
+
+/* A copy, then the old one goes: a rename cut by a power loss could leave two names on one file. */
+const char *projects_rename(const char *from, const char *to)
+{
+    char a[STORAGE_PATH_BYTES], b[STORAGE_PATH_BYTES];
+    if (projects_same_name(from, to)) {         /* only capital letters: the same file for the card */
+        if (strcmp(from, to) == 0) return 0;
+        if (!storage_rename(with_ext(a, from, EXT), with_ext(b, to, EXT))) return "card error";
+        if (storage_exists(with_ext(a, from, EXT_BAK))) (void)storage_rename(a, with_ext(b, to, EXT_BAK));
+        return 0;
+    }
+    const char *error = projects_copy(from, to);
+    if (error) return error;
+    int32_t n = storage_read(with_ext(a, from, EXT_BAK), mem->file, PROJECT_MAX_FILE);
+    if (n > 0 && !storage_write(with_ext(b, to, EXT_BAK), mem->file, (uint32_t)n)) {
+        (void)storage_remove(b);
+        return "card error or card full";      /* the old one stays with its backup */
+    }
+    return projects_delete(from) ? 0 : "card error";
 }
 
 const seq_song_t *projects_load(const char *name, project_settings_t *set, const char **error)
@@ -273,29 +308,36 @@ bool projects_delete(const char *name)
 
 /* ---- names ------------------------------------------------------------------------- */
 
-static bool taken(const char *name)
+bool projects_exists(const char *name)
 {
     char f[STORAGE_PATH_BYTES];
     return storage_exists(with_ext(f, name, EXT));
 }
 
+void projects_clean_name(const char *name, char out[PROJECT_NAME_BYTES])
+{
+    size_t n = 0u;
+    while (*name == ' ') name++;
+    for (; *name && n < PROJECT_NAME_BYTES - 1u; name++) {
+        bool bad = (uint8_t)*name < 0x20u || strchr("\\/:*?\"<>|", *name) || (n == 0u && *name == '.');      /* .X is hidden */
+        out[n++] = bad ? '-' : *name;
+    }
+    if (*name) while (n > 0u && ((uint8_t)*name & 0xC0u) == 0x80u) { n--; name--; }      /* not a part of a character */
+    while (n > 0u && (out[n - 1u] == ' ' || out[n - 1u] == '.')) n--;
+    out[n] = 0;
+    if (n == 0u) strcpy(out, "Project");
+}
+
 void projects_free_name(const char *name, bool always, char out[PROJECT_NAME_BYTES])
 {
     char base[PROJECT_NAME_BYTES];
-    size_t n = 0u;
-    for (const char *s = name; *s && n < sizeof base - 1u; s++) {
-        base[n++] = (uint8_t)*s < 0x20u || strchr("\\/:*?\"<>|", *s) ? '-' : *s;
-    }
-    while (n > 0u && (base[n - 1u] == ' ' || base[n - 1u] == '.')) n--;
-    base[n] = 0;
-    if (n == 0u) strcpy(base, "Project");
+    projects_clean_name(name, base);
     strcpy(out, base);
-    if (!always && !taken(out)) return;
+    if (!always && !projects_exists(out)) return;
 
     /* a number of one or two digits after a space counts on */
     unsigned num = 0u;
-    n = strlen(base);
-    size_t d = n;
+    size_t n = strlen(base), d = n;
     while (d > 0u && n - d < 2u && base[d - 1u] >= '0' && base[d - 1u] <= '9') d--;
     if (d < n && d > 1u && base[d - 1u] == ' ') {
         for (size_t i = d; i < n; i++) num = num * 10u + (unsigned)(base[i] - '0');
@@ -309,7 +351,7 @@ void projects_free_name(const char *name, bool always, char out[PROJECT_NAME_BYT
     do {
         num++;
         snprintf(out, PROJECT_NAME_BYTES, "%.*s %02u", (int)PROJECT_NAME_BYTES - 5, base, num % 1000u);
-    } while (taken(out) && num < 999u);
+    } while (projects_exists(out) && num < 999u);
 }
 
 bool projects_last(char name[PROJECT_NAME_BYTES])
