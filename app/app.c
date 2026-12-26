@@ -309,12 +309,20 @@ static void start_waiting(void)
     if (!st.running && !opening) transport(true);
 }
 
-static void section_button(int button)          /* 0..7 in the bank */
+/* PLAY shows two banks: the place on the screen as a slot, as a part */
+static uint8_t shown_slot(int i) { return (uint8_t)(section_bank / 2u * UI_PLAY_ITEMS + (unsigned)i); }
+static uint8_t shown_part(int i) { return (uint8_t)(part_bank / 2u * UI_PLAY_ITEMS + (unsigned)i); }
+
+static void request_slot(uint8_t slot)
 {
-    uint8_t slot = (uint8_t)(section_bank * CTL_BANK_SIZE + (unsigned)button);
     uint8_t s = seq_slot_section(song, slot);
     if (s == SEQ_NONE) say("Section %u is empty", slot + 1u);
     else               request_section(s);
+}
+
+static void section_button(int button)          /* 0..7 in the bank */
+{
+    request_slot((uint8_t)(section_bank * CTL_BANK_SIZE + (unsigned)button));
 }
 
 /* previous / next section, counted from the one already requested */
@@ -336,6 +344,25 @@ static void step_section_bank(int dir)
     section_bank = (uint8_t)((section_bank + used + dir) % used);
     unsigned from = section_bank * CTL_BANK_SIZE + 1u;
     say("Sections %u–%u", from, from + CTL_BANK_SIZE - 1u);
+}
+
+/* PLAY: the next or the previous 16 */
+static void step_section_page(int dir)
+{
+    int pages = (seq_slot_count(song) + UI_PLAY_ITEMS - 1) / UI_PLAY_ITEMS;
+    if (pages > 1) section_bank = (uint8_t)((section_bank / 2 + pages + dir) % pages * 2);
+    step_section_bank(0);
+}
+
+/* PLAY: a row for the keys, or, when it has them already, the next 16 */
+static void tap_section_bank(int row)
+{
+    uint8_t bank = (uint8_t)(section_bank / 2u * 2u + (unsigned)row);
+    unsigned from = bank * CTL_BANK_SIZE;
+    if (bank == section_bank) { step_section_page(1); return; }
+    if (from >= seq_slot_count(song)) { say("Sections %u–%u are empty", from + 1u, from + CTL_BANK_SIZE); return; }
+    section_bank = bank;
+    step_section_bank(0);
 }
 
 static void set_part_bank(int bank)
@@ -1776,8 +1803,8 @@ static bool on_down(ui_target_t target, int arg)
         return false;                       /* a tap, a hold or a swipe is still possible */
     }
     if (!seq_engine_running()) return false;
-    if (target == UI_SECTION) { section_button(arg); return true; }
-    if (target == UI_PART)    { mute_part((uint8_t)arg); return true; }
+    if (target == UI_SECTION) { request_slot(shown_slot(arg)); return true; }
+    if (target == UI_PART)    { mute_part(shown_part(arg)); return true; }
     if (target == UI_HAND && arg < (int)SEQ_HANDS && hands_has(arg)) { hands_toggle(arg); return true; }
     return false;
 }
@@ -1798,13 +1825,16 @@ static void on_tap(ui_target_t target, int arg)
     case UI_TYPE:         typing_tap(arg); break;
     case UI_NEXT:         cancel_request(); break;
     case UI_FILL:         request_fill(); break;
-    case UI_SECTION:      section_button(arg); break;
-    case UI_SECTION_BANK: step_section_bank(1); break;
-    case UI_PART:         mute_part((uint8_t)arg); break;
+    case UI_SECTION:      request_slot(shown_slot(arg)); break;
+    case UI_SECTION_BANK: tap_section_bank(arg); break;
+    case UI_PART:         mute_part(shown_part(arg)); break;
     case UI_HAND:         if (arg >= (int)SEQ_HANDS) open_hands(-1); else if (hands_has(arg)) hands_toggle(arg); else open_hands(arg); break;
     case UI_HAND_CARD:    if (hands_has(arg)) hands_tap(arg); else open_hands(arg); break;
     case UI_HAND_OP:      if (arg == 0) (void)open_choices(HANDS_P_PART); else if (arg == 1) hands_toggle(hands_selected()); else hands_clear(); break;
-    case UI_PART_BANK:    set_part_bank(arg); break;
+    case UI_PART_BANK:                              /* as tap_section_bank() */
+        arg += part_bank / 2 * 2;
+        set_part_bank(arg == part_bank ? (part_bank / 2 + 1) * 2 : arg);
+        break;
     case UI_TAB:
         if (arg < 6)       show_tab(arg);
         else if (arg == 6) undo(-1);
@@ -1923,9 +1953,9 @@ static bool on_hold(ui_target_t target, int arg)
     case UI_STEP:         pattern_step_accent(arg); return true;
     case UI_LIST_ROW:     if (!pattern_list_tap(arg, -1)) return false; toggle_menu(); return true;
     case UI_LIST_BUTTON:  if (arg >= 2) return false; pattern_list_end(arg ? 1 : -1); return true;
-    case UI_SECTION_BANK: step_section_bank(-1); return true;
+    case UI_SECTION_BANK: step_section_page(-1); return true;
     case UI_SECTION:
-        sections_select(seq_slot_section(song, (uint8_t)(section_bank * CTL_BANK_SIZE + (unsigned)arg)));
+        sections_select(seq_slot_section(song, shown_slot(arg)));
         show_tab(1);
         return true;
     case UI_MIX:          parts_select((uint8_t)(part_bank * 8 + arg)); mixer_focus(true); toggle_menu(); return true;
@@ -1970,7 +2000,7 @@ static bool on_hold(ui_target_t target, int arg)
         inputs_select(inputs_first() + arg);
         (void)open_choices(INPUTS_P_METHOD);
         return true;
-    case UI_PART:         show_tab(4); if (arg < song->part_count) parts_select((uint8_t)arg); return true;
+    case UI_PART:         arg = shown_part(arg); show_tab(4); if (arg < song->part_count) parts_select((uint8_t)arg); return true;
     case UI_HARM:
         if (part_bank * 8 + arg >= song->part_count) return false;
         parts_select((uint8_t)(part_bank * 8 + arg));

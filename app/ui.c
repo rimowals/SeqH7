@@ -260,8 +260,8 @@ static void z_fill(int arg)
 static void z_section(int i)
 {
     char b[16];
-    int x = col(i), y = 142;
-    uint8_t slot = (uint8_t)(m->section_bank * 8u + (unsigned)i);
+    int x = col(i % 8), y = 142 + 64 * (i / 8);
+    uint8_t slot = (uint8_t)(m->section_bank / 2u * 16u + (unsigned)i);
     uint8_t s = seq_slot_section(m->song, slot);
     snprintf(b, sizeof b, "%u", slot + 1u);
     if (s == SEQ_NONE) {
@@ -290,27 +290,32 @@ static void z_section(int i)
     else if (sec->fill != SEQ_NONE)    gfx_text(x + 4, y + 42, 16, lit ? C_BLACK : C_VIOLET, GFX_LEFT, 0, "F");
 }
 
-static void z_section_bank(int arg)
+/* one for each row; cyan: the keys and the controller play this one */
+static void z_section_bank(int row)
 {
-    (void)arg;
     char b[16];
-    unsigned from = m->section_bank * 8u + 1u;
+    int y = 142 + 64 * row;
+    unsigned bank = m->section_bank / 2u * 2u + (unsigned)row, from = bank * 8u + 1u;
     unsigned used = (seq_slot_count(m->song) + 7u) / 8u;
-    gfx_rect(708, 142, 84, 60, C_PANEL1);
-    gfx_text(750, 148, 16, C_DIM, GFX_CENTER, 0, "SECTIONS");
+    bool on = bank == m->section_bank;
+    if (on) gfx_frame(708, y, 84, 60, 2, C_CYAN);
+    else    gfx_rect(708, y, 84, 60, C_PANEL1);
+    gfx_text(750, y + 6, 16, on ? C_CYAN : C_DIM, GFX_CENTER, 0, "SECTIONS");
     snprintf(b, sizeof b, "%u–%u", from, from + 7u);
-    gfx_text(750, 168, 16, C_WHITE, GFX_CENTER, 0, b);
+    gfx_text(750, y + 26, 16, on ? C_CYAN : bank < used ? C_WHITE : C_EMPTY, GFX_CENTER, 0, b);
+    if (used <= 2u) return;                         /* all of them are on the screen */
     for (unsigned i = 0; i < 8u; i++) {
-        gfx_rect(715 + (int)i * 9, 190, 7, 6, i == m->section_bank ? C_WHITE : i < used ? C_EMPTY : C_PANEL2);
+        gfx_rect(715 + (int)i * 9, y + 48, 7, 6, i == m->section_bank ? C_WHITE : i < used ? C_EMPTY : C_PANEL2);
     }
 }
 
 /* ---- parts --------------------------------------------------------------------------- */
 
-static void z_part(int p)
+static void z_part(int i)
 {
     char b[12];
-    int x = col(p % 8), y = 210 + UI_PART_H * (p / 8);
+    int x = col(i % 8), y = 278 + UI_PART_H * (i / 8);
+    int p = m->part_bank / 2 * UI_PLAY_ITEMS + i;
     bool sel = p == m->sel_part;                /* the one that is edited, recorded and played on the keyboard */
     snprintf(b, sizeof b, "%d", p + 1);
     if (p >= m->song->part_count) {
@@ -356,11 +361,12 @@ static void z_part(int p)
 static void z_part_bank(int i)
 {
     static const char *t[4] = { "1–8", "9–16", "17–24", "25–32" };
-    bool on = i == m->part_bank;
-    int y = 210 + UI_PART_H * i;
+    int bank = m->part_bank / 2 * 2 + i;
+    bool on = bank == m->part_bank;
+    int y = 278 + UI_PART_H * i;
     if (on) gfx_frame(708, y, 84, 32, 2, C_CYAN);
     else    gfx_rect(708, y, 84, 32, C_PANEL1);
-    gfx_text(750, y + 8, 16, on ? C_CYAN : C_DIM, GFX_CENTER, 0, t[i]);
+    gfx_text(750, y + 8, 16, on ? C_CYAN : C_DIM, GFX_CENTER, 0, t[bank]);
 }
 
 /* ---- RIGHT HAND ------------------------------------------------------------------------- */
@@ -2351,14 +2357,13 @@ static const zone_t single[] = {
     /* name, counter and bar fields change at different times: separate strips */
     {   4,  56, 226,  60, z_now },       { 230, 56, 126, 60, z_now },     { 4, 116, 352, 24, z_now },
     { 356,  56, 278,  84, z_next },      { 634, 56,  74, 84, z_next },    { 708, 56, 92, 84, z_fill },
-    { 708, 142,  92,  64, z_section_bank },
     {   4, 406, 796,  26, z_ribbon },
 };
 #define N_SINGLE (int)(sizeof single / sizeof single[0])
-#define N_PARTS  (int)SEQ_MAX_PARTS
+#define N_PARTS  UI_PLAY_ITEMS
 /* the activity strips come last: they are the first to be skipped */
 enum {
-    Z_SECTION = N_SINGLE, Z_PART_BANK = Z_SECTION + 8, Z_TAB = Z_PART_BANK + 4, Z_PART = Z_TAB + 9,
+    Z_SECTION = N_SINGLE, Z_SECTION_BANK = Z_SECTION + UI_PLAY_ITEMS, Z_PART_BANK = Z_SECTION_BANK + 2, Z_TAB = Z_PART_BANK + 2, Z_PART = Z_TAB + 9,
     Z_HAND = Z_PART + N_PARTS, Z_LOOP = Z_HAND + (int)SEQ_HANDS + 1, Z_ACT = Z_LOOP + N_PARTS, Z_COUNT = Z_ACT + N_PARTS
 };
 
@@ -2639,12 +2644,15 @@ static zone_t zone(int i, int *arg)
         return z;
     }
     if (i < Z_SECTION) return single[i];
-    if (i < Z_PART_BANK) {
+    if (i < Z_SECTION_BANK) {
         *arg = i - Z_SECTION;
-        z = (zone_t){ (int16_t)col(*arg), 142, 88, 64, z_section };
+        z = (zone_t){ (int16_t)col(*arg % 8), (int16_t)(142 + 64 * (*arg / 8)), 88, 64, z_section };
+    } else if (i < Z_PART_BANK) {
+        *arg = i - Z_SECTION_BANK;
+        z = (zone_t){ 708, (int16_t)(142 + 64 * *arg), 92, 64, z_section_bank };
     } else if (i < Z_TAB) {
         *arg = i - Z_PART_BANK;
-        z = (zone_t){ 708, (int16_t)(210 + UI_PART_H * *arg), 92, UI_PART_H, z_part_bank };
+        z = (zone_t){ 708, (int16_t)(278 + UI_PART_H * *arg), 92, UI_PART_H, z_part_bank };
     } else if (i >= Z_HAND && i < Z_LOOP) {
         *arg = i - Z_HAND;
         z = (zone_t){ (int16_t)(4 + 176 * *arg), 354, *arg == (int)SEQ_HANDS ? 92 : 176, 50, z_hand };
@@ -2656,7 +2664,7 @@ static zone_t zone(int i, int *arg)
         static const int16_t y0[3] = { 0, 26, 18 }, h[3] = { 18, 10, 8 };
         int k = i < Z_HAND ? 0 : 1 + (i - Z_LOOP) / N_PARTS;
         *arg = k == 0 ? i - Z_PART : (i - Z_LOOP) % N_PARTS;
-        z = (zone_t){ (int16_t)col(*arg % 8), (int16_t)(210 + UI_PART_H * (*arg / 8) + y0[k]), 88, h[k], z_part };
+        z = (zone_t){ (int16_t)col(*arg % 8), (int16_t)(278 + UI_PART_H * (*arg / 8) + y0[k]), 88, h[k], z_part };
     }
     return z;
 }

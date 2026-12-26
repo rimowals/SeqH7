@@ -441,7 +441,7 @@ static void test_zones(void)
         { 4, 0, 88, 52, UI_TRANSPORT }, { 92, 0, 176, 52, UI_POSITION }, { 268, 0, 88, 52, UI_TEMPO },
         { 356, 0, 176, 52, UI_PROJECT }, { 532, 0, 88, 52, UI_SWITCH }, { 620, 0, 88, 52, UI_CLICK },
         { 708, 0, 88, 52, UI_DEVICES }, { 4, 56, 352, 84, UI_NONE }, { 356, 56, 352, 84, UI_NEXT },
-        { 708, 56, 88, 84, UI_FILL }, { 708, 142, 88, 64, UI_SECTION_BANK }, { 4, 406, 792, 24, UI_NONE },
+        { 708, 56, 88, 84, UI_FILL }, { 4, 406, 792, 24, UI_NONE },
     };
     int bad = 0, arg;
     for (unsigned i = 0; i < sizeof z / sizeof z[0]; i++)
@@ -449,16 +449,19 @@ static void test_zones(void)
             if (ui_hit(x, y, &arg) != z[i].t || arg != 0) bad++;
     for (int x = 4; x < 796; x++) {
         int c = (x - 4) / 88;
-        for (int y = 142; y < 206; y++) if (c < 8 && (ui_hit(x, y, &arg) != UI_SECTION || arg != c)) bad++;
-        for (int y = 210; y < 354; y++) {
-            int r = (y - 210) / 36;
+        for (int y = 142; y < 270; y++) {
+            int r = (y - 142) / 64;
+            if (ui_hit(x, y, &arg) != (c < 8 ? UI_SECTION : UI_SECTION_BANK) || arg != (c < 8 ? r * 8 + c : r)) bad++;
+        }
+        for (int y = 278; y < 350; y++) {
+            int r = (y - 278) / 36;
             if (ui_hit(x, y, &arg) != (c < 8 ? UI_PART : UI_PART_BANK) || arg != (c < 8 ? r * 8 + c : r)) bad++;
         }
         for (int y = 354; y < 402; y++) if (ui_hit(x, y, &arg) != UI_HAND || arg != (c < 8 ? c / 2 : 4)) bad++;
         for (int y = 432; y < 480; y++) if (ui_hit(x, y, &arg) != UI_TAB || arg != c) bad++;
     }
     CHECK(bad == 0, "%d points of the screen give a wrong zone", bad);
-    CHECK(ui_hit(0, 220, &arg) == UI_PART && arg == 0, "left edge of the screen = column 1");
+    CHECK(ui_hit(0, 290, &arg) == UI_PART && arg == 0, "left edge of the screen = column 1");
     CHECK(ui_hit(799, 479, &arg) == UI_TAB && arg == 8, "last point of the screen = BACK");
 }
 
@@ -484,28 +487,30 @@ static void test_touch(void)
     run(10);
     tap(500, 100); SAYS("Nothing to cancel");
     tap(750, 100); SAYS("Intro has no fill");
-    down(0, 48, 230); SAYS("Mute: 1 Bass");
+    down(0, 48, 290); SAYS("Mute: 1 Bass");
     CHECK(seq_engine_muted(0), "part 1 muted at once");
-    down(1, 136, 230); SAYS("Mute: 2 Lead");                       /* the first finger is still down */
-    down(2, 136, 280); SAYS("Mute: 10 Drums");                     /* any part, not only of the bank */
+    down(1, 136, 290); SAYS("Mute: 2 Lead");                       /* the first finger is still down */
+    down(2, 136, 330); SAYS("Mute: 10 Drums");                     /* any part, not only of the bank */
     CHECK(seq_engine_muted(0) && seq_engine_muted(1) && seq_engine_muted(9), "three fingers: three mutes");
     up();
     CHECK(seq_engine_muted(0) && seq_engine_muted(1) && seq_engine_muted(9), "lifting changes nothing");
     check_screen("11-touch-mutes");
     resync();
-    tap(48, 230); SAYS("Unmute: 1 Bass");
-    tap(660, 260); SAYS("Part 16 is empty");
+    tap(48, 290); SAYS("Unmute: 1 Bass");
+    tap(660, 330); SAYS("Part 16 is empty");
 
     /* one finger lifted, the other keeps its zone (the list is re-ordered) */
-    down(0, 570, 20); down(1, 750, 280);
+    down(0, 570, 20); down(1, 750, 330);
     finger[0] = finger[1]; n_fingers = 1; poll(10); ticks(2); SAYS("Switch: at section end");
     up(); SAYS("Keys and controller: parts 9–16");
     tap(570, 20); SAYS("Switch: at next bar");
 
     /* banks */
-    tap(750, 170); SAYS("Sections 9–16");
+    tap(750, 230); SAYS("Sections 9–16"); tap(750, 170); SAYS("Sections 1–8"); tap(750, 170); SAYS("Sections 1–8");
     hold(750, 170, 650); SAYS("Sections 1–8");
     up(); SAYS("Sections 1–8");
+    tap(750, 290); SAYS("Keys and controller: parts 1–8"); tap(750, 290); SAYS("Keys and controller: parts 17–24");
+    tap(48, 290); SAYS("Part 17 is empty"); tap(750, 330); SAYS("Keys and controller: parts 25–32"); tap(750, 330); SAYS("Keys and controller: parts 1–8"); tap(750, 330);
 
     /* sliding off the button calls it off */
     tap(660, 20); SAYS("Metronome: on, MIDI + headphones");
@@ -543,11 +548,11 @@ static void test_touch(void)
     seq_engine_status(&st);
     CHECK(st.section == 2, "holding does not change the start section (%u)", st.section);
     bool was = seq_engine_muted(2);
-    hold(224, 230, 650); up(); poll(10);
-    CHECK(ui_hit(100, 210, &arg) == UI_PART_CELL, "holding a part opens PARTS");
+    hold(224, 290, 650); up(); poll(10);
+    CHECK(ui_hit(100, 290, &arg) == UI_PART_CELL, "holding a part opens PARTS");
     tap(48, 450);
     CHECK(seq_engine_muted(2) == was, "holding does not mute");
-    tap(224, 230);
+    tap(224, 290);
     CHECK(seq_engine_muted(2) != was, "a tap does");
 
     /* start, fill */
@@ -2440,7 +2445,7 @@ static void test_encoder(void)
     push(); enc(8); enc(-1); CHECK(under(&arg) == UI_TAB && arg == 7, "MENU %d", arg);
     push(); HINT("do it"); enc(1); run(2500); check_screen("e4-enc-menu"); resync();
     push_long(); HINT("like a touch"); push_long(); push_long(); run(5);
-    CHECK(ui_hit(48, 220, &arg) == UI_PART, "PLAY");
+    CHECK(ui_hit(48, 290, &arg) == UI_PART, "PLAY");
 
     /* a touch hides it, the first turn only shows it again */
     tap(136, 450); run(5); CHECK(enc_now()->focus.w == 0, "hidden");
@@ -3480,7 +3485,7 @@ static void test_import_style(void)
     tap(750, 130);
     run(30); SAYS("Imported: Slow Waltz, START plays Main A, SAVE makes the file");
     const seq_song_t *g = edit_song();
-    CHECK(app_track_count() == 2 && g->section_count == 4 && g->chain_count == 0 && g->sections[0].fill == 3 && g->sections[3].is_fill, "%u sections", g->section_count);
+    CHECK(app_track_count() == 2 && g->section_count == 4 && g->chain_count == 0 && g->sections[0].fill == 3 && g->sections[3].is_fill && g->sections[2].kind == SEQ_TYPE_ENDING, "%u sections", g->section_count);
     int b = !strcmp(g->parts[0].name, "Bass") ? 0 : 1;
     CHECK(g->parts[b].harm.rule == HARM_BASS && g->parts[b].channel == 10 && g->parts[b].program == 38 && g->parts[b].sound_name[0] && g->parts[!b].channel == 9, "bass: %s", g->parts[b].sound_name);
     run(2500); check_screen("import_style_song"); resync();
@@ -3606,12 +3611,33 @@ static void test_splash(void)
     tap(40, 20); run(20); CHECK(seq_engine_running() != plays, "the next one is");
     /* so do the button of the encoder and its turning */
     app_splash(); enc_down = true; poll(10); poll(700); enc_down = false; poll(10);
-    CHECK(!splash_on() && ui_hit(100, 210, &arg) == UI_PART, "the encoder ends it, no menu");
+    CHECK(!splash_on() && ui_hit(100, 290, &arg) == UI_PART, "the encoder ends it, no menu");
     /* a key that plays does its work, one for a screen does not */
     app_splash(); plays = seq_engine_running(); key(0x2C, 0); run(20); CHECK(!splash_on() && seq_engine_running() != plays, "Space");
     uint16_t t = app_tempo(); app_splash(); key(0x52, 0); poll(10); CHECK(!splash_on() && app_tempo() == t, "Up");
     button = true; plays = seq_engine_running(); app_splash(); run(60); button = false; run(60);
     CHECK(!splash_on() && seq_engine_running() != plays, "USER");
+}
+
+/* PLAY with more than 16 sections */
+static void test_sixteen(void)
+{
+    seq_status_t st;
+    int arg;
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    tap(136, 450); sections_select(0);
+    while (seq_slot_count(edit_song()) < 20) { uint8_t was = edit_song()->section_count; key(0x10, 0); key(0x28, 0); run(3); if (edit_song()->section_count == was) break; }
+    uint8_t chosen, part;
+    CHECK(seq_slot_count(edit_song()) == 20, "%u sections: %s", seq_slot_count(edit_song()), app_message());
+    tap(48, 450); cmd(CTL_SECTION, 0); run(2500); check_screen("s0-play"); resync();
+    CHECK(ui_hit(400, 240, &arg) == UI_SECTION && arg == 12, "the second row");
+    tap(400, 240); run(20); seq_engine_status(&st); CHECK(st.section == seq_slot_section(edit_song(), 12), "section 13: %u", st.section);
+    cmd(CTL_SECTION, 1); run(20); seq_engine_status(&st); CHECK(st.section == seq_slot_section(edit_song(), 9), "the keys follow the row: %u", st.section);
+    tap(750, 230); SAYS("Sections 17–24"); tap(750, 230); SAYS("Sections 25–32 are empty"); run(2500); check_screen("s1-play-17"); resync();
+    tap(300, 170); run(20); seq_engine_status(&st); CHECK(st.section == seq_slot_section(edit_song(), 19), "section 20: %u", st.section);
+    hold(300, 170, 700); up(); poll(10); sections_selected(&chosen, &part); CHECK(ui_hit(750, 160, &arg) == UI_CELL && chosen == seq_slot_section(edit_song(), 19), "hold: SECTIONS with it"); tap(48, 450);
+    hold(750, 170, 700); up(); SAYS("Sections 1–8"); tap(750, 170); SAYS("Sections 17–24"); tap(750, 170); SAYS("Sections 1–8");
+    app_init_song(mock_song(10)); run(20);
 }
 
 static void test_intro(void)
@@ -3690,7 +3716,7 @@ static void test_info_screen(void)
     CHECK(app_tempo() == t && ui_hit(750, 380, &arg) == UI_VIEW && ui_hit(100, 130, &arg) == UI_NONE, "arrows, Enter, Delete: nothing");
     key(0x29, 0); poll(10); CHECK(ui_hit(100, 130, &arg) == UI_FILE, "Esc: FILES");
     tap(750, 380); tap(750, 280); CHECK(ui_hit(48, 130, &arg) == UI_MAP, "to another view");
-    tap(750, 380); tap(48, 450); CHECK(ui_hit(100, 210, &arg) == UI_PART, "PLAY");
+    tap(750, 380); tap(48, 450); CHECK(ui_hit(100, 290, &arg) == UI_PART, "PLAY");
     app_audio_status(false); card_state = STORAGE_NO_CARD; poll(300);
     tap(488, 450); tap(750, 380); check_screen("info_errors"); app_audio_status(true);
 }
@@ -3736,6 +3762,7 @@ int main(int argc, char **argv)
     test_splash();
     test_transport();
     test_intro();
+    test_sixteen();
     test_info_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
