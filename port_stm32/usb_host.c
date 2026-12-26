@@ -83,6 +83,10 @@ volatile struct {
     uint8_t  flags;                       /* of the TCPP03, before our 5 V */
     uint8_t  detached;                    /* how often it went away */
     uint32_t since;
+    uint16_t mv, mv_min;                  /* 5 V at the connector now, and the lowest since it is on */
+    uint8_t  strong;                      /* CC promises 1.5 A instead of the default current */
+    uint8_t  said;                        /* bit 0: silent, bit 1: weak 5 V */
+    uint16_t connects;                    /* how often D+ came up */
 } usbc;
 
 #define TCPP_DISCHARGE      0x40u
@@ -91,7 +95,59 @@ volatile struct {
 #define ATTACH_MS    120u                 /* USB-C: 100..200 ms the same on CC */
 #define DETACH_MS    300u
 #define NO_CC_MS     1500u                /* an adapter without the resistor on CC: 5 V as ever */
+#define SILENT_MS    3000u                /* on CC, has 5 V, but D+ stays down */
+#define WEAK_MV      4400u
 #define FED_MS       3000u                /* the dock feeds the connector, but no device shows up */
+
+/* The 5 V of CN18 on PF14 = ADC2 INP6, divider 3.3k / 499 ohm. One conversion per call, read by the next. */
+static bool adc_ok;
+static void vsense_init(void)
+{
+    GPIO_InitTypeDef g = {0};
+    __HAL_RCC_GPIOF_CLK_ENABLE();
+    g.Pin = GPIO_PIN_14;
+    g.Mode = GPIO_MODE_ANALOG;
+    g.Pull = GPIO_NOPULL;
+    HAL_GPIO_Init(GPIOF, &g);
+    __HAL_RCC_ADC_CONFIG(RCC_ADCCLKSOURCE_CLKP);             /* HSI, 64 MHz */
+    __HAL_RCC_ADC12_CLK_ENABLE();
+    ADC12_COMMON->CCR = ADC_CCR_PRESC_1;                     /* / 4 */
+    ADC2->CR = 0u;                                           /* out of deep power down */
+    ADC2->CR = ADC_CR_ADVREGEN;
+    HAL_Delay(1);
+    ADC2->CR = ADC_CR_ADVREGEN | ADC_CR_ADCAL;
+    HAL_Delay(2);
+    if ((ADC2->CR & ADC_CR_ADCAL) != 0u) return;
+    ADC2->ISR = ADC_ISR_ADRDY;
+    ADC2->CR = ADC_CR_ADVREGEN | ADC_CR_ADEN;
+    HAL_Delay(1);
+    if ((ADC2->ISR & ADC_ISR_ADRDY) == 0u) return;
+    ADC2->CFGR |= ADC_CFGR_OVRMOD;
+    ADC2->SMPR1 = 6u << ADC_SMPR1_SMP6_Pos;                  /* 247.5 cycles */
+    ADC2->SQR1 = 6u << ADC_SQR1_SQ1_Pos;
+    ADC2->CR = ADC_CR_ADVREGEN | ADC_CR_ADEN | ADC_CR_ADSTART;
+    adc_ok = true;
+}
+
+static void vsense_read(void)
+{
+    if (!adc_ok || (ADC2->ISR & ADC_ISR_EOC) == 0u) return;
+    usbc.mv = (uint16_t)((ADC2->DR & 0xFFFu) * 3300u / 4095u * (3300u + 499u) / 499u);
+    ADC2->CR = ADC_CR_ADVREGEN | ADC_CR_ADEN | ADC_CR_ADSTART;
+}
+
+/* What we promise on CC: the default USB current, or 1.5 A for a dock that does not start with less. */
+static void cc_strength(bool strong)
+{
+    usbc.strong = strong;
+    if (HAL_GetDEVID() == 0x485u && (HAL_GetREVID() == 0x1000u || HAL_GetREVID() == 0x1001u)) {
+        const uint32_t t = strong ? *(const volatile uint32_t *)0x52002830u : *(const volatile uint32_t *)0x52002834u;
+        const uint32_t rp1 = strong ? t & 0xFu : t >> 4 & 0xFu, rp2 = strong ? t >> 4 & 0xFu : t >> 20 & 0xFu;
+        MODIFY_REG(UCPD1->CFG3, UCPD_CFG3_TRIM_CC1_RP | UCPD_CFG3_TRIM_CC2_RP,
+                   (rp1 << UCPD_CFG3_TRIM_CC1_RP_Pos) | (rp2 << UCPD_CFG3_TRIM_CC2_RP_Pos));
+    }
+    UCPD1->CR = (strong ? UCPD_CR_ANASUBMODE_1 : UCPD_CR_ANASUBMODE_0) | UCPD_CR_CCENABLE;
+}
 
 /* CC1 = PM0, CC2 = PM1: pull-ups of a source with the default USB current (as in the USBPD library of ST) */
 static void cc_init(void)
@@ -159,6 +215,7 @@ static void vbus_init(void)
     i2c1_init();
     (void)vbus_off();
     cc_init();
+    vsense_init();
 }
 
 /* ---- clocks and power of the HS PHY ------------------------------------- */
@@ -287,7 +344,11 @@ static void vbus_watch(void)
     static uint32_t last, same_since;
     static bool device;
     uint32_t now = HAL_GetTick();
+    static bool up;
     bool d = cc_device();
+    bool c = port_connected();
+    if (c && !up) usbc.connects++;
+    up = c;
     if (d != device) { device = d; same_since = now; }
     uint32_t same = now - same_since, here = now - usbc.since;
 
@@ -297,6 +358,7 @@ static void vbus_watch(void)
         if (here < EMPTY_MS) return;
         (void)tcpp_write(TCPP_REG_CTRL, TCPP_MODE_NORMAL | TCPP_GDC_OPEN);       /* the discharge ends */
         usbc.attached = 0u;
+        usbc.mv_min = 0xFFFFu;
         usbc_go(C_WAIT);
         return;
     case C_WAIT:
@@ -329,13 +391,34 @@ static void vbus_watch(void)
         if (device) usbc.attached = 1u;
         if (usbc.attached != 0u && !device && same >= DETACH_MS && !port_connected()) {
             usbc.detached++;
+            usbc.said = 0u;
             (void)vbus_off();
+            cc_strength(false);
             return;
+        }
+        if (usbc.attached != 0u && device && !c && here >= SILENT_MS) {
+            if (!usbc.strong) {                             /* once more from no power, with 1.5 A on CC */
+                (void)vbus_off();
+                cc_strength(true);
+                return;
+            }
+            if ((usbc.said & 1u) == 0u) {
+                usbc.said |= 1u;
+                app_say("CN18: dock is silent, it gets %u.%u V", usbc.mv / 1000u, usbc.mv % 1000u / 100u);
+            }
         }
         break;
     }
     if ((now - last) < VBUS_CHECK_MS) return;
     last = now;
+    vsense_read();
+    if (here >= 500u && adc_ok) {
+        if (usbc.mv < usbc.mv_min) usbc.mv_min = usbc.mv;
+        if (usbc.mv < WEAK_MV && (usbc.said & 2u) == 0u) {
+            usbc.said |= 2u;
+            app_say("CN18: 5 V is weak: %u.%u V", usbc.mv / 1000u, usbc.mv % 1000u / 100u);
+        }
+    }
 
     uint8_t ack = 0;
     bool fault = HAL_GPIO_ReadPin(GPIOM, GPIO_PIN_8) == GPIO_PIN_RESET;
