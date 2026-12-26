@@ -28,6 +28,8 @@ static int __builtin_clz(unsigned v)            { int n = 0; while (n < 32 && !(
 #define CFG_TUH_DEVICE_MAX         6
 #define CFG_TUH_ENUMERATION_BUFSIZE 256
 #define CFG_TUH_CONTROL_PENDING_QUEUE_SZ 12
+#define CFG_TUH_MIDI               2
+#define CFG_TUH_MIDI_STREAM_API    0
 
 #pragma pack(push, 1)
 #include "tusb_option.h"
@@ -36,19 +38,23 @@ static int __builtin_clz(unsigned v)            { int n = 0; while (n < 32 && !(
 #include "host/usbh.h"
 #include "host/usbh_pvt.h"
 #include "host/hub.h"
+#include "class/audio/audio.h"
+#include "class/midi/midi.h"
 #pragma pack(pop)
 #include "tusb.c"
 #include "common/tusb_fifo.c"
 #include "host/usbh.c"
 #undef HUB_DEBUG
 #include "host/hub.c"
+#undef DRIVER_NAME
+#include "class/midi/midi_host.c"
 
 static int failed;
 #define CHECK(c, ...) do { if (!(c)) { failed++; printf("FAIL line %d: ", __LINE__); printf(__VA_ARGS__); printf("\n"); } } while (0)
 
 /* ---- the devices: a tree by number, 0 = nothing ---- */
 typedef enum { WELL, SILENT, SLEEPY } mood_t;       /* SLEEPY: answers from the second reset on */
-typedef struct { int hub; mood_t mood; int up, port; int addr, resets, enabled; uint8_t change; bool changed, reset_done; } node_t;
+typedef struct { int hub; mood_t mood; int midi, got, zeros, longest; int up, port; int addr, resets, enabled; uint8_t change; bool changed, reset_done; } node_t;
 static node_t node[16];
 static int nodes;
 static uint32_t ms;
@@ -92,6 +98,11 @@ static uint32_t answer(node_t *n, uint8_t *b)
         if (rq.wValue >> 8 == TUSB_DESC_DEVICE) {
             const uint8_t v[18] = { 18, 1, 0, 2, n->hub ? 9 : 0, 0, n->hub ? 1 : 0, 64, 0x34, 0x12, (uint8_t)(n - node), 0, 0, 1, 0, 0, 0, 1 };
             memcpy(d, v, len = 18);
+        } else if (n->midi) {                   /* a MIDI device with short packets */
+            const uint8_t p = (uint8_t)n->midi;
+            const uint8_t v[46] = { 9, 2, 46, 0, 1, 1, 0, 0x80, 50, 9, 4, 0, 0, 2, 1, 3, 0, 0,
+                                    9, 5, 2, 2, p, 0, 0, 0, 0, 5, 0x25, 1, 1, 1, 9, 5, 0x83, 2, p, 0, 0, 0, 0, 5, 0x25, 1, 1, 1 };
+            memcpy(d, v, len = 46);
         } else {
             const uint8_t v[25] = { 9, 2, 25, 0, 1, 1, 0, 0x80, 50, 9, 4, 0, 0, 1, n->hub ? 9 : 0xFF, 0, 0, 0, 7, 5, 0x81, 3, 1, 0, 12 };
             memcpy(d, v, len = 25);
@@ -148,6 +159,13 @@ bool hcd_edpt_xfer(uint8_t r, uint8_t a, uint8_t ep, uint8_t *b, uint16_t len)
 {
     node_t *n = at_addr(a);
     if (n && ep == 0x81) { status_buf[n - node] = b; status_wait[n - node] = true; return true; }
+    if (n && ep == 0x83) return true;                   /* plays nothing */
+    if (n && ep == 0x02) {
+        n->got += len; n->zeros += len == 0;
+        if (len > n->longest) n->longest = len;
+        reply(1, a, ep, XFER_RESULT_SUCCESS, len);
+        return true;
+    }
     bool mute = !n || n->mood == SILENT || (n->mood == SLEEPY && n->resets < 2);
     if (mute) { reply(a ? 2000 : 500, a, ep, XFER_RESULT_FAILED, 0); return true; }            /* as hcd_dwc2.c does now */
     uint32_t got = 0;
@@ -210,6 +228,19 @@ int main(void)
     start(); run(8000);
     CHECK(mounted == (1 << s | 1 << a), "answers after the second reset: %x", mounted);
     CHECK(tuh_enum_given_up == 0, "not given up");
+
+    clear();                                    /* a Ketron SD1000 takes 8 bytes in a packet, and no empty ones */
+    h = add(0, 0, 4, WELL); a = add(h, 3, 0, WELL); node[a].midi = 8;
+    start(); run(2000);
+    CHECK(mounted == 1 << a && tuh_midi_mounted(0), "a MIDI device: %x", mounted);
+    int all = 0;
+    for (int notes = 1; notes <= 8; notes++) {
+        for (int k = 0; k < notes; k++) { const uint8_t on[4] = { 9, 0x90, (uint8_t)(60 + k), 100 }; CHECK(tuh_midi_packet_write_n(0, on, 4) == 4, "full"); }
+        tuh_midi_write_flush(0); run(50);
+        all += 4 * notes;
+        CHECK(node[a].got == all && node[a].longest <= 8, "chord of %d: %d of %d bytes, %d in one", notes, node[a].got, all, node[a].longest);
+    }
+    CHECK(node[a].zeros == 0, "%d empty packets", node[a].zeros);
 
     clear();                                    /* one hub too many */
     h = add(0, 0, 4, WELL); add(h, 1, 2, WELL); add(h, 2, 2, WELL); add(h, 3, 2, WELL); a = add(h, 4, 0, WELL);

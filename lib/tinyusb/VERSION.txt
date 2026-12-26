@@ -17,4 +17,6 @@ and in src/host/usbh.c:
 and in src/host/hub.c:
 - user_complete_cb is kept for each hub: with one for all, a hub that reported something
   while another was asked never reported anything again
+and in src/class/midi/midi_host.c:
+- no zero length packet after a full one
 Nothing else is edited. test/usb_driver_test.c and test/usb_enum_test.c check it.
