@@ -41,7 +41,9 @@ void edit_join(bool on);
 /* These return false, or SEQ_NONE for an index, when nothing was changed. */
 bool    edit_set_bars(uint8_t section, uint8_t bars);
 bool    edit_set_fill(uint8_t section, uint8_t fill);           /* SEQ_NONE = no fill */
+bool    edit_set_type(uint8_t section, seq_type_t type);        /* an intro loses its fill */
 bool    edit_set_is_fill(uint8_t section, bool fill);
+bool    edit_set_next(uint8_t intro, uint8_t section);          /* what comes after it, SEQ_NONE = found by itself */
 bool    edit_set_section_name(uint8_t section, const char *name);
 bool    edit_move(uint8_t section, uint8_t to);                 /* to the place of section `to` */
 uint8_t edit_new_section(uint8_t after);                        /* SEQ_NONE = after the last */

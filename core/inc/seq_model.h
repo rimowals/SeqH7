@@ -74,12 +74,22 @@ typedef enum {
 } seq_harmony_t;
 
 #define SEQ_MAX_RULES 128u
+typedef enum {
+    SEQ_TYPE_SECTION = 0,       /* repeats until another one is chosen */
+    SEQ_TYPE_INTRO,             /* plays once, then the chosen section or its `next`, without a fill */
+    SEQ_TYPE_ENDING,            /* plays once, then the sequencer stops */
+    SEQ_TYPE_FILL,
+    SEQ_TYPES
+} seq_type_t;
+
 typedef struct {
     const char       *name;                     /* short, for the display */
     const seq_clip_t *pattern[SEQ_MAX_PARTS];   /* NULL = part silent here */
     uint8_t           bars;                     /* 1..64 */
     uint8_t           fill;                     /* section index or SEQ_NONE */
     bool              is_fill;                  /* a fill even when no section uses it now */
+    uint8_t           kind;                     /* seq_type_t without FILL, that is is_fill. The chain knows none of them */
+    uint8_t           next;                     /* only of an intro: the section after it, SEQ_NONE = seq_section_next() finds it */
     uint8_t           harmony;                  /* seq_harmony_t */
     uint8_t           chord_root;               /* the source chord: the patterns are written over it, 0..11 */
     uint8_t           chord_type;               /* chord_type_t + 1, 0 = Maj7 */
@@ -180,6 +190,10 @@ const char *seq_part_name(const seq_song_t *s, uint8_t part);
 
 /* True when `section` is marked as a fill or some section uses it as one. */
 bool      seq_section_is_fill(const seq_song_t *s, uint8_t section);
+seq_type_t seq_section_type(const seq_song_t *s, uint8_t section);
+/* What comes after an intro: the one that is set, or "Main B" for "Intro B" (the same last letter), or the
+ * next section that is neither an intro, an ending nor a fill. */
+uint8_t   seq_section_next(const seq_song_t *s, uint8_t intro);
 
 /* Sections as the player sees them: slots 0, 1, 2... hold the sections that
  * are not fill-ins, in song order. Each returns SEQ_NONE when there is none. */

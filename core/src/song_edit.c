@@ -240,7 +240,7 @@ const seq_song_t *edit_load(const seq_song_t *s)
     copy_version(v, s);
     for (step_id = 0u; step_id < v->song.chain_count; step_id++) v->chain[step_id].id = (uint16_t)(step_id + 1u);
     for (uint8_t i = 0; i < s->section_count; i++) {            /* files from before the flag */
-        if (seq_section_is_fill(s, i)) v->sections[i].is_fill = true;
+        if (seq_section_is_fill(s, i)) { v->sections[i].is_fill = true; v->sections[i].kind = SEQ_TYPE_SECTION; }
     }
     for (uint8_t i = 0; i < SEQ_MAX_BARS; i++) {
         mem->empty[i].events = NULL;
@@ -289,6 +289,7 @@ static void fix_fills(version_t *v, const uint8_t *m)
     for (uint8_t i = 0; i < v->song.section_count; i++) {
         uint8_t f = v->sections[i].fill;
         if (f != SEQ_NONE) v->sections[i].fill = m[f];
+        if (v->sections[i].kind == SEQ_TYPE_INTRO && v->sections[i].next != SEQ_NONE) v->sections[i].next = m[v->sections[i].next];
     }
 }
 
@@ -340,13 +341,22 @@ bool edit_set_bars(uint8_t s, uint8_t bars)
     return commit(v, "length of", name_of(s));
 }
 
+/* no intro goes on to a fill */
+static void now_fill(version_t *v, uint8_t s)
+{
+    v->sections[s].is_fill = true;
+    v->sections[s].kind = SEQ_TYPE_SECTION;
+    for (uint8_t i = 0; i < v->song.section_count; i++) if (v->sections[i].next == s) v->sections[i].next = SEQ_NONE;
+}
+
 bool edit_set_fill(uint8_t s, uint8_t fill)
 {
     version_t *v = begin();
     if (v == NULL || s >= v->song.section_count) return false;
     if (fill != SEQ_NONE && seq_section_is_fill(current, s)) return fail("a fill has no fill of its own");
+    if (fill != SEQ_NONE && v->sections[s].kind == SEQ_TYPE_INTRO) return fail("an intro has no fill");
     v->sections[s].fill = fill;
-    if (fill < v->song.section_count) v->sections[fill].is_fill = true;
+    if (fill < v->song.section_count) now_fill(v, fill);
     return commit(v, "fill of", name_of(s));
 }
 
@@ -358,8 +368,21 @@ bool edit_set_section_name(uint8_t s, const char *name)
     return commit(v, "name of", name_of(s));
 }
 
-bool edit_set_is_fill(uint8_t s, bool fill)
+bool edit_set_is_fill(uint8_t s, bool fill) { return edit_set_type(s, fill ? SEQ_TYPE_FILL : SEQ_TYPE_SECTION); }
+
+bool edit_set_next(uint8_t s, uint8_t next)
 {
+    version_t *v = begin();
+    if (v == NULL || s >= v->song.section_count) return false;
+    if (v->sections[s].kind != SEQ_TYPE_INTRO) return fail("only an intro goes on by itself");
+    if (next != SEQ_NONE && (next >= v->song.section_count || next == s || seq_section_is_fill(current, next))) return fail("it needs another section");
+    v->sections[s].next = next;
+    return commit(v, "what follows", name_of(s));
+}
+
+bool edit_set_type(uint8_t s, seq_type_t type)
+{
+    bool fill = type == SEQ_TYPE_FILL;
     version_t *v = begin();
     if (v == NULL || s >= v->song.section_count) return false;
     if (fill) {
@@ -373,7 +396,11 @@ bool edit_set_is_fill(uint8_t s, bool fill)
             if (v->sections[i].fill == s) return fail("other sections use it as a fill");
         }
     }
-    v->sections[s].is_fill = fill;
+    v->sections[s].is_fill = false;
+    v->sections[s].kind = fill ? SEQ_TYPE_SECTION : (uint8_t)type;
+    v->sections[s].next = SEQ_NONE;
+    if (fill) now_fill(v, s);
+    if (type == SEQ_TYPE_INTRO) v->sections[s].fill = SEQ_NONE;
     return commit(v, "type of", name_of(s));
 }
 

@@ -805,7 +805,7 @@ static void test_sections(void)
     key(0x4A, 0);
     for (int i = 0; i < 5; i++) key(0x30, 0); key(0x2E, 0); SAYS("Intro: position 2");     /* from NAME */
     NAMED_AS(0, "Verse"); NAMED_AS(1, "Intro");
-    key(0x30, 0); key(0x2E, 0); SAYS("TYPE: it has a fill of its own, set FILL to none first");
+    key(0x30, 0); key(0x2E, 0); SAYS("Intro: intro, once, then Chorus"); key(0x1D, 1);
     key(0x2F, 0);
 
     /* the layer with one section */
@@ -866,10 +866,10 @@ static void test_sections(void)
     CHECK(strncmp(app_message(), "New: FILL", 9) == 0 && SEC(first)->fill == playing_song()->section_count - 1, "new fill: %s", app_message());
     uint8_t count = playing_song()->section_count;
     tap(570, 450); CHECK(playing_song()->section_count == count - 1, "one undo step takes it all back");
-    hold(570, 80, 650); up(); tap(500, 80); SAYS("TYPE: it has a fill of its own, set FILL to none first");
+    hold(570, 80, 650); up(); tap(500, 138); SAYS("TYPE: it has a fill of its own, set FILL to none first");
     hold(224, 80, 650); up(); tap(100, 80);          /* FILL: none */
     hold(570, 80, 650); up(); check_screen("30-list-of-types"); resync();
-    tap(500, 80); SAYS("Verse: fill");
+    tap(500, 138); SAYS("Verse: fill");
     CHECK(SEC(first)->is_fill, "a fill now");
     hold(570, 80, 650); up(); tap(100, 80); SAYS("Verse: section");
     tap(570, 450); tap(570, 450); tap(570, 450);
@@ -3614,6 +3614,36 @@ static void test_splash(void)
     CHECK(!splash_on() && seq_engine_running() != plays, "USER");
 }
 
+static void test_intro(void)
+{
+    seq_status_t st;
+    int arg;
+    char b[64];
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    tap(136, 450); sections_select(0);
+    /* TYPE and NEXT from their lists */
+    hold(48 + 88 * UI_P_TYPE, 80, 700); up(); poll(10); check_screen("in0-type"); resync(); key(0x4F, 0); key(0x28, 0); poll(10);
+    CHECK(SEC(0)->kind == SEQ_TYPE_INTRO, "%s", app_message()); snprintf(b, sizeof b, "Intro: intro, once, then %s", seq_section_name(edit_song(), seq_section_next(edit_song(), 0))); SAYS(b);
+    hold(48 + 88 * UI_P_FILL, 80, 700); up(); poll(10); CHECK(ui_hit(100, 80, &arg) == UI_MENU_ITEM, "NEXT"); check_screen("in1-next"); resync(); key(0x51, 0); key(0x28, 0); poll(10);
+    CHECK(SEC(0)->next == 2, "%s", app_message()); SAYS("After Intro: Chorus");
+    ctl(CTL_KNOB, UI_P_FILL, -4); CHECK(SEC(0)->next == 1, "knob: %s", app_message()); ctl(CTL_KNOB, UI_P_FILL, -4); CHECK(SEC(0)->next == SEQ_NONE, "%s", app_message()); ctl(CTL_KNOB, UI_P_FILL, 4); run(3000);
+    sections_select(5); ctl(CTL_KNOB, UI_P_TYPE, 8); CHECK(SEC(5)->kind == SEQ_TYPE_ENDING, "%s", app_message()); SAYS("Outro: ending, once, then stop"); ctl(CTL_KNOB, UI_P_TYPE, 4); CHECK(SEC(5)->is_fill && SEC(5)->kind == 0, "%s", app_message()); ctl(CTL_KNOB, UI_P_TYPE, -4); CHECK(SEC(5)->kind == SEQ_TYPE_ENDING, "back");
+    sections_select(0); poll(2500); check_screen("in2-sections"); resync();
+    /* they play */
+    tap(48, 450); cmd(CTL_SECTION, 0); cmd(CTL_START, 0); run(200); poll(2500); check_screen("in3-play"); resync();
+    seq_engine_status(&st); CHECK(st.running && st.section == 0, "the intro");
+    uint32_t len = st.section_len;
+    while (seq_engine_status(&st), st.section == 0 && seq_engine_position() < 2 * len) run(1);
+    CHECK(st.running && !st.in_fill && st.section == 1 && seq_engine_position() <= len + 5, "then Verse without its fill");
+    cmd(CTL_SECTION, 5); while (seq_engine_status(&st), st.running && st.section != 5) run(1);
+    run(50); poll(2500); check_screen("in4-ending"); resync();
+    for (uint32_t i = 0; i < 100000 && seq_engine_running(); i++) run(1);
+    seq_engine_status(&st); CHECK(!st.running && st.section == 1, "it stopped, next time Verse: %u", st.section);
+    app_init_song(mock_song(10)); run(20);
+}
+
 /* PLAY / STOP in the corner: the chain in SONG, sections elsewhere */
 static void test_transport(void)
 {
@@ -3705,6 +3735,7 @@ int main(int argc, char **argv)
     test_import_style();
     test_splash();
     test_transport();
+    test_intro();
     test_info_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */

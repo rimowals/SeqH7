@@ -13,7 +13,7 @@
  *           then (missing in older files) u8 number of its instrument in INST + 1, 0 = the port
  *     CLIP  u16 count, records: u32 length, u16 events, 11 bytes per event
  *     SECT  u16 count, records: bars, fill, name, u8 parts, u16 clip per part (0xFFFF = none),
- *           u8 1 = a fill (missing in the first files)
+ *           u8 1 = a fill (missing in the first files), u8 kind, u8 next as in seq_section_t (missing in older files)
  *     CHAN  u16 steps, u8 1 = it loops, then u8 section and u8 repeats per step (missing in older files)
  *     TEMP  u16 tempo changes, each u8 step, u8 repeat, u8 bar, u8 beat, u16 tempo as in seq_tempo_t
  *           (missing in older files)

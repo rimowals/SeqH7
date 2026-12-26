@@ -12,6 +12,7 @@ typedef enum {
     SEC_COPY, SEC_CUT, SEC_PASTE, SEC_ERASE, SEC_OPEN, SEC_INSERT
 } section_op_t;
 
+extern const char *const sections_type_name[SEQ_TYPES];
 void sections_reset(void);                      /* another song */
 void sections_model(ui_model_t *m);
 void sections_select(uint8_t section);

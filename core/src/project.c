@@ -204,6 +204,8 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
         w8(&o, g->part_count);
         for (uint8_t p = 0; p < g->part_count; p++) w16(&o, number[s][p]);
         w8(&o, g->sections[s].is_fill ? 1u : 0u);
+        w8(&o, g->sections[s].kind);
+        w8(&o, g->sections[s].next);
         end(&o, r);
     }
     end(&o, c0);
@@ -533,6 +535,7 @@ static project_err_t read_sections(in_t c, project_pool_t *m, uint32_t clips)
             sec->pattern[p] = k == NO_CLIP ? NULL : &m->clips[k];
         }
         if (r.n > 0u) sec->is_fill = r8(&r) != 0u;
+        if (r.n > 0u) { sec->kind = (uint8_t)r8(&r); sec->next = (uint8_t)r8(&r); }
         if (r.bad) return PROJECT_DAMAGED;
     }
     m->song.sections = m->sections;

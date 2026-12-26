@@ -171,6 +171,7 @@ static void test_style(void)
     CHECK(seq_song_validate(g, &where) == SEQ_OK, "valid: %s %u", seq_err_name(seq_song_validate(g, &where)), where);
     CHECK(g->part_count == 6 && g->section_count == 4 && g->sections[0].bars == 6 && g->sections[2].bars == 1, "%u parts, %u sections, %u bars", g->part_count, g->section_count, g->sections[0].bars);
     CHECK(g->sections[0].fill == 3 && g->sections[1].fill == SEQ_NONE && g->sections[3].is_fill && !g->sections[2].is_fill, "fills");
+    CHECK(g->sections[2].kind == SEQ_TYPE_INTRO && g->sections[2].next == SEQ_NONE && seq_section_next(g, 2) == 0 && g->sections[0].kind == SEQ_TYPE_SECTION && g->sections[3].kind == SEQ_TYPE_SECTION, "the intro leads to Main A");
 
     int bass = part_named(g, "Bass"), chord = part_named(g, "Chord 1"), maj = part_named(g, "Lead Maj"), min = part_named(g, "Lead Min"), r1 = part_named(g, "Rhythm 1"), r2 = part_named(g, "Rhythm 2");
     CHECK(bass == 2 && chord == 3 && maj == 4 && min == 5 && r1 == 0 && r2 == 1, "%d %d %d %d %d %d", r1, r2, bass, chord, maj, min);

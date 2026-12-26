@@ -34,6 +34,35 @@ bool seq_section_is_fill(const seq_song_t *s, uint8_t section)
     return false;
 }
 
+seq_type_t seq_section_type(const seq_song_t *s, uint8_t section)
+{
+    if (seq_section_is_fill(s, section)) return SEQ_TYPE_FILL;
+    return section < s->section_count ? (seq_type_t)s->sections[section].kind : SEQ_TYPE_SECTION;
+}
+
+/* the X of "Main X", 0 = there is none */
+static char name_letter(const char *name)
+{
+    size_t n = strlen(name);
+    return n > 2u && name[n - 2u] == ' ' ? name[n - 1u] : 0;
+}
+
+uint8_t seq_section_next(const seq_song_t *s, uint8_t intro)
+{
+    uint8_t after = SEQ_NONE, first = SEQ_NONE;
+    if (intro >= s->section_count) return SEQ_NONE;
+    const seq_section_t *sec = &s->sections[intro];
+    if (sec->kind == SEQ_TYPE_INTRO && sec->next < s->section_count) return sec->next;
+    char letter = name_letter(seq_section_name(s, intro));
+    for (uint8_t i = 0; i < s->section_count; i++) {
+        if (i == intro || seq_section_type(s, i) != SEQ_TYPE_SECTION) continue;
+        if (letter != 0 && name_letter(seq_section_name(s, i)) == letter) return i;
+        if (first == SEQ_NONE) first = i;
+        if (after == SEQ_NONE && i > intro) after = i;
+    }
+    return after != SEQ_NONE ? after : first != SEQ_NONE ? first : intro;
+}
+
 uint8_t seq_slot_count(const seq_song_t *s)
 {
     uint8_t n = 0;
@@ -211,6 +240,11 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
         }
         if (sec->harmony >= SEQ_HARMONY_MODES || sec->chord_root > 11u || sec->chord_type > CHORD_TYPES) {
             e = SEQ_ERR_HARMONY;
+            goto out;
+        }
+        if (sec->kind >= SEQ_TYPE_FILL || (sec->kind != SEQ_TYPE_SECTION && seq_section_is_fill(s, w)) ||
+            (sec->kind == SEQ_TYPE_INTRO && sec->next != SEQ_NONE && (sec->next >= s->section_count || sec->next == w || seq_section_is_fill(s, sec->next)))) {
+            e = SEQ_ERR_FILL;
             goto out;
         }
         if (sec->fill != SEQ_NONE) {
