@@ -30,6 +30,8 @@
 #include "control.h"
 #include "encoder.h"
 #include "splash.h"
+#include "import.h"
+#include <stdarg.h>
 #include "version.h"
 #include "song_edit.h"
 
@@ -88,7 +90,7 @@ void seq_port_click(bool a, uint8_t l) { (void)a; (void)l; }
 void *board_memory(uint32_t n) { static void *p; if (n > 0x01C00000u) { printf("%u bytes: the board has 28 MB\n", (unsigned)n); exit(1); } if (!p) { p = calloc(1, n); printf("memory: %u KB\n", (unsigned)(n / 1024u)); } return p; }
 
 /* ---- fake card: files in memory; after `power` changes everything fails ---- */
-static struct { char name[STORAGE_NAME_BYTES]; uint8_t *data; uint32_t size; bool freed; } disk[40];
+static struct { char name[STORAGE_PATH_BYTES]; uint8_t *data; uint32_t size; bool freed; } disk[40];
 static bool split;                          /* power lost in a rename leaves both names on one file */
 static storage_state_t card_state = STORAGE_NO_CARD;
 static int power = -1;                      /* -1 = never */
@@ -98,10 +100,15 @@ static bool alive(void) { if (power < 0) return true; if (power == 0) return fal
 storage_state_t storage_state(void) { return card_state; }
 uint32_t storage_free_mb(void) { return 7372; }
 bool storage_exists(const char *n) { return slot(n) >= 0; }
-int storage_list(storage_file_t *f, int max)
+int storage_list(const char *folder, storage_file_t *f, int max)
 {
     int n = 0;
-    for (int i = 0; i < 40 && n < max; i++) if (disk[i].data) { strcpy(f[n].name, disk[i].name); f[n++].size = disk[i].size; }
+    size_t k = strlen(folder) + (folder[0] != 0);
+    for (int i = 0; i < 40 && n < max; i++) {
+        if (!disk[i].data || strncmp(disk[i].name, folder, strlen(folder)) || (k && disk[i].name[k - 1] != '/') || strchr(disk[i].name + k, '/')) continue;
+        strcpy(f[n].name, disk[i].name + k);
+        f[n++].size = disk[i].size;
+    }
     return n;
 }
 int32_t storage_read(const char *n, uint8_t *b, uint32_t cap)
@@ -591,6 +598,28 @@ static void test_projects(void)
     }
     projects_delete("X");
 
+    /* projects from before the folder: moved with their .bak; cut at every step nothing is lost */
+    for (int cut = 0; cut < 24; cut++) {
+        power = -1;
+        split = false;
+        projects_delete("X"); projects_delete("X 01");
+        bool other = cut >= 16;                                    /* another X is there already */
+        s.tempo_x100 = 10000; projects_save("X", mock_song(6), &s);
+        s.tempo_x100 = 11000; projects_save("X", mock_song(6), &s);
+        CHECK(storage_rename("projects/X.sq7", "X.sq7") && storage_rename("projects/X.bak", "X.bak"), "as it was");
+        if (other) { s.tempo_x100 = 13000; projects_save("X", mock_song(6), &s); }
+        power = cut % 8;
+        split = cut >= 8 && !other;
+        (void)projects_list();
+        power = -1;
+        split = false;
+        CHECK(projects_list() == (other ? 2 : 1) && projects_load("X", &t, &err) != 0 && t.tempo_x100 == (other ? 13000 : 11000), "move cut at step %d: %d projects", cut, projects_count());
+        if (other) CHECK(projects_load("X 01", &t, &err) != 0 && t.tempo_x100 == 11000, "the other X, step %d", cut);
+        CHECK(!storage_exists("X.sq7") && !storage_exists("X.bak") && storage_exists(other ? "projects/X 01.bak" : "projects/X.bak"), "all is moved, step %d", cut);
+        for (int i = 0; i < 40; i++) CHECK(!disk[i].data || !disk[i].freed, "%s lost its space, move %d", disk[i].name, cut);
+    }
+    projects_delete("X"); projects_delete("X 01");
+
     /* from the screen */
     app_init_song(mock_song(6));
     run(20);
@@ -824,13 +853,13 @@ static void test_sections(void)
     /* saved and opened it is the same */
     static uint8_t a[PROJECT_MAX_FILE], b[PROJECT_MAX_FILE];
     key(0x16, 0x01); SAYS("Saved: Bossa 01");
-    int32_t n = storage_read("Bossa 01.sq7", a, sizeof a);
+    int32_t n = storage_read("projects/Bossa 01.sq7", a, sizeof a);
     CHECK(n > 0 && project_read(a, (size_t)n, &pool, &set) == PROJECT_OK && pool.song.section_count == playing_song()->section_count,
           "every section is in the file");
     key(0x23, 0x01); key(0x28, 0); key(0x28, 0); run(40); SAYS("Opened: Bossa 01");
     key(0x1D, 0x01); SAYS("Nothing to undo");
     key(0x16, 0x01);
-    CHECK(storage_read("Bossa 01.sq7", b, sizeof b) == n && memcmp(a, b, (size_t)n) == 0, "opened and saved again: the same file");
+    CHECK(storage_read("projects/Bossa 01.sq7", b, sizeof b) == n && memcmp(a, b, (size_t)n) == 0, "opened and saved again: the same file");
     card_state = STORAGE_NO_CARD;
     projects_delete("Bossa 01");
 }
@@ -942,14 +971,14 @@ static void test_part_screen(void)
 
     /* saved and opened it is the same */
     key(0x16, 0x01); SAYS("Saved: Bossa 01");
-    int32_t n = storage_read("Bossa 01.sq7", a, sizeof a);
+    int32_t n = storage_read("projects/Bossa 01.sq7", a, sizeof a);
     CHECK(n > 0 && project_read(a, (size_t)n, &pool, &set) == PROJECT_OK, "reads back");
     const seq_part_t *p = &pool.song.parts[1];
     CHECK(p->port == 1 && p->channel == 11 && p->volume == 0 && p->pan == 68 && p->transpose == -48 && strcmp(p->name, "Pad") == 0,
           "the values are in the file (%u %u %u %u %d %s)", p->port, p->channel, p->volume, p->pan, p->transpose, p->name);
     key(0x23, 0x01); key(0x28, 0); key(0x28, 0); run(40); SAYS("Opened: Bossa 01");
     key(0x16, 0x01);
-    CHECK(storage_read("Bossa 01.sq7", b, sizeof b) == n && memcmp(a, b, (size_t)n) == 0, "opened and saved again: the same file");
+    CHECK(storage_read("projects/Bossa 01.sq7", b, sizeof b) == n && memcmp(a, b, (size_t)n) == 0, "opened and saved again: the same file");
     card_state = STORAGE_NO_CARD;
     projects_delete("Bossa 01");
 }
@@ -1170,7 +1199,7 @@ static void test_init_screen(void)
     snprintf(was, sizeof was, "%s", app_message());
     CHECK(strncmp(was, "Saved: ", 7) == 0, "%s", was);
     char file[64];
-    snprintf(file, sizeof file, "%s.sq7", was + 7);
+    snprintf(file, sizeof file, "projects/%s.sq7", was + 7);
     int32_t n = storage_read(file, a, sizeof a);
     CHECK(n > 0 && project_read(a, (size_t)n, &pool, &set) == PROJECT_OK, "reads back");
     const seq_part_t *p = &pool.song.parts[0], *x = &pool.song.parts[1], *d = &pool.song.parts[2];
@@ -1304,7 +1333,7 @@ static void test_pattern_screen(void)
     /* recorded notes are in the file */
     key(0x16, 0x01);
     char file[96];
-    snprintf(file, sizeof file, "%s.sq7", strlen(app_message()) > 7 ? app_message() + 7 : "");
+    snprintf(file, sizeof file, "projects/%s.sq7", strlen(app_message()) > 7 ? app_message() + 7 : "");
     static project_pool_t pool;
     static uint8_t a[PROJECT_MAX_FILE];
     project_settings_t set;
@@ -2516,6 +2545,8 @@ static void test_mapping_screen(void)
 
     /* 8 pads one after another, in an odd order of notes; also let go, pressure, pressed twice */
     static const uint8_t pad[8] = { 40, 41, 42, 43, 36, 37, 38, 82 };
+    key(0x4A, 0);                                                  /* Home: whatever was chosen before */
+    CHECK(mapping_selected() == 0, "the first one: %d", mapping_selected());
     tap(100, 370);
     for (int i = 0; i < 8; i++) {
         CHECK(midi(0, 0x99, pad[i], 90) && midi(0, 0xA9, pad[i], 50) && midi(0, 0x89, pad[i], 0), "pad %d is taken", i + 1);
@@ -2680,7 +2711,7 @@ static void test_devices_screen(void)
 {
     static uint8_t f[4096], keep[4096];
     int arg;
-    storage_remove("devices.txt"); storage_remove("Bossa 01.sq7"); storage_remove("Bossa 01.bak");
+    storage_remove("devices.txt"); storage_remove("projects/Bossa 01.sq7"); storage_remove("projects/Bossa 01.bak");
     card_state = STORAGE_READY;
     app_init_song(mock_song(4)); run(20);
     if (seq_engine_running()) { key(0x2C, 0); run(5); }
@@ -2850,7 +2881,105 @@ static void test_devices_screen(void)
         if (i % 250 == 249) { run(2500); check_screen("h8-devices-random"); resync(); }
     }
     typing_cancel(); poll(1200);
-    storage_remove("devices.txt"); storage_remove("Bossa 01.sq7"); storage_remove("Bossa 01.bak");
+    storage_remove("devices.txt"); storage_remove("projects/Bossa 01.sq7"); storage_remove("projects/Bossa 01.bak");
+}
+
+/* ---- FILES / IMPORT ---- */
+
+static uint8_t midi_bytes[8192];
+static uint32_t midi_n;
+static void mb(int n, ...) { va_list a; va_start(a, n); while (n--) midi_bytes[midi_n++] = (uint8_t)va_arg(a, int); va_end(a); }
+
+/* 32 bars: Bass on 2 with a change of the sound in bar 17, Drums on 10, 100 BPM; bars 1-8 come again */
+static void make_midi(void)
+{
+    midi_n = 0;
+    memcpy(midi_bytes, "MThd\0\0\0\6\0\1\0\2\1\xE0", 14); midi_n = 14;
+    for (int t = 0; t < 2; t++) {
+        memcpy(midi_bytes + midi_n, "MTrk\0\0\0\0", 8); midi_n += 8;
+        uint32_t from = midi_n;
+        int ch = t ? 9 : 1;
+        if (t == 0) { mb(7, 0, 0xFF, 0x51, 3, 0x09, 0x27, 0xC0); mb(8, 0, 0xFF, 3, 4, 0x42, 0x61, 0x73, 0x73); mb(3, 0, 0xC1, 33); mb(4, 0, 0xB1, 7, 99); }
+        for (int b = 0; b < 32; b++) {
+            if (t == 0 && b == 16) mb(3, 0, 0xC1, 38);
+            mb(4, 0, 0x90 | ch, t ? 36 : b < 16 ? 40 : 45, 100); mb(5, 0x8F, 0x00, 0x80 | ch, t ? 36 : b < 16 ? 40 : 45, 0);
+            mb(4, 0, 0xB0 | ch, 1, 0); mb(4, 0, 0xFF, 1, 0);
+        }
+        mb(4, 0, 0xFF, 0x2F, 0);
+        uint32_t len = midi_n - from;
+        midi_bytes[from - 1] = (uint8_t)len; midi_bytes[from - 2] = (uint8_t)(len >> 8);
+    }
+}
+
+static void test_import(void)
+{
+    int arg;
+    seq_status_t st;
+    make_midi();
+    n_fingers = 0;
+    card_state = STORAGE_READY;
+    storage_write("midi/Zebra.MID", midi_bytes, midi_n); storage_write("midi/my song.mid", midi_bytes, midi_n); storage_write("midi/._my song.mid", midi_bytes, 9); storage_write("midi/text.mid", (const uint8_t *)"no music", 8);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    /* the list */
+    tap(488, 450); tap(570, 250); check_screen("import_files"); resync();
+    CHECK(import_count() == 3 && !strcmp(import_file(0)->name, "my song.mid") && !strcmp(import_file(2)->name, "Zebra.MID"), "%d files", import_count());
+    tap(100, 180); tap(100, 180); SAYS("text.mid: not a MIDI file"); CHECK(ui_hit(100, 130, &arg) == UI_FILE, "still the list");
+    tap(570, 360); SAYS("DELETE is only for projects");
+    key(0x29, 0); poll(10); tap(100, 130); poll(10); CHECK(storage_exists("midi/my song.mid"), "Esc: the projects");
+    tap(660, 450); tap(100, 200); poll(10);                                        /* MENU: Import is not there, only on PLAY and FILES */
+    key(0x29, 0); tap(48, 450); tap(660, 450); tap(100, 190); poll(10); CHECK(ui_hit(100, 130, &arg) == UI_FILE, "MENU: Import a MIDI file");
+    tap(100, 130); poll(10); if (ui_hit(100, 130, &arg) == UI_FILE) tap(100, 130);
+    CHECK(ui_hit(100, 130, &arg) == UI_IMPORT_PART && import_parts() == 2 && import_taken() == 2, "the file: %d parts", import_parts());
+    check_screen("import"); resync();
+    /* fields and parts */
+    char v[40];
+    import_value(IMPORT_SECTIONS, v, sizeof v); CHECK(!strcmp(v, "2"), "%s sections", v);
+    import_value(IMPORT_TEMPO, v, sizeof v); CHECK(!strcmp(v, "100.00"), "tempo %s", v);
+    hold(136, 80, 700); up(); poll(10); check_screen("import_split"); resync(); tap(500, 80); poll(10);
+    import_value(IMPORT_SPLIT, v, sizeof v); CHECK(!strcmp(v, "markers") && import_problem() != 0, "split %s", v);
+    check_screen("import_error"); resync(); tap(750, 130); SAYS("IMPORT: no markers in this file");
+    key(0x57, 0); key(0x57, 0); poll(10); CHECK(import_problem() == 0, "+: %s", import_problem() ? import_problem() : "");
+    tap(750, 260); CHECK(import_taken() == 0 && import_problem() != 0, "NONE"); tap(750, 200); CHECK(import_taken() == 2, "ALL");
+    tap(130, 130); CHECK(import_taken() == 1, "Drums left out"); tap(130, 130);
+    key(0x4F, 0); key(0x4F, 0); key(0x4C, 0); poll(10); CHECK(import_taken() == 1, "Delete leaves it out"); key(0x49, 0); CHECK(import_taken() == 2, "Insert takes it");
+    hold(136, 80, 700); up(); poll(10); tap(100, 80); poll(10);                    /* auto */
+    /* it asks when something would be lost, then the song is there */
+    int parts = app_track_count();                                 /* the tap on the list may have opened a project */
+    cmd(CTL_TEMPO_DELTA, 700); key(0x2C, 0); run(20);
+    tap(750, 130); check_screen("import_ask"); resync(); key(0x28, 0); key(0x29, 0); run(20); CHECK(app_track_count() == parts && parts != 2, "not without Delete: %d, %s", app_track_count(), app_message());
+    CHECK(ui_hit(100, 130, &arg) == UI_IMPORT_PART, "back in the file");
+    tap(750, 130); key(0x4C, 0); run(30); SAYS("Imported: my song, START plays it, SAVE makes the file");
+    const seq_song_t *g = edit_song();
+    CHECK(app_track_count() == 2 && g->section_count == 2 && g->chain_count == 2 && g->chain[0].repeats == 2 && g->init_count == 1 && app_tempo() == 10000, "the song: %u sections, %u steps", g->section_count, g->chain_count);
+    CHECK(!strcmp(g->parts[0].sound_name, "Finger Bass") || strstr(g->parts[0].sound_name, "Bass"), "the sound: %s", g->parts[0].sound_name);
+    CHECK(g->inits[0].sound_name[0] && g->parts[0].volume == 100 && g->parts[1].channel == 9, "%s", g->inits[0].sound_name);
+    CHECK(ui_hit(100, 130, &arg) == UI_CHAIN_STEP, "CHAIN is open"); run(2500); check_screen("import_song"); resync();
+    seq_engine_status(&st); CHECK(!st.running, "it waits");
+    key(0x2C, 0); run(200); seq_engine_status(&st); CHECK(st.running && st.chain && st.chain_step == 0, "START plays the chain");
+    ticks(16 * 1920); run(20); seq_engine_status(&st); CHECK(st.chain && st.chain_step == 1 && st.section == 1, "step 2");
+    ticks(16 * 1920); run(20); seq_engine_status(&st); CHECK(!st.running, "and ends");
+    key(0x16, 0x01); SAYS("Saved: my song"); CHECK(projects_find("my song") >= 0, "it is a project");
+    app_init(); run(20); SAYS("Opened: my song"); CHECK(edit_song()->chain_count == 2 && edit_song()->init_count == 1, "opened again");
+    /* the card is taken out while the file is open: it is in memory */
+    tap(488, 450); tap(570, 250); tap(100, 130); poll(10); if (ui_hit(100, 130, &arg) == UI_FILE) tap(100, 130);
+    CHECK(ui_hit(100, 130, &arg) == UI_IMPORT_PART, "open");
+    card_state = STORAGE_NO_CARD; poll(300); tap(750, 130); run(30); SAYS("Imported: my song 01, START plays it, SAVE makes the file");
+    tap(488, 450); tap(570, 250); SAYS("IMPORT: no card");
+    /* a real one for the pictures */
+    FILE *f = bmp_dir ? fopen("C:/Windows/Media/onestop.mid", "rb") : 0;
+    if (f) {
+        static uint8_t big[200000];
+        uint32_t n = (uint32_t)fread(big, 1, sizeof big, f);
+        fclose(f);
+        card_state = STORAGE_READY; storage_write("midi/a real one.mid", big, n); poll(300);
+        tap(488, 450); tap(570, 250); key(0x4A, 0); key(0x28, 0); poll(2500); check_screen("import_real"); resync();
+        key(0x28, 0); run(20); key(0x4C, 0); run(2500); check_screen("import_real_song"); resync();
+        tap(400, 450); poll(10); check_screen("import_real_parts"); resync();
+        storage_remove("midi/a real one.mid");
+    }
+    card_state = STORAGE_READY; poll(300);
+    storage_remove("midi/Zebra.MID"); storage_remove("midi/my song.mid"); storage_remove("midi/._my song.mid"); storage_remove("midi/text.mid"); projects_delete("my song"); storage_remove("last.txt");
+    card_state = STORAGE_NO_CARD; poll(300);
 }
 
 /* ---- the picture at start, SYSTEM / INFO ---- */
@@ -2945,6 +3074,7 @@ int main(int argc, char **argv)
     test_mapping_screen();
     test_usb_out();
     test_devices_screen();
+    test_import();
     test_splash();
     test_info_screen();
     card_state = STORAGE_NO_CARD;

@@ -158,7 +158,7 @@ int sounds_load_card(char *trouble, size_t size)
     ins_parser_t p;
     trouble[0] = 0;
     if (mem == NULL) return 0;
-    int n = storage_list(mem->dir, MAX_DIR), files = 0;
+    int n = storage_list("", mem->dir, MAX_DIR), files = 0;
     for (int i = 0; i < n; i++) if (is_ins(mem->dir[i].name)) mem->dir[files++] = mem->dir[i];
     if (files == 0) return 0;
     qsort(mem->dir, (size_t)files, sizeof mem->dir[0], by_name);

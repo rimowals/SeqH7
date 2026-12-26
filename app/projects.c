@@ -33,9 +33,12 @@ void projects_init(void *memory)
     count = 0;
 }
 
-static const char *with_ext(char out[STORAGE_NAME_BYTES], const char *name, const char *ext)
+/* "" while projects from before /seqh7/projects are looked at */
+static const char *where = STORAGE_PROJECTS "/";
+
+static const char *with_ext(char out[STORAGE_PATH_BYTES], const char *name, const char *ext)
 {
-    snprintf(out, STORAGE_NAME_BYTES, "%s%s", name, ext);
+    snprintf(out, STORAGE_PATH_BYTES, "%s%s%s", where, name, ext);
     return out;
 }
 
@@ -66,7 +69,7 @@ static bool good_file(const char *file)
 static bool remove_leftover(const char *name)
 {
     static const char *const ext[2] = { EXT_TMP, EXT_BAK };
-    char sq7[STORAGE_NAME_BYTES], f[STORAGE_NAME_BYTES];
+    char sq7[STORAGE_PATH_BYTES], f[STORAGE_PATH_BYTES];
     int32_t n = storage_read(with_ext(sq7, name, EXT), mem->file, PROJECT_MAX_FILE);
     bool again = false;
     for (int e = 0; e < 2; e++) {
@@ -83,16 +86,17 @@ static bool remove_leftover(const char *name)
  * Returns true when something was renamed or removed. */
 static bool repair(const char *file)
 {
-    char name[PROJECT_NAME_BYTES], sq7[STORAGE_NAME_BYTES], tmp[STORAGE_NAME_BYTES];
+    char name[PROJECT_NAME_BYTES], sq7[STORAGE_PATH_BYTES], tmp[STORAGE_PATH_BYTES];
     if (base_name(file, EXT_TMP, name)) {
-        if (!storage_exists(with_ext(sq7, name, EXT)) && good_file(file)) return storage_rename(file, sq7);
+        (void)with_ext(tmp, name, EXT_TMP);
+        if (!storage_exists(with_ext(sq7, name, EXT)) && good_file(tmp)) return storage_rename(tmp, sq7);
         /* broken, or left over: the .sq7 or the .bak is the good version */
         if (storage_exists(with_ext(sq7, name, EXT))) return remove_leftover(name);
-        return storage_remove(file);
+        return storage_remove(tmp);
     }
     if (base_name(file, EXT_BAK, name)) {
         if (storage_exists(with_ext(sq7, name, EXT)) || storage_exists(with_ext(tmp, name, EXT_TMP))) return false;
-        return storage_rename(file, sq7);
+        return storage_rename(with_ext(tmp, name, EXT_BAK), sq7);
     }
     return false;
 }
@@ -107,21 +111,66 @@ static int compare(const char *a, const char *b)        /* capital letters like 
     }
 }
 
-int projects_list(void)
+/* The files of a folder in mem->files, after interrupted saves in it are put right. */
+static int list_files(const char *folder)
 {
     char name[PROJECT_NAME_BYTES];
-    count = 0;
-    if (mem == 0) return -1;
-    /* .tmp first, then a .bak that still has no .sq7 */
-    static const char *const ext[2] = { EXT_TMP, EXT_BAK };
-    int n = storage_list(mem->files, MAX_FILES);
+    static const char *const ext[2] = { EXT_TMP, EXT_BAK };         /* .tmp first, then a .bak that still has no .sq7 */
+    int n = storage_list(folder, mem->files, MAX_FILES);
     bool changed = false;
     for (int e = 0; e < 2; e++) {
         for (int i = 0; i < n; i++) {
             if (base_name(mem->files[i].name, ext[e], name) && repair(mem->files[i].name)) changed = true;
         }
     }
-    if (changed) n = storage_list(mem->files, MAX_FILES);
+    return changed ? storage_list(folder, mem->files, MAX_FILES) : n;
+}
+
+static bool same_files(const char *a, const char *b)                /* the contents stay in mem->file */
+{
+    int32_t n = storage_read(a, mem->file, PROJECT_MAX_FILE);
+    return n > 0 && storage_read(b, mem->check, PROJECT_MAX_FILE) == n && memcmp(mem->file, mem->check, (size_t)n) == 0;
+}
+
+/* /seqh7/<name><ext> goes to /seqh7/projects/<to><ext>. Another file that is there stays, and so
+ * does this one. The same file under both names: see remove_leftover(). */
+static bool move_file(const char *name, const char *to, const char *ext)
+{
+    char a[STORAGE_PATH_BYTES], b[STORAGE_PATH_BYTES];
+    snprintf(a, sizeof a, "%s%s", name, ext);
+    if (!storage_exists(a)) return true;
+    if (!storage_exists(with_ext(b, to, ext))) return storage_rename(a, b);
+    if (!same_files(a, b)) return true;
+    int32_t n = storage_read(a, mem->file, PROJECT_MAX_FILE);
+    return n > 0 && storage_remove(a) && storage_write(b, mem->file, (uint32_t)n);
+}
+
+/* Projects used to be in /seqh7 itself. Returns false when a card error stopped the move. */
+static bool move_old(void)
+{
+    char name[PROJECT_NAME_BYTES], to[PROJECT_NAME_BYTES], a[STORAGE_PATH_BYTES], b[STORAGE_PATH_BYTES];
+    const char *projects = where;
+    where = "";
+    int n = list_files("");
+    where = projects;
+    for (int i = 0; i < n; i++) {
+        if (!base_name(mem->files[i].name, EXT, name)) continue;
+        strcpy(to, name);
+        snprintf(a, sizeof a, "%s", mem->files[i].name);
+        if (storage_exists(with_ext(b, name, EXT)) && !same_files(a, b)) projects_free_name(name, false, to);
+        /* .bak first: left alone it would be taken for the project */
+        if (!move_file(name, to, EXT_BAK) || !move_file(name, to, EXT)) return false;
+    }
+    return n >= 0;
+}
+
+int projects_list(void)
+{
+    char name[PROJECT_NAME_BYTES];
+    count = 0;
+    if (mem == 0) return -1;
+    /* after an error a .bak may be there before its .sq7: only look */
+    int n = move_old() ? list_files(STORAGE_PROJECTS) : storage_list(STORAGE_PROJECTS, mem->files, MAX_FILES);
     if (n < 0) return -1;
     for (int i = 0; i < n && count < PROJECTS_MAX; i++) {
         if (!base_name(mem->files[i].name, EXT, name)) continue;
@@ -146,7 +195,7 @@ int projects_find(const char *name)
 
 const char *projects_save(const char *name, const seq_song_t *song, const project_settings_t *set)
 {
-    char sq7[STORAGE_NAME_BYTES], bak[STORAGE_NAME_BYTES], tmp[STORAGE_NAME_BYTES];
+    char sq7[STORAGE_PATH_BYTES], bak[STORAGE_PATH_BYTES], tmp[STORAGE_PATH_BYTES];
     if (mem == 0) return "no memory";
     with_ext(sq7, name, EXT);
     with_ext(bak, name, EXT_BAK);
@@ -169,7 +218,7 @@ const char *projects_save(const char *name, const seq_song_t *song, const projec
 
 const seq_song_t *projects_load(const char *name, project_settings_t *set, const char **error)
 {
-    char file[STORAGE_NAME_BYTES];
+    char file[STORAGE_PATH_BYTES];
     if (mem == 0) { *error = "no memory"; return 0; }
     project_pool_t *p = &mem->pool[loaded];
     int32_t n = storage_read(with_ext(file, name, EXT), mem->file, PROJECT_MAX_FILE);
@@ -209,11 +258,14 @@ const seq_song_t *projects_empty(project_settings_t *set)
     return &song;
 }
 
+project_pool_t *projects_spare(void) { return &mem->pool[loaded]; }
+uint8_t *projects_buffer(size_t *size) { *size = sizeof mem->file; return mem->file; }
+
 void projects_use(void) { loaded ^= 1u; }
 
 bool projects_delete(const char *name)
 {
-    char f[STORAGE_NAME_BYTES];
+    char f[STORAGE_PATH_BYTES];
     /* .sq7 last: projects_list() would bring the project back from the others */
     return storage_remove(with_ext(f, name, EXT_TMP)) && storage_remove(with_ext(f, name, EXT_BAK)) &&
            storage_remove(with_ext(f, name, EXT));
@@ -223,7 +275,7 @@ bool projects_delete(const char *name)
 
 static bool taken(const char *name)
 {
-    char f[STORAGE_NAME_BYTES];
+    char f[STORAGE_PATH_BYTES];
     return storage_exists(with_ext(f, name, EXT));
 }
 

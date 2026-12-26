@@ -11,9 +11,9 @@ SeqH7/
                  song_edit.h (zmiany w utworze z cofaniem, także podczas grania),
                  seq_record.h (nagrywanie nut do patternu), midi_in.h (bajty MIDI IN → komunikaty), clip_job.h (działania na taktach)
     src/         seq_model.c, seq_engine.c, midi_out.c, midi_route.c (instrumenty logiczne), demo_pattern.c (demo utworu),
-                 project.c (format pliku projektu .sq7), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
+                 project.c (format pliku projektu .sq7), smf.c (plik MIDI → utwór), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
-                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); gfx.c = prostokąty i tekst;
+                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); import.c = pliki MIDI z karty i ekran IMPORT; gfx.c = prostokąty i tekst;
                  devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; typing.c = wpisywanie nazw; splash.c = ekran startowy (splash_data.c z tools/splash2c.c); version.h = numer wersji; usb_in.c / usb_out.c = pakiety USB-MIDI;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain) i MIDI IN, board.h na LED-ach i USER,
@@ -107,6 +107,9 @@ gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/seq_engine.c ../core/src/se
 ./host_test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/ins.c ins_test.c -o ins_test
 ./ins_test
+gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/smf.c ../core/src/seq_engine.c ../core/src/seq_model.c \
+    ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/project.c smf_test.c -o smf_test -lm
+./smf_test            # ./smf_test plik.mid… odtwarza też te pliki i porównuje czas każdej nuty
 ```
 
 Sprawdza: brak wiszących nut, liczbę MIDI Clock, Start/Stop, brak dryfu tempa
@@ -430,7 +433,7 @@ Niebieski pasek pod grupą pokazuje, gdzie jest obecne brzmienie partii.
 - Klawisze: strzałki = brzmienia, Home i End = poprzednia i następna grupa, `[` `]` = pole, `+` `−` = wartość.
 - INIT wszystkich partii idzie też po otwarciu projektu. Brzmienie zapisuje się w projekcie razem z nazwą.
 - Zestawy perkusyjne GM, GS i SD1000 grają tylko na kanale 10 (program o tym przypomina); w XG na każdym.
-- **Własne listy:** skopiuj pliki `.ins` (Cakewalk / SONAR) na kartę do folderu `/seqh7`, obok projektów. Są czytane
+- **Własne listy:** skopiuj pliki `.ins` (Cakewalk / SONAR) na kartę do folderu `/seqh7`. Są czytane
   przy starcie i po włożeniu karty („Card ready: 3 lists of sounds”) i pojawiają się w LIST za wbudowanymi. Zostają
   w pamięci po wyjęciu karty.
   - Jeden plik może mieć wiele instrumentów; do 64 plików po najwyżej 4 MB, w ANSI albo UTF-8.
@@ -526,7 +529,7 @@ Po włączeniu przez 2,5 s widać grafikę z numerem wersji. Projekt z karty wcz
 Palec, enkoder, przycisk USER albo komenda z klawiatury lub kontrolera zamyka grafikę wcześniej; START, sekcje i mute przy tym działają,
 a dotknięcie i enkoder tylko ją zamykają. Komunikat ze startu („Opened: …”) pojawia się dopiero po niej.
 
-- **Numer wersji** jest w jednym miejscu: `SEQH7_VERSION` w `app/version.h`. Zmieniaj go przy każdej wydawanej wersji.
+- **Numer wersji** jest w jednym miejscu: `SEQH7_VERSION` w `app/version.h`. Rośnie o jeden (ostatnia cyfra) przy każdym scaleniu do `main`.
 - **Data kompilacji** (ekran INFO) zmienia się przy każdym budowaniu w CubeIDE: krok „pre-build” usuwa `version.o`. W symulatorze zmienia się
   tylko wtedy, gdy kompiluje się `app/version.c`.
 - **Zmiana grafiki:** BMP 800×480, 24 bity, biała na jednolitym ciemnym tle, puste linie 430–470 (tam jest numer wersji), potem
@@ -541,8 +544,11 @@ INFO zajęło miejsce planowanego widoku DISPLAY.
 
 ### Ekran FILES (zakładka SYSTEM) i karta SD
 
-Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7`, po jednym pliku `.sq7`. Plik zawiera sekcje,
+Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7/projects`, po jednym pliku `.sq7`. Plik zawiera sekcje,
 patterny, partie (port, kanał, INIT, transpozycja, mute), metrum, tempo, tryb zmiany i ustawienia metronomu.
+Foldery `projects` i `midi` powstają same po włożeniu karty. Projekty zapisane wcześniej wprost w `/seqh7` są wtedy przenoszone
+do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przenoszony dostaje numer. W `/seqh7` zostają listy `.ins`,
+`devices.txt`, `midimap.txt` i `last.txt`.
 
 - **SAVE** (na każdym ekranie też Ctrl+S) zapisuje otwarty projekt; poprzednia wersja zostaje jako `.bak`.
 - **SAVE AS** zapisuje kopię z następnym numerem, np. „Bossa 02”. Nazwy wpisywać się jeszcze nie da.
@@ -551,7 +557,25 @@ patterny, partie (port, kanał, INIT, transpozycja, mute), metrum, tempo, tryb z
 - **NEW** (też MENU na PLAY i FILES → „New empty project”) zakłada pusty projekt: 8 partii (Drums na kanale 10, pozostałe na 2–8),
   jedna sekcja 4 takty, 4/4, 120 BPM, bez patternów. Gdy utwór gra albo są niezapisane zmiany, najpierw pyta. Plik „New project”
   powstaje dopiero po SAVE i nigdy nie zastępuje innego. Działa też bez karty.
-- IMPORT, EXPORT, RENAME, COPY oraz widoki METRONOME i MIDI/SYNC: „Coming soon”.
+- **IMPORT…** (też MENU na PLAY i FILES → „Import a MIDI file”) pokazuje pliki MIDI zamiast projektów, patrz niżej.
+- EXPORT, RENAME, COPY oraz widoki METRONOME i MIDI/SYNC: „Coming soon”.
+
+#### Import pliku MIDI
+
+Pliki `.mid`, `.midi` i `.kar` (format 0 i 1, do około 800 KB) kopiuje się do folderu `/seqh7/midi` na karcie. IMPORT… pokazuje ich listę;
+drugie dotknięcie pliku, LOOK IN albo Enter otwiera ekran IMPORT. BACK (Esc) wraca do listy, a potem do projektów.
+
+- Kafelki to **partie** znalezione w pliku: nazwa ścieżki, kanał i liczba nut. Dotknięcie zostawia partię poza importem, ALL i NONE
+  działają na wszystkie. Gdy byłoby ich więcej niż 32, powstaje po jednej na kanał.
+- **OUTPUT**: na którym instrumencie z DEVICES grają wszystkie partie. **SOUNDS**: czy brać banki i programy z pliku.
+- **SPLIT**: podział na sekcje. „auto” bierze znaczniki (markers) z pliku, a gdy ich nie ma albo się nie nadają, najkrótszy podział od 8 taktów,
+  który mieści się w 64 sekcjach. Takie same fragmenty stają się jedną sekcją z powtórzeniami w CHAIN.
+- TEMPO, METER, BARS, SECTIONS i NOTES tylko pokazują. Dolna linia mówi, dlaczego importu nie da się zrobić (czerwona) albo na co uważać.
+- **IMPORT** zakłada nowy projekt z nazwą pliku i pokazuje CHAIN; START gra cały utwór. Gdy coś gra albo są niezapisane zmiany,
+  najpierw pyta. Plik projektu powstaje dopiero po SAVE.
+
+Ograniczenia: utwór ma jedno metrum, więc przy zmianach metrum nuty zostają na swoich miejscach, ale takty liczą się według pierwszego.
+Zmiany tempa i brzmienia trafiają na najbliższą miarę taktu. SysEx i teksty karaoke są pomijane.
 
 Po włączeniu otwiera się ostatnio używany projekt i czeka na start. Bez karty gra wbudowane demo.
 Wyjęcie karty nie przerywa grania. Nowa wersja powstaje obok starej (`.tmp`), jest odczytywana do sprawdzenia i dopiero
@@ -769,6 +793,6 @@ wybór wyjść: L (MIDI + słuchawki → MIDI → słuchawki).
 
 1. Etap 2 rdzenia: Chord Track i transpozycja sekcji (FR-032), SysEx w klipach.
 2. FreeRTOS: zadania UI / pliki / USB, sekwencer zostaje w przerwaniu timera.
-3. Import i eksport SMF na karcie.
+3. Eksport SMF na kartę, dokładanie ścieżek z pliku MIDI do sekcji otwartego projektu.
 4. Ekran: etapy 2–4 z `Othernfo/ux-claude/SeqH7-UX.md`.
 5. USB: device MIDI na CN17 (FS).
