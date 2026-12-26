@@ -5,7 +5,7 @@
 #ifndef VERSION_H
 #define VERSION_H
 
-#define SEQH7_VERSION "0.9.2"
+#define SEQH7_VERSION "0.9.3"
 
 /* When this program was built, "2026-12-26 14:05". */
 const char *version_built(void);

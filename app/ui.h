@@ -13,13 +13,14 @@
 #include "mapping.h"
 
 #define UI_LEVEL_MAX 76u            /* part activity bar, pixels */
+#define UI_MIX_TRACK 152            /* MIXER: way of a fader, pixels */
 
 #define UI_FILE_ROWS 6              /* files on one page */
 #define UI_SECTION_ROWS 5           /* sections on one page of the table */
 #define UI_SECTION_ROWS_BAR 4       /* the same with the bar CHAIN under it */
 #define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT, UI_SCREEN_MIXER } ui_screen_t;
 
 #define UI_CHAIN_TILES 40           /* SONG / CHAIN: 5 rows of 8 steps */
 
@@ -113,6 +114,8 @@ typedef struct {
     bool          typing;           /* a name is typed over the screen: typing.h */
     /* SECTIONS */
     uint8_t       sel_section, sel_part;
+    int           mix_param, mix_knobs;     /* MIXER: what + and - change, what the knobs do (UI_PP_...) */
+    uint8_t       mix_fader[8];     /* position + 1 of a fader that must pass the volume first, 0 = none */
     bool          on_name;          /* the name of the section is chosen, not a pattern */
     int           param;            /* the active field, ui_param_t */
     bool          can_undo;
@@ -244,6 +247,9 @@ typedef enum {
     UI_SECTION_OP,                  /* arg: 0 START, 1 DUPLICATE, 2 CLEAR, 3 DELETE */
     UI_PART_CELL,                   /* arg: 0..7 in the bank */
     UI_PART_OP,                     /* arg: 0 NEW, 1 DELETE, 2 SEND, 3 UNMUTE ALL */
+    UI_MIX,                         /* arg: 0..7 in the bank */
+    UI_MIX_MUTE,                    /* the same */
+    UI_MIX_OP,                      /* arg: 0 parameter of the knobs, 1 RESET */
     UI_PART_VIEW,                   /* arg: 0..3, view of the PARTS tab */
     UI_PATTERN_VIEW,                /* arg: ui_pattern_view_t */
     UI_KEY,                         /* arg: row 0..11 */
