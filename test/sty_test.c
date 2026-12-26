@@ -71,6 +71,13 @@ static void text(const char *t) { while (*t) file[len++] = (uint8_t)*t++; }
 static size_t open_chunk(const char *tag) { text(tag); len += 4; return len; }
 static void close_chunk(size_t from) { uint32_t n = (uint32_t)(len - from); for (int i = 0; i < 4; i++) file[from - 1 - (size_t)i] = (uint8_t)(n >> (8 * i)); }
 static void marker(const char *t) { b(4, 0, 0xFF, 6, (int)strlen(t)); text(t); }
+/* a voice of One Touch: 0, 1, 3 = Right 1, 2, 3, 2 = Left; a kit has bank 127 */
+static void voice(int ch, int plays, int lsb, int program, int volume, int octave)
+{
+    b(11, 0, 0xF0, 9, 0x43, 0x73, 1, 0x50, 8, ch, 0, plays ? 0x7F : 0); b(1, 0xF7);
+    b(4, 0, 0xB0 | ch, 0, lsb == 127 ? 127 : 0); b(4, 0, 0xB0 | ch, 32, lsb == 127 ? 0 : lsb); b(3, 0, 0xC0 | ch, program); b(4, 0, 0xB0 | ch, 7, volume); b(4, 0, 0xB0 | ch, 91, 30);
+    b(11, 0, 0xF0, 9, 0x43, 0x73, 1, 0x50, 8, ch, 3, 64 + octave); b(1, 0xF7);
+}
 /* a bar of 96 * 4 ticks: these keys for a beat, all at once */
 static void bar(int channel, int n, ...)
 {
@@ -138,7 +145,12 @@ static void make_style(void)
     ctab(11, "Piano   ", 11, ALL_TYPES, 0, 2, 1, 0, 6, 0, 127, 1);
     close_chunk(g);
     close_chunk(c);
-    c = open_chunk("OTSc"); b(3, 1, 2, 3); close_chunk(c);
+    c = open_chunk("OTSc");
+    g = open_chunk("MTrk"); voice(0, 1, 112, 1, 100, 0); voice(1, 1, 113, 48, 70, 1); voice(2, 1, 112, 11, 90, 0); voice(3, 0, 114, 95, 50, -5); b(4, 0, 0xFF, 0x2F, 0); close_chunk(g);
+    g = open_chunk("MTrk"); voice(0, 1, 112, 1, 100, 0); voice(1, 0, 113, 48, 50, 0); close_chunk(g);
+    g = open_chunk("MTrk"); b(9, 0, 0xC0, 20, 0, 0xB0, 0, 0, 0, 32); b(4, 3, 0, 7, 60); close_chunk(g);        /* running status, nothing says it is on */
+    g = open_chunk("MTrk"); voice(2, 1, 112, 11, 90, 0); voice(0, 1, 127, 0, 90, 0); close_chunk(g);          /* the left one, a drum kit */
+    close_chunk(c);
 }
 
 static smf_t smf;
@@ -169,7 +181,7 @@ static void test_style(void)
     const seq_song_t *g = &pool.song;
     uint8_t where;
     CHECK(seq_song_validate(g, &where) == SEQ_OK, "valid: %s %u", seq_err_name(seq_song_validate(g, &where)), where);
-    CHECK(g->part_count == 6 && g->section_count == 4 && g->sections[1].bars == 6 && g->sections[0].bars == 1, "%u parts, %u sections, %u bars", g->part_count, g->section_count, g->sections[1].bars);
+    CHECK(g->part_count == 11 && g->section_count == 4 && g->sections[1].bars == 6 && g->sections[0].bars == 1, "%u parts, %u sections, %u bars", g->part_count, g->section_count, g->sections[1].bars);
     CHECK(g->sections[1].fill == 3 && g->sections[2].fill == SEQ_NONE && g->sections[3].is_fill && !g->sections[0].is_fill, "fills");
     CHECK(g->sections[0].kind == SEQ_TYPE_INTRO && g->sections[0].next == SEQ_NONE && seq_section_next(g, 0) == 1 && g->sections[1].kind == SEQ_TYPE_SECTION && g->sections[3].kind == SEQ_TYPE_SECTION, "the intro leads to Main A");
 
@@ -194,6 +206,15 @@ static void test_style(void)
     over(g, 1, &fc, "10:60 10:36 11:36 12:60 12:65 12:69 15:81 ", 6 * 1920 - 1);
     over(g, 0, &am, "12:60 12:64 12:67 ", 1900);
 
+    /* One Touch: parts 7.. are the voices, the same one is there once */
+#define SET(i, h, p, o, oct) CHECK(set.sets[i][h].part == (p) && set.sets[i][h].on == (o) && set.sets[i][h].octave == (oct), "OTS %d R%d: part %u %d octave %d", (i) + 1, (h) + 1, set.sets[i][h].part, set.sets[i][h].on, set.sets[i][h].octave)
+    SET(0, 0, 7, true, 0); SET(0, 1, 8, true, 1); SET(0, 2, 10, false, -SEQ_HAND_OCTAVES); SET(0, 3, 0, false, 0);
+    SET(1, 0, 7, true, 0); SET(1, 1, 11, false, 0); SET(1, 2, 0, false, 0); SET(2, 0, 9, true, 0); SET(2, 1, 0, false, 0); SET(3, 0, 0, false, 0); SET(3, 1, 0, false, 0);
+    CHECK(memcmp(set.hands, set.sets[0], sizeof set.hands) == 0 && !set.set_link && set.sets[0][0].high == 127, "it begins with the first one");
+    k = &g->parts[7]; CHECK(k->program == 48 && k->volume == 71 && k->reverb == 31 && k->pan == 0 && k->sound == (SEQ_SOUND_PROGRAM | SEQ_SOUND_MSB) && k->msb == 0 && !strcmp(k->name, "OTS 1 R2"), "%s", k->name);
+    for (int p = 6; p < 11; p++) for (int q = 0; q < 11; q++) CHECK(p == q || g->parts[p].channel != g->parts[q].channel, "%d and %d on channel %u", p, q, g->parts[p].channel);
+    for (int p = 6; p < 11; p++) for (int i = 0; i < g->section_count; i++) CHECK(g->sections[i].pattern[p] == NULL, "no pattern");
+
     static uint8_t buf[PROJECT_MAX_FILE];
     size_t n = project_write(g, &set, buf, sizeof buf);
     CHECK(n && project_read(buf, n, &again, &got) == PROJECT_OK, "saved");
@@ -201,6 +222,7 @@ static void test_style(void)
 
     sty_options_t o = { 0xFFFFFFFFu, STY_YAMAHA, 0 };
     CHECK(sty_build(&smf, &sty, &o, &pool, &set) == SMF_OK && g->parts[bass].lsb == 112 && g->parts[r1].channel == 8 && g->parts[r2].msb == 127, "as in the file");
+    CHECK(g->parts[set.sets[0][1].part - 1].lsb == 113 && set.sets[3][0].part != 0 && g->parts[set.sets[3][0].part - 1].msb == 127, "Yamaha: banks and the kit");
     o.sounds = STY_NO_SOUNDS; o.take = 1u << 2;
     CHECK(sty_build(&smf, &sty, &o, &pool, &set) == SMF_OK && g->part_count == 1 && g->parts[0].sound == 0, "one part, no sound");
     o.take = 0; CHECK(sty_build(&smf, &sty, &o, &pool, &set) == SMF_NO_PARTS, "none");
@@ -246,6 +268,18 @@ static void real(const char *path)
     for (int p = 0; p < g->part_count; p++) printf("   %-10s ch%-2u %-6s prog %3u snd %u msb %u", g->parts[p].name, g->parts[p].channel + 1u, rule[g->parts[p].harm.rule], g->parts[p].program + 1u, g->parts[p].sound, g->parts[p].msb), printf(p % 2 || p == g->part_count - 1 ? "\n" : " |");
     printf("   ");
     for (int i = 0; i < g->section_count; i++) printf("%s %u%s, ", g->sections[i].name, g->sections[i].bars, g->sections[i].fill == SEQ_NONE ? "" : "*");
+    for (int i = 0; i < (int)PROJECT_SETS; i++) for (int h = 0; h < (int)SEQ_HANDS; h++) if (set.sets[i][h].part) {
+        const seq_part_t *k = &g->parts[set.sets[i][h].part - 1u];
+        const sty_voice_t *v = &sty.ots[i][h];
+        CHECK(v->there && v->on == set.sets[i][h].on && k->program == v->program && k->channel != 9 && (!v->on || k->volume == v->volume + 1), "OTS %d R%d", i + 1, h + 1);
+        printf("\n   OTS %d R%d %s ch%u prog %u vol %u oct %d", i + 1, h + 1, v->on ? "on " : "off", k->channel + 1u, k->program + 1u, k->volume - 1u, set.sets[i][h].octave);
+    }
+    printf("\n   ");
+    for (int i = 0; i < (int)PROJECT_SETS; i++) for (int h = 0; h < (int)SEQ_HANDS; h++) for (int j = 0; j < h; j++) {
+        uint8_t a = set.sets[i][h].part, b2 = set.sets[i][j].part;
+        if (a && b2 && a != b2) CHECK(g->parts[a - 1u].channel != g->parts[b2 - 1u].channel, "OTS %d: R%d and R%d on one channel", i + 1, j + 1, h + 1);
+    }
+    for (int i = 0; i < (int)PROJECT_SETS; i++) for (int h = 0; h < (int)SEQ_HANDS; h++) if (sty.ots[i][h].there && sty.ots[i][h].on) CHECK(set.sets[i][h].part, "OTS %d R%d is left out", i + 1, h + 1);
     int total = 0;
     for (uint8_t s = 0; s < g->section_count; s++) {
         begin(g);

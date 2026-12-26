@@ -149,6 +149,69 @@ static void usual_rules(sty_t *y)
     }
 }
 
+/* ---- One Touch ------------------------------------------------------------------- */
+
+typedef struct { const uint8_t *p, *end; } bytes_t;
+
+static uint8_t byte(bytes_t *b) { return b->p < b->end ? *b->p++ : 0u; }
+
+static uint32_t varlen(bytes_t *b)
+{
+    uint32_t v = 0u;
+    for (int i = 0; i < 4 && b->p < b->end; i++) {
+        uint8_t c = *b->p++;
+        v = v << 7 | (c & 0x7Fu);
+        if (c < 0x80u) break;
+    }
+    return v;
+}
+
+/* One track of OTSc is a set: programs, controllers and SysEx 43 73 01 50 08 <voice> <what> <value> of Yamaha
+ * keyboards (what 0: on or off, 3: octave + 64). Voices and channels: 0 Right 1, 1 Right 2, 2 Left, 3 Right 3. */
+static void read_ots(bytes_t b, sty_voice_t to[SEQ_HANDS])
+{
+    static const uint8_t place[4] = { 0u, 1u, SEQ_NONE, 2u };
+    static const uint8_t panel[5] = { 0x43u, 0x73u, 0x01u, 0x50u, 0x08u };
+    uint8_t status = 0u;
+    memset(to, 0, SEQ_HANDS * sizeof *to);
+    for (int i = 0; i < (int)SEQ_HANDS; i++) {
+        to[i].on = i == 0;
+        to[i].volume = to[i].pan = to[i].reverb = to[i].chorus = 255u;
+    }
+    while (b.p < b.end) {
+        (void)varlen(&b);
+        if (b.p < b.end && *b.p >= 0x80u) status = byte(&b);
+        if (status >= 0xF0u) {
+            if (status == 0xFFu) (void)byte(&b);
+            uint32_t n = varlen(&b);
+            if (n > (uint32_t)(b.end - b.p)) return;
+            if (status == 0xF0u && n >= 8u && memcmp(b.p, panel, 5) == 0 && b.p[5] < 4u && place[b.p[5]] != SEQ_NONE) {
+                sty_voice_t *v = &to[place[b.p[5]]];
+                if (b.p[6] == 0u) v->on = b.p[7] >= 64u;
+                if (b.p[6] == 3u) v->octave = (int8_t)((int)b.p[7] - 64 < -SEQ_HAND_OCTAVES ? -SEQ_HAND_OCTAVES : (int)b.p[7] - 64 > SEQ_HAND_OCTAVES ? SEQ_HAND_OCTAVES : (int)b.p[7] - 64);
+            }
+            b.p += n;
+            status = 0u;
+            continue;
+        }
+        if (status < 0x80u) return;                     /* no status: not a track */
+        uint8_t kind = status & 0xF0u, ch = status & 0x0Fu, d1 = byte(&b) & 0x7Fu, d2 = kind == 0xC0u || kind == 0xD0u ? 0u : byte(&b) & 0x7Fu;
+        if (ch > 3u || place[ch] == SEQ_NONE) continue;
+        sty_voice_t *v = &to[place[ch]];
+        if (kind == 0xC0u) { v->program = d1; v->there = true; }
+        if (kind != 0xB0u) continue;
+        switch (d1) {
+        case 0u:  v->msb = d2; break;
+        case 32u: v->lsb = d2; break;
+        case 7u:  v->volume = d2; break;
+        case 10u: v->pan = d2; break;
+        case 91u: v->reverb = d2; break;
+        case 93u: v->chorus = d2; break;
+        default:  break;
+        }
+    }
+}
+
 smf_err_t sty_read(const uint8_t *f, size_t n, smf_t *s, sty_t *y)
 {
     memset(y, 0, sizeof *y);
@@ -167,6 +230,17 @@ smf_err_t sty_read(const uint8_t *f, size_t n, smf_t *s, sty_t *y)
                 uint32_t k = be(p + 4, 4);
                 if (k > left - 8u) break;
                 if (memcmp(p, "CSEG", 4) == 0) read_cseg(p + 8, k, y);
+                p += 8u + k;
+                left -= 8u + k;
+            }
+        }
+        if (memcmp(f + at, "OTSc", 4) == 0) {
+            const uint8_t *p = f + at + 8;
+            uint32_t left = len;
+            for (unsigned i = 0; i < PROJECT_SETS && left >= 8u && memcmp(p, "MTrk", 4) == 0; i++) {
+                uint32_t k = be(p + 4, 4);
+                if (k > left - 8u) break;
+                read_ots((bytes_t){ p + 8, p + 8 + k }, y->ots[i]);
                 p += 8u + k;
                 left -= 8u + k;
             }
@@ -345,6 +419,76 @@ static void set_up(seq_part_t *k, const channel_t *c, const sty_options_t *o)
     if (c->set[32] != UNSET) { k->sound |= SEQ_SOUND_LSB; k->lsb = (uint8_t)c->set[32]; }
 }
 
+static bool same_sound(const seq_part_t *a, const seq_part_t *b)
+{
+    return a->sound == b->sound && a->program == b->program && a->msb == b->msb && a->lsb == b->lsb;
+}
+
+/* The part that plays the voice, a new one when there is none yet; SEQ_NONE = no channel is left. `mates`: the set so far. */
+static uint8_t part_of(const sty_voice_t *v, unsigned set, unsigned hand, const seq_hand_t mates[SEQ_HANDS], const sty_options_t *o, uint8_t first, project_pool_t *pool)
+{
+    static channel_t c;
+    seq_song_t *g = &pool->song;
+    seq_part_t mine;
+    for (int k = 0; k < VALUES; k++) c.set[k] = UNSET;
+    c.set[0] = v->msb;
+    c.set[32] = v->lsb;
+    c.set[V_PROGRAM] = v->program;
+    if (v->volume != 255u) c.set[7] = v->volume;
+    if (v->pan != 255u)    c.set[10] = v->pan;
+    if (v->reverb != 255u) c.set[91] = v->reverb;
+    if (v->chorus != 255u) c.set[93] = v->chorus;
+    memset(&mine, 0, sizeof mine);
+    set_up(&mine, &c, o);
+    uint8_t alike = SEQ_NONE;
+    for (uint8_t p = first; p < g->part_count; p++) {
+        const seq_part_t *k = &g->parts[p];
+        bool clash = false;                             /* another voice of this set is on its channel */
+        for (unsigned h = 0; h < SEQ_HANDS; h++) clash = clash || (mates[h].part != 0u && mates[h].part != p + 1u && g->parts[mates[h].part - 1u].channel == k->channel);
+        if (clash || !same_sound(k, &mine)) continue;
+        if (k->volume == mine.volume && k->pan == mine.pan && k->reverb == mine.reverb && k->chorus == mine.chorus) return p;
+        if (alike == SEQ_NONE) alike = p;
+    }
+    if (g->part_count == SEQ_MAX_PARTS) return alike;
+    for (uint8_t i = 0; i < 32u; i++) {                 /* a free channel, then one of another set */
+        uint8_t to = i & 15u;
+        bool taken = to == 9u;
+        if (i == 16u && alike != SEQ_NONE && !v->on) return alike;                  /* with the volume of another set */
+        for (uint8_t q = 0; q < (i < 16u ? g->part_count : first); q++) taken = taken || g->parts[q].channel == to;
+        for (unsigned h = 0; h < SEQ_HANDS; h++) taken = taken || (mates[h].part != 0u && g->parts[mates[h].part - 1u].channel == to);
+        if (taken) continue;
+        uint8_t k = g->part_count++;
+        pool->plays_on[k] = SEQ_NONE;
+        snprintf(pool->part_name[k], PROJECT_NAME_BYTES, "OTS %u R%u", set + 1u, hand + 1u);
+        mine.name = pool->part_name[k];
+        mine.port = o->port;
+        mine.channel = to;
+        g->parts[k] = mine;
+        return k;
+    }
+    return alike;
+}
+
+/* Those that are on come first: they need the free channels more. */
+static void make_sets(const sty_t *y, const sty_options_t *o, project_pool_t *pool, project_settings_t *set)
+{
+    uint8_t first = pool->song.part_count;
+    memset(set->sets, 0, sizeof set->sets);
+    memset(set->hands, 0, sizeof set->hands);
+    set->set_link = false;
+    if (o->sounds == STY_NO_SOUNDS) return;
+    for (int off = 0; off < 2; off++) for (unsigned i = 0; i < PROJECT_SETS; i++) for (unsigned h = 0; h < SEQ_HANDS; h++) {
+        const sty_voice_t *v = &y->ots[i][h];
+        if (!v->there || v->on != (off == 0) || (o->sounds == STY_GM && v->msb >= 120u)) continue;     /* a drum kit: GM has it on channel 10 only */
+        uint8_t p = part_of(v, i, h, set->sets[i], o, first, pool);
+        if (p != SEQ_NONE) set->sets[i][h] = (seq_hand_t){ (uint8_t)(p + 1u), v->on, v->octave, 0u, 127u };
+    }
+    for (unsigned i = 0; i < PROJECT_SETS; i++) for (unsigned h = 0; h < SEQ_HANDS; h++) if (set->sets[i][h].part != 0u) {
+        memcpy(set->hands, set->sets[i], sizeof set->hands);
+        return;
+    }
+}
+
 smf_err_t sty_build(smf_t *s, const sty_t *y, const sty_options_t *o, project_pool_t *pool, project_settings_t *set)
 {
     static channel_t chan[SEQ_MAX_PARTS];
@@ -440,6 +584,7 @@ smf_err_t sty_build(smf_t *s, const sty_t *y, const sty_options_t *o, project_po
         char main_letter = pool->section_name[i][5];
         if (pool->sections[i].kind == SEQ_TYPE_SECTION && !pool->sections[i].is_fill && pool->sections[k].is_fill && f[8] == main_letter && f[9] == main_letter && f[10] == 0) pool->sections[i].fill = k;
     }
+    make_sets(y, o, pool, set);
     uint32_t us = s->tempo_count ? s->tempo[0].us : 500000u, t = us ? (uint32_t)((6000000000ull + us / 2u) / us) : 12000u;
     set->tempo_x100 = (uint16_t)(t < SEQ_TEMPO_MIN_X100 ? SEQ_TEMPO_MIN_X100 : t > SEQ_TEMPO_MAX_X100 ? SEQ_TEMPO_MAX_X100 : t);
     return SMF_OK;

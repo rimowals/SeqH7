@@ -38,6 +38,7 @@ void hands_set(const project_settings_t *s)
     memset(place, 0, sizeof place);
     memset(lost, 0, sizeof lost);
     link = s != NULL && s->set_link;
+    hands_unsent();
     last = linked = -1;
     sel = 0;
     param = HANDS_P_PART;
@@ -79,11 +80,37 @@ void hands_undone(void)
     }
 }
 
+static uint8_t played[SEQ_HANDS];              /* the keys play on these: number + 1 */
+
+void hands_unsent(void) { memset(played, 0, sizeof played); }
+
+/* The voices of One Touch sets may share a channel: the part that begins to play sends its sound again. */
+static void send_shared(const uint8_t now[SEQ_HANDS])
+{
+    const seq_song_t *s = app_song();
+    for (unsigned i = 0; i < SEQ_HANDS; i++) {
+        if (now[i] == 0u || now[i] > s->part_count || memchr(played, now[i], sizeof played) != NULL) continue;
+        const seq_part_t *p = &s->parts[now[i] - 1u];
+        bool shared = false;
+        for (uint8_t q = 0; q < s->part_count; q++) {
+            const seq_part_t *k = &s->parts[q];
+            if (k == p || k->port != p->port || k->channel != p->channel || k->sound == 0u) continue;
+            shared = shared || k->sound != p->sound || k->program != p->program || k->msb != p->msb || k->lsb != p->lsb || k->volume != p->volume;
+        }
+        if (shared) app_send_levels((uint8_t)(now[i] - 1u));
+    }
+    memcpy(played, now, sizeof played);
+}
+
 void hands_play(uint8_t part)
 {
     bool any = false;
+    uint8_t now[SEQ_HANDS] = { 0u };
     for (unsigned i = 0; i < SEQ_HANDS; i++) any = any || hand[i].part != 0u;
     if (part == SEQ_NONE && !any) part = app_edited_part();
+    if (part != SEQ_NONE) now[0] = (uint8_t)(part + 1u);
+    else for (unsigned i = 0; i < SEQ_HANDS; i++) now[i] = hand[i].on ? hand[i].part : 0u;
+    if (memcmp(now, played, sizeof now) != 0) send_shared(now);
     if (part != SEQ_NONE) seq_engine_live_part(part);
     else                  seq_engine_hands(hand);
 }

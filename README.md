@@ -714,10 +714,13 @@ pliku MIDI, tylko SPLIT nie działa, bo podział jest w stylu.
   Styl może mieć osobne wersje partii dla różnych akordów: są to wtedy osobne partie i każda odzywa się tylko pod swoimi akordami.
 - **Reguły harmonii** pochodzą z bloku CASM: akord źródłowy, sposób zmiany nut, najwyższy akord, zakres klawiszy i co robić z nutą, która
   brzmi przy zmianie akordu. Sekcja może mieć inną regułę niż reszta stylu. Plik bez CASM dostaje reguły zwykłe dla swoich kanałów.
-- **SOUNDS**: „GM” bierze same numery brzmień, a perkusja gra na kanale 10; „Yamaha” zostawia banki i kanały z pliku; „no” nic nie wysyła.
+- **One Touch**: zestawy stylu trafiają do OTS 1–4: głosy Right 1–3 jako R1–R3, z oktawą i włączeniem. Każde brzmienie to osobna partia bez
+  patternu, nazwana jak brzmienie, na wolnym kanale. Gdy kanałów zabraknie, partie różnych zestawów dzielą kanał, a przywołanie zestawu
+  wysyła jego brzmienia. Po imporcie prawa ręka gra zestaw OTS 1, a OTS LINK jest wyłączony. Głos Left jest pomijany.
+- **SOUNDS**: „GM” bierze same numery brzmień, a perkusja gra na kanale 10; „Yamaha” zostawia banki i kanały z pliku; „no” nic nie wysyła (i pomija One Touch).
   Głośność, panorama, reverb i chorus trafiają do INIT. Każda sekcja zaczyna się z ustawieniami, jakie ma w stylu.
 
-Pomijane: efekty i brzmienia z SysEx, One Touch Setting, Multi Pady i osobne reguły dla niskich i wysokich klawiszy (SFF2; brany jest
+Pomijane: efekty i brzmienia z SysEx, Multi Pady i osobne reguły dla niskich i wysokich klawiszy (SFF2; brany jest
 środkowy zakres). Partie gitarowe idą za akordem jak zwykłe akordy. Brzmienia Mega Voice nie mają odpowiedników w GM. Akord wybiera się z klawiatury,
 patrz „Ekran INPUTS”; bez akordu styl gra w swoim akordzie źródłowym.
 

@@ -3371,6 +3371,19 @@ static void test_one_touch(void)
     CHECK(edit_delete_part(1), "Lead is deleted"); app_edited(); poll(10); HAND_IS(0, 2, true); HAND_IS(1, 4, true);
     hands_recall(1); HAND_IS(0, 1, true); CHECK(!hands_has(1), "it has no R2 now"); tap(570, 450); poll(10); hands_recall(0); HAND_IS(0, 3, true); hands_recall(1); HAND_IS(1, 2, true);
 
+    /* two sets on one channel: the one that begins to play sends its sound, once */
+    seq_part_t pa = edit_song()->parts[2], pb = edit_song()->parts[0];
+    pa.sound = pb.sound = SEQ_SOUND_PROGRAM; pa.program = 48; pb.program = 73; pb.port = pa.port; pb.channel = pa.channel; pa.volume = pb.volume = 0;
+    CHECK(edit_set_part(2, &pa, "sound") && edit_set_part(0, &pb, "sound"), "one channel"); app_edited(); hands_recall(0); run(60);
+    char w48[16], w73[16];
+    snprintf(w48, sizeof w48, "%c%d P48 ", 'A' + pa.port, pa.channel + 1); snprintf(w73, sizeof w73, "%c%d P73 ", 'A' + pa.port, pa.channel + 1);
+    setup_sent[0] = 0; hands_recall(1); poll(10); run(60); CHECK(strstr(setup_sent, w73) && !strstr(setup_sent, w48), "OTS 2: %s", setup_sent);
+    setup_sent[0] = 0; poll(50); run(60); hands_recall(1); poll(10); run(60); CHECK(setup_sent[0] == 0, "only once: %s", setup_sent);
+    hands_recall(0); poll(10); run(60); CHECK(strstr(setup_sent, w48) && !strstr(setup_sent, w73), "OTS 1: %s", setup_sent);
+    setup_sent[0] = 0; app_send_levels(0); poll(10); run(60); CHECK(strstr(setup_sent, w73) && strstr(setup_sent, w48) > strstr(setup_sent, w73), "it was sent over: %s", setup_sent);
+    setup_sent[0] = 0; tap(570, 450); tap(570, 450); poll(10); run(60); setup_sent[0] = 0; hands_recall(1); poll(10); run(60); CHECK(!strstr(setup_sent, "P"), "channels of their own: nothing: %s", setup_sent);
+    hands_recall(0);
+
     /* OTS LINK: Verse is the first plain section when Intro is an intro, Chorus the second */
     CHECK(edit_set_type(0, SEQ_TYPE_INTRO), "intro"); app_edited(); run(5); hands_recall(0);
     ctl(CTL_KNOB, 0, 0); hands_param(HANDS_P_LINK); SAYS("OTS LINK: Main A brings OTS 1, Main B OTS 2..."); poll(10);
@@ -3530,6 +3543,10 @@ static void make_style(void)
     static const uint8_t casm[] = "CASM\0\0\0\x54" "CSEG\0\0\0\x4C" "Sdec\0\0\0\x21" "Main A,Main B,Fill In AA,Ending A"
                                   "Ctab\0\0\0\x1B\x0A" "Bass    \x0A\1\x0F\xFF\3\xFF\xFF\xFF\xFF\0\2\0\3\7\x1C\x3C\2\0";
     memcpy(midi_bytes + midi_n, casm, sizeof casm - 1u); midi_n += (uint32_t)sizeof casm - 1u;
+    /* One Touch: strings and, an octave higher, a flute; then a piano */
+    static const uint8_t ots[] = "OTSc\0\0\0\x45" "MTrk\0\0\0\x2A" "\0\xC0\x30\0\xB0\7\x50\0\xC1\x49\0\xF0\x09\x43\x73\1\x50\x08\1\0\x7F\xF7\0\xF0\x09\x43\x73\1\x50\x08\1\3\x41\xF7\0\xB1\7\x40\0\xFF\x2F\0"
+                                 "MTrk\0\0\0\x0B" "\0\xC0\0\0\xB0\7\x64\0\xFF\x2F\0";
+    memcpy(midi_bytes + midi_n, ots, sizeof ots - 1u); midi_n += (uint32_t)sizeof ots - 1u;
 }
 
 static void test_import_style(void)
@@ -3557,10 +3574,13 @@ static void test_import_style(void)
     tap(750, 130);
     run(30); SAYS("Imported: Slow Waltz, START plays Main A, SAVE makes the file");
     const seq_song_t *g = edit_song();
-    CHECK(app_track_count() == 2 && g->section_count == 4 && g->chain_count == 0 && g->sections[0].fill == 3 && g->sections[3].is_fill && g->sections[2].kind == SEQ_TYPE_ENDING, "%u sections", g->section_count);
+    CHECK(app_track_count() == 5 && g->section_count == 4 && g->chain_count == 0 && g->sections[0].fill == 3 && g->sections[3].is_fill && g->sections[2].kind == SEQ_TYPE_ENDING, "%u sections", g->section_count);
     int b = !strcmp(g->parts[0].name, "Bass") ? 0 : 1;
     CHECK(g->parts[b].harm.rule == HARM_BASS && g->parts[b].channel == 10 && g->parts[b].program == 38 && g->parts[b].sound_name[0] && g->parts[!b].channel == 9, "bass: %s", g->parts[b].sound_name);
+    CHECK(hands_set_state(0) == HANDS_SET_NOW && hands_set_state(1) == HANDS_SET_READY && hands_set_state(2) == HANDS_SET_EMPTY, "One Touch");
+    CHECK(hands_at(0)->on && hands_at(0)->part == 3 && hands_at(1)->on && hands_at(1)->part == 4 && hands_at(1)->octave == 1 && g->parts[2].program == 48 && g->parts[3].program == 73 && !strcmp(g->parts[2].name, g->parts[2].sound_name), "R1 %s, R2 %s", g->parts[2].name, g->parts[3].name);
     run(2500); check_screen("import_style_song"); resync();
+    tap(48, 450); poll(10); check_screen("import_style_play"); resync(); CHECK(sounds_on(72) == 2, "two voices"); tap(490, 376); CHECK(hands_at(0)->part == 5 && sounds_on(72) == 1, "OTS 2: %s", app_message()); tap(136, 450);
     key(0x16, 0x01); SAYS("Saved: Slow Waltz"); app_init(); run(20); CHECK(edit_song()->section_count == 4 && edit_song()->parts[b].harm.rule == HARM_BASS, "opened again");
     FILE *f = bmp_dir && getenv("STY") ? fopen(getenv("STY"), "rb") : 0;      /* a real one for the pictures */
     if (f) {
