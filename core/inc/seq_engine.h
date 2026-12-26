@@ -127,6 +127,8 @@ void     seq_engine_set_tempo(uint16_t bpm_x100);
  * instruments get the values of the parts back (only those the parts have). */
 /* Another tempo only until the next change or the stop. */
 void     seq_engine_bend_tempo(uint16_t bpm_x100);
+/* MIDI clock, Start and Stop. While playing: Stop at once, Start at the next bar, also for a
+ * device that is plugged in only now. */
 void     seq_engine_set_clock_out(uint8_t port, bool enable);
 
 /* While stopped: selects the start section. While playing: pending section. */

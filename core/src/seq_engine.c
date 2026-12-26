@@ -112,7 +112,8 @@ static setup_t        setup[SEQ_MAX_PARTS];
 #define SETUP_SOUND  16u
 static uint8_t        setup_send[SEQ_MAX_PARTS];            /* still to be sent */
 static volatile uint8_t tempo_check;          /* look for the changes again: 1 the song changed, 2 another place */
-static bool           clock_out[SEQ_MIDI_PORTS];
+static volatile bool  clock_out[SEQ_MIDI_PORTS];
+static bool           clock_runs[SEQ_MIDI_PORTS];     /* it has got Start and no Stop yet */
 
 /* ---- timing ------------------------------------------------------------- */
 
@@ -722,10 +723,31 @@ static void play_click(void)
 
 /* ---- public ------------------------------------------------------------------ */
 
-static void broadcast_realtime(uint8_t b)
+static void clock_start(void)
 {
     for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) {
-        if (clock_out[p]) midi_out_put1(p, b);
+        clock_runs[p] = clock_out[p] && midi_out_connected(p) && midi_out_put1(p, 0xFAu);
+    }
+}
+
+static void clock_stop(void)
+{
+    for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) {
+        if (clock_out[p] || clock_runs[p]) (void)midi_out_put1(p, 0xFCu);
+        clock_runs[p] = false;
+    }
+}
+
+static void clock_beat(void)
+{
+    for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) {
+        if (!clock_out[p] || !midi_out_connected(p)) {      /* switched off, or unplugged */
+            if (clock_runs[p]) (void)midi_out_put1(p, 0xFCu);
+            clock_runs[p] = false;
+            continue;
+        }
+        if (!clock_runs[p] && sec_pos % bar_len == 0u) clock_runs[p] = midi_out_put1(p, 0xFAu);     /* it joins at a bar */
+        (void)midi_out_put1(p, 0xF8u);
     }
 }
 
@@ -754,7 +776,7 @@ void seq_engine_init(void)
     tempo_check = 0u;
     forget_setup();
     for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) offs[i].active = false;
-    for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) clock_out[p] = true;
+    for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) { clock_out[p] = true; clock_runs[p] = false; }
     seq_engine_click_defaults(&click);
     click_new = click;
     click_seen = click_seq;
@@ -1023,7 +1045,7 @@ static void stop_now(void)
     chain_on = false;
     tempo_check = 2u;
     flush_note_offs();
-    broadcast_realtime(0xFCu);
+    clock_stop();
     start_section = in_fill ? fill_target : cur;
     if (pending != SEQ_NONE) start_section = pending;
     pending = SEQ_NONE;
@@ -1061,7 +1083,7 @@ static void begin(void)
     pending = SEQ_NONE;
     in_fill = false;
     enter_section(start_section);
-    broadcast_realtime(0xFAu);
+    clock_start();
     running = true;
 }
 
@@ -1126,7 +1148,7 @@ uint32_t seq_engine_tick(void)
     if (running) {
         process_note_offs();                 /* offs first: legato-safe */
         if ((pos % CLOCK_DIV) == 0u) {
-            broadcast_realtime(0xF8u);
+            clock_beat();
         }
         take_request();
         section_boundary();

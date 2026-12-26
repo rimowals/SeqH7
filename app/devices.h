@@ -59,7 +59,9 @@ bool devices_direct(void);                      /* the chosen one is an output i
 bool devices_zone_text(int zone, char *line1, char *line2, size_t n, bool *there);
 
 void devices_tap(int cell);                     /* on the page: choose it; DEVICES_ROWS: make a new one */
-void devices_tap_zone(int zone);
+void devices_tap_zone(int zone);                /* under an output: its clock on, off */
+void devices_tap_param(int param);
+bool devices_clock(uint8_t instrument);         /* an output that gets MIDI clock */
 void devices_move(int dx, int dy);
 void devices_page(int dir);
 void devices_param(int param);

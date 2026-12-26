@@ -1847,7 +1847,7 @@ static void z_instrument(int row)
         snprintf(b, sizeof b, parts == 1 ? "%d part" : "%d parts", parts);
         gfx_text(256, y + 24, 16, now ? C_BLACK : C_DIM, GFX_RIGHT, 0, b);
     }
-    gfx_text(12, y + 24, 16, now ? C_BLACK : ready ? C_DIM : C_RED, GFX_LEFT, 0, !ready ? "not plugged in" : devices_is_output((uint8_t)i) ? "output" : "instrument");
+    gfx_text(12, y + 24, 16, now ? C_BLACK : ready ? C_DIM : C_RED, GFX_LEFT, 0, !ready ? "not plugged in" : devices_clock((uint8_t)i) ? "output + clock" : devices_is_output((uint8_t)i) ? "output" : "instrument");
 }
 
 static void z_dev_zone(int k)
@@ -1855,6 +1855,13 @@ static void z_dev_zone(int k)
     char a[80], b[80];
     int y = 112 + 48 * k;
     bool ready = false;
+    if (k == 1 && devices_direct()) {
+        bool on = devices_clock((uint8_t)devices_selected());
+        gfx_rect(268, y, 436, 44, on ? C_WHITE : C_PANEL2);
+        gfx_text(276, y + 5, 16, on ? C_BLACK : C_WHITE, GFX_LEFT, 0, on ? "MIDI CLOCK: ON" : "MIDI CLOCK: OFF");
+        gfx_text(276, y + 24, 16, on ? C_BLACK : C_DIM, GFX_LEFT, 0, on ? "Clock, Start and Stop go to this output" : "tap: send Clock, Start and Stop to this output");
+        return;
+    }
     if (!devices_zone_text(k, a, b, sizeof a, &ready)) {
         bool next = !devices_direct() && (k == 0 || devices_zone_text(k - 1, a, b, sizeof a, &ready));
         if (!next) {

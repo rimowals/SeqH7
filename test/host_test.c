@@ -1881,8 +1881,51 @@ static void test_instruments(void)
     for (size_t cut = 0; cut < n; cut++) CHECK(project_read(buf, cut, &pool, &back) != PROJECT_OK, "cut at %u", (unsigned)cut);
 }
 
+static int clock_bytes(uint8_t port, uint32_t from, uint8_t b, uint32_t *at)      /* how many b, *at: tick of the first */
+{
+    int n = 0;
+    for (uint32_t i = 0; i < wire_len[port]; i++) if (wire[port][i].b == b && wire[port][i].tick >= from && n++ == 0) *at = wire[port][i].tick;
+    return n;
+}
+
+/* an output joins and leaves the clock while the song plays */
+static void test_clock_join(void)
+{
+    uint32_t start = 0, at = 0, t = 0;
+    reset(demo_song());
+    seq_engine_set_clock_out(1, false);
+    seq_engine_request_start();
+    run(BAR / 2u);
+    CHECK(clock_bytes(0, 0, 0xFA, &start) == 1 && clock_bytes(1, 0, 0xFA, &at) == 0 && clock_bytes(1, 0, 0xF8, &at) == 0, "only output 0");
+    seq_engine_set_clock_out(1, true);
+    run(BAR);
+    CHECK(clock_bytes(1, 0, 0xFA, &at) == 1 && at == start + BAR, "Start at the bar: %u", at - start);
+    CHECK(clock_bytes(0, at, 0xF8, &t) == clock_bytes(1, at, 0xF8, &t) && clock_bytes(1, 0, 0xF8, &t) > 0, "the same clocks from there");
+    seq_engine_set_clock_out(1, false);
+    run(BAR);
+    CHECK(clock_bytes(1, 0, 0xFC, &at) == 1 && at <= start + BAR * 3u / 2u + SEQ_PPQN / 24u + 1u, "Stop soon: %u", at - start);
+    CHECK(clock_bytes(1, at, 0xF8, &t) == 0, "then nothing");
+    stop();
+    CHECK(clock_bytes(1, 0, 0xFC, &at) == 1 && clock_bytes(0, 0, 0xFC, &at) == 1 && clock_bytes(0, 0, 0xFA, &at) == 1, "one Stop each");
+
+    /* plugged in while the song plays; unplugged and back: Start again */
+    reset(demo_song());
+    midi_out_connect(2, false);
+    seq_engine_request_start();
+    run(BAR / 4u);
+    midi_out_connect(2, true);
+    run(BAR);
+    CHECK(clock_bytes(2, 0, 0xFA, &at) == 1, "a device that comes gets Start");
+    midi_out_connect(2, false); run(BAR / 4u); midi_out_connect(2, true); run(BAR);
+    CHECK(clock_bytes(2, 0, 0xFA, &at) == 2, "and when it comes back");
+    stop();
+    CHECK(clock_bytes(2, 0, 0xFC, &at) == 1, "Stop");
+    midi_out_connect(2, false);
+}
+
 int main(void)
 {
+    test_clock_join();
     test_instruments();
     test_play_fx();
     test_jobs();
