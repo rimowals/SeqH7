@@ -959,7 +959,7 @@ static void test_part_screen(void)
     hold(224, 80, 650); up(); check_screen("42-list-of-channels"); resync();
     tap(500, 80); SAYS("Lead: channel 2");
     hold(224, 80, 650); up(); tap(500, 370); tap(100, 80); SAYS("Lead: channel 12");
-    hold(136, 80, 650); up(); tap(500, 80); SAYS("Lead: OUT-B");
+    hold(136, 80, 650); up(); tap(100, 80); SAYS("Lead: OUT-A");
     hold(48, 80, 650); up(); check_screen("43-list-of-names"); resync();
     tap(100, 140); SAYS("Part 2: Pad");
     CHECK(strcmp(seq_part_name(playing_song(), 1), "Pad") == 0, "the name");
@@ -1009,7 +1009,7 @@ static void test_part_screen(void)
     int32_t n = storage_read("projects/Bossa 01.sq7", a, sizeof a);
     CHECK(n > 0 && project_read(a, (size_t)n, &pool, &set) == PROJECT_OK, "reads back");
     const seq_part_t *p = &pool.song.parts[1];
-    CHECK(p->port == 1 && p->channel == 11 && p->volume == 0 && p->pan == 68 && p->transpose == -48 && strcmp(p->name, "Pad") == 0,
+    CHECK(p->port == 0 && p->channel == 11 && p->volume == 0 && p->pan == 68 && p->transpose == -48 && strcmp(p->name, "Pad") == 0,
           "the values are in the file (%u %u %u %u %d %s)", p->port, p->channel, p->volume, p->pan, p->transpose, p->name);
     key(0x23, 0x01); key(0x28, 0); key(0x28, 0); run(40); SAYS("Opened: Bossa 01");
     key(0x16, 0x01);
@@ -3007,15 +3007,24 @@ static void test_devices_screen(void)
     if (seq_engine_running()) { key(0x2C, 0); run(5); }
     tap(750, 20); poll(10);
     CHECK(ui_hit(100, 130, &arg) == UI_INSTRUMENT && arg == 0 && ui_hit(400, 180, &arg) == UI_ZONE && arg == 1 && ui_hit(750, 320, &arg) == UI_VIEW && arg == 4, "the zones");
-    CHECK(devices_count() == 2, "OUT-A and OUT-B: %d", devices_count());
+    CHECK(devices_count() == 1 && instrument("OUT-B") < 0, "OUT-A only, the board has no OUT-B: %d", devices_count());
+    /* a project that uses OUT-B shows it, not ready, until the last part leaves it */
+    seq_part_t on_b = app_song()->parts[1]; on_b.port = SEQ_PORT_OUT_B;
+    CHECK(edit_set_part(1, &on_b, "output"), "a part on OUT-B"); app_edited(); run(5);
+    CHECK(devices_count() == 2 && instrument("OUT-B") == 1 && !devices_ready(1) && devices_row(1) == 1, "OUT-B is there and away");
+    devices_choose(DEV_P_INSTRUMENT, 1); CHECK(devices_selected() == 1, "it can be chosen"); poll(10); run(2500); check_screen("h0-out-b"); resync();
+    parts_select(1); parts_choose(UI_PP_PORT, 0); run(5);
+    CHECK(app_song()->parts[1].port == 0 && devices_count() == 1 && devices_selected() == 0, "gone again");
+    cmd(CTL_UNDO, 0); run(20); CHECK(devices_count() == 2, "UNDO: it is back"); cmd(CTL_UNDO, 0); run(20); CHECK(devices_count() == 1, "as before");
+    poll(10);
     run(2500); check_screen("h0-devices"); resync();
 
     /* each output is an instrument at once */
     plug(0, 0x100, "Ketron SD100", "", 1, 1); plug(1, 0x200, "Volca Beats", "", 2, 1); plug(2, 0x300, "Two Ports", "A|7", 3, 2);
-    CHECK(devices_count() == 6 && instrument("Two Ports p2") > 1 && devices_ready((uint8_t)instrument("Ketron SD100")), "six: %d", devices_count());
+    CHECK(devices_count() == 5 && instrument("Two Ports p2") > 1 && devices_ready((uint8_t)instrument("Ketron SD100")), "five: %d", devices_count());
     int ketron = output_of(0, 0), volca = output_of(1, 0);
     CHECK(ketron > 1 && volca > 1 && output_of(2, 1) > 1, "outputs %d %d", ketron, volca);
-    tap(100, 180); tap(48 + 88 * 2, 80); SAYS("OUT-B is an output itself: make a new instrument or a copy");
+    tap(100, 180); tap(48 + 88 * 2, 80); SAYS("Ketron SD100 is an output itself: make a new instrument or a copy");
 
     /* percussion: Ketron channel 10 up to C1, above it Volca channel 1 two octaves down */
     tap(100, 380); run(5);
@@ -3026,12 +3035,12 @@ static void test_devices_screen(void)
     tap(450, 200); poll(10); CHECK(typing_on() && ui_hit(20, 150, &arg) == UI_TYPE && arg == 0, "typing");
     type("Percussions"); SAYS("Instrument: Percussions");
     CHECK(!typing_on() && instrument("Percussions") == perc, "named");
-    CHECK(devices_choices(DEV_P_OUTPUT) == 6, "6 outputs");
-    devices_choose(DEV_P_OUTPUT, 2); SAYS("OUTPUT: Ketron SD100");
+    CHECK(devices_choices(DEV_P_OUTPUT) == 5, "5 outputs without OUT-B");
+    devices_choose(DEV_P_OUTPUT, 1); SAYS("OUTPUT: Ketron SD100");
     devices_choose(DEV_P_CHANNEL, 10); SAYS("CHANNEL: 10");
     devices_choose(DEV_P_HIGH, 24); SAYS("HIGH KEY: C1");
     tap(400, 180); run(5); SAYS("Percussions: zone 2, from C#1");
-    devices_choose(DEV_P_OUTPUT, 3); devices_choose(DEV_P_CHANNEL, 1);
+    devices_choose(DEV_P_OUTPUT, 2); devices_choose(DEV_P_CHANNEL, 1);
     devices_choose(DEV_P_TRANSPOSE, 4); SAYS("TRANSP.: -24");
     run(2500); check_screen("h2-percussions"); resync();
 
@@ -3080,7 +3089,7 @@ static void test_devices_screen(void)
     ketron = output_of(2, 0); volca = output_of(0, 0);
     snprintf(a, sizeof a, "%c10 24 ", 'A' + ketron); snprintf(b, sizeof b, "%c1 1 ", 'A' + volca);
     plays(24, a); plays(25, b);
-    CHECK(devices_count() == 7, "no new ones: %d", devices_count());
+    CHECK(devices_count() == 6, "no new ones: %d", devices_count());
     /* unplugged with a key held, back again */
     seq_engine_input(0, 0x90, 24, 100); ticks(3); devices_detach(2); run(20);
     CHECK(output_of(2, 0) < 0, "gone");

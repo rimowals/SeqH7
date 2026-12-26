@@ -22,6 +22,7 @@
 #define SAVE_MS   1000u
 #define OUTS      (int)SEQ_MIDI_PORTS
 #define INSTS     (int)SEQ_INSTRUMENTS
+#define HAS_OUT_B 0                 /* 1 when the board has a UART for it. Until then the lists show it only where a project uses it */
 
 typedef struct {
     char    key[PROJECT_KEY_BYTES];     /* "" = a free place */
@@ -46,7 +47,7 @@ static void edited(void) { dirty = changed = touched = true; }
 
 /* ---- outputs and instruments ------------------------------------------------- */
 
-static bool there(int out) { return out >= 0 && out < OUTS && midi_out_connected((uint8_t)out); }
+static bool there(int out) { return out >= 0 && out < OUTS && (HAS_OUT_B || out != (int)SEQ_PORT_OUT_B) && midi_out_connected((uint8_t)out); }
 
 static bool named(const char *name, int but)
 {
@@ -93,6 +94,12 @@ static int zones_use(int out)                   /* an instrument of the user, -1
         for (int z = 0; z < inst[i].zones; z++) if (inst[i].zone[z].out == out) return i;
     }
     return -1;
+}
+
+static bool shown(int i)
+{
+    if (i < 0 || i >= INSTS || inst[i].name[0] == 0) return false;
+    return HAS_OUT_B || direct[i] != SEQ_PORT_OUT_B + 1u || used_by(i) >= 0;
 }
 
 static void forget(int i)
@@ -404,7 +411,7 @@ bool devices_part_channel(uint8_t i)
 int devices_at(int row)                         /* those of the user first */
 {
     for (int mine = 1; mine >= 0; mine--) {
-        for (int i = 0; i < INSTS; i++) if (inst[i].name[0] && (direct[i] == 0u) == (mine == 1) && row-- == 0) return i;
+        for (int i = 0; i < INSTS; i++) if (shown(i) && (direct[i] == 0u) == (mine == 1) && row-- == 0) return i;
     }
     return -1;
 }
@@ -412,7 +419,7 @@ int devices_at(int row)                         /* those of the user first */
 int devices_count(void)
 {
     int n = 0;
-    for (int i = 0; i < INSTS; i++) n += inst[i].name[0] != 0;
+    for (int i = 0; i < INSTS; i++) n += shown(i);
     return n;
 }
 
@@ -427,7 +434,7 @@ static const char *const sends_name[3] = { "all", "no sound", "notes" };
 
 int devices_selected(void)
 {
-    if (inst[sel].name[0] == 0) { sel = devices_at(0); zone = 0; }      /* its output gave way to another */
+    if (!shown(sel)) { sel = devices_at(0); zone = 0; }                 /* its output gave way to another */
     return sel;
 }
 int  devices_zone(void)      { return zone; }
@@ -565,7 +572,8 @@ static void set_clock(bool on)
 }
 
 /* output number i of those that are known */
-static int nth_out(int i) { for (int o = 0; o < OUTS; o++) if (outs[o].key[0] && i-- == 0) return o; return -1; }
+static bool listed(int o) { return outs[o].key[0] && (HAS_OUT_B || o != (int)SEQ_PORT_OUT_B || zones_use(o) >= 0); }
+static int nth_out(int i) { for (int o = 0; o < OUTS; o++) if (listed(o) && i-- == 0) return o; return -1; }
 static int out_count(void) { int n = 0; while (nth_out(n) >= 0) n++; return n; }
 
 void devices_change(int p, int steps, value_source_t from)
