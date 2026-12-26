@@ -129,6 +129,7 @@ bool ctl_from_hid_key(uint8_t usage, uint8_t modifiers, ctl_cmd_t *cmd)
     }
     if (usage >= K_F1 && usage <= K_F8) return set(cmd, CTL_SECTION, usage - K_F1);
     if ((modifiers & CTL_HID_MOD_SHIFT) != 0u && usage >= K_1 && usage < K_1 + 4u) return set(cmd, CTL_HAND, usage - K_1);
+    if ((modifiers & CTL_HID_MOD_SHIFT) != 0u && usage >= K_1 + 4u && usage <= K_8) return set(cmd, CTL_ONE_TOUCH, usage - K_1 - 4);
     if (usage >= K_1 && usage <= K_8)   return set(cmd, CTL_MUTE_TOGGLE, usage - K_1);
 
     switch (usage) {
@@ -415,6 +416,7 @@ const char *ctl_action_name(ctl_action_t a)
     case CTL_BACK:          return "BACK";
     case CTL_SELECT_ALL:    return "SELECT ALL";
     case CTL_HAND:          return "RIGHT HAND";
+    case CTL_ONE_TOUCH:     return "ONE TOUCH";
     default:                return "-";
     }
 }

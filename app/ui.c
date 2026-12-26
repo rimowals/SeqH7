@@ -374,7 +374,7 @@ static void z_part_bank(int i)
 static void z_hand(int i)
 {
     char b[16];
-    int x = 4 + 176 * i;
+    int x = col(i);
     if (i == (int)SEQ_HANDS) {
         gfx_frame(708, 356, 84, 44, 2, C_DIM);
         gfx_text(750, 362, 16, C_WHITE, GFX_CENTER, 0, "RIGHT");
@@ -383,15 +383,31 @@ static void z_hand(int i)
     }
     snprintf(b, sizeof b, "R%d", i + 1);
     if (!hands_has(i)) {
-        gfx_frame(x, 356, 172, 44, 1, C_PANEL2);
-        gfx_text(x + 8, 370, 16, C_EMPTY, GFX_LEFT, 0, b);
-        gfx_text(x + 34, 370, 16, C_DIM, GFX_LEFT, 0, "+ part");
+        gfx_frame(x, 356, 84, 44, 1, C_PANEL2);
+        gfx_text(x + 42, 361, 16, C_EMPTY, GFX_CENTER, 0, b);
+        gfx_text(x + 42, 379, 16, C_DIM, GFX_CENTER, 0, "+ part");
         return;
     }
     const seq_hand_t *h = hands_at(i);
-    gfx_rect(x, 356, 172, 44, h->on ? C_WHITE : C_PANEL2);
-    gfx_text(x + 8, 370, 16, h->on ? C_BLACK : C_DIM, GFX_LEFT, 0, b);
-    gfx_text(x + 34, 366, 24, h->on ? C_BLACK : C_DIM, GFX_LEFT, 11, seq_part_name(m->song, (uint8_t)(h->part - 1u)));
+    gfx_rect(x, 356, 84, 44, h->on ? C_WHITE : C_PANEL2);
+    gfx_text(x + 42, 361, 16, h->on ? C_BLACK : C_DIM, GFX_CENTER, 0, b);
+    gfx_text(x + 42, 379, 16, h->on ? C_BLACK : C_DIM, GFX_CENTER, 10, seq_part_name(m->song, (uint8_t)(h->part - 1u)));
+}
+
+/* One Touch: white = R1..R4 are this set, a white frame = they were and one of them is different now */
+static void z_one_touch(int i)
+{
+    char b[48];
+    int x = col(4 + i);
+    hands_set_state_t s = hands_set_state(i);
+    bool now = s == HANDS_SET_NOW;
+    if (s == HANDS_SET_EMPTY) gfx_frame(x, 356, 84, 44, 1, C_PANEL2);
+    else                      gfx_rect(x, 356, 84, 44, now ? C_WHITE : C_PANEL2);
+    if (s == HANDS_SET_CHANGED) gfx_frame(x, 356, 84, 44, 2, C_WHITE);
+    snprintf(b, sizeof b, "OTS %d", i + 1);
+    gfx_text(x + 42, 361, 16, now ? C_BLACK : s == HANDS_SET_EMPTY ? C_EMPTY : C_DIM, GFX_CENTER, 0, b);
+    hands_set_text(i, b, sizeof b);
+    gfx_text(x + 42, 379, 16, now ? C_BLACK : s == HANDS_SET_EMPTY ? C_EMPTY : C_WHITE, GFX_CENTER, 10, b);
 }
 
 static void z_hand_card(int i)
@@ -685,7 +701,7 @@ static void hands_field(int i)
 {
     char b[80];
     if (i >= HANDS_PARAMS) return;
-    bool on = i == hands_param_now(), has = i == HANDS_P_HAND || hands_has(hands_selected());
+    bool on = i == hands_param_now(), has = i == HANDS_P_HAND || i == HANDS_P_SET || i == HANDS_P_LINK || hands_has(hands_selected());
     hands_value(i, b, sizeof b);
     param_color(i, hands_param_name[i], b, gfx_len(b) <= 6, on ? C_CYAN : C_PANEL2, on ? C_BLACK : has ? C_WHITE : C_DIM);
     if (on && m->hands_pick == 2u) gfx_frame(col(i), 56, 84, 48, 4, C_AMBER);
@@ -2364,7 +2380,7 @@ static const zone_t single[] = {
 /* the activity strips come last: they are the first to be skipped */
 enum {
     Z_SECTION = N_SINGLE, Z_SECTION_BANK = Z_SECTION + UI_PLAY_ITEMS, Z_PART_BANK = Z_SECTION_BANK + 2, Z_TAB = Z_PART_BANK + 2, Z_PART = Z_TAB + 9,
-    Z_HAND = Z_PART + N_PARTS, Z_LOOP = Z_HAND + (int)SEQ_HANDS + 1, Z_ACT = Z_LOOP + N_PARTS, Z_COUNT = Z_ACT + N_PARTS
+    Z_HAND = Z_PART + N_PARTS, Z_ONE_TOUCH = Z_HAND + (int)SEQ_HANDS + 1, Z_LOOP = Z_ONE_TOUCH + (int)PROJECT_SETS, Z_ACT = Z_LOOP + N_PARTS, Z_COUNT = Z_ACT + N_PARTS
 };
 
 /* ---- zones of the other screens: the top bar, their own, the ribbon and the tabs ---- */
@@ -2610,6 +2626,16 @@ static zone_t sections_zone(int i, int *arg)
     return z;
 }
 
+/* the most zones a screen may have; the compiler stops when one has more */
+#define ZONES_MAX 160
+#define FITS(name, own) typedef char fits_##name[N_TOP + (own) + 1 + 9 <= ZONES_MAX ? 1 : -1]
+typedef char fits_play[Z_COUNT <= ZONES_MAX ? 1 : -1];
+FITS(files, (int)(sizeof files_zones / sizeof files_zones[0])); FITS(confirm, (int)(sizeof confirm_zones / sizeof confirm_zones[0]));
+FITS(table, 9 + 9 + 9 * UI_SECTION_ROWS + 9); FITS(layer, N_LAYER); FITS(parts, N_PARTS_SCREEN); FITS(init, N_INIT); FITS(pattern, N_PATTERN);
+FITS(steps, N_STEPS); FITS(job, N_JOB); FITS(list, N_LIST); FITS(song, N_SONG); FITS(map, N_MAP); FITS(tracks, N_TRACKS); FITS(control, N_CONTROL);
+FITS(devices, N_DEVICES); FITS(type, N_TYPE); FITS(info, N_INFO); FITS(import, N_IMPORT); FITS(mixer, N_MIXER); FITS(hands, N_HANDS);
+FITS(inputs, N_INPUTS); FITS(harmony, N_HARMONY); FITS(chords, N_CHORDS); FITS(menu, UI_MENU_MAX);
+
 static int zone_count(void)
 {
     int own = layout == L_FILES ? (int)(sizeof files_zones / sizeof files_zones[0])
@@ -2653,9 +2679,12 @@ static zone_t zone(int i, int *arg)
     } else if (i < Z_TAB) {
         *arg = i - Z_PART_BANK;
         z = (zone_t){ 708, (int16_t)(278 + UI_PART_H * *arg), 92, UI_PART_H, z_part_bank };
-    } else if (i >= Z_HAND && i < Z_LOOP) {
+    } else if (i >= Z_ONE_TOUCH && i < Z_LOOP) {
+        *arg = i - Z_ONE_TOUCH;
+        z = (zone_t){ (int16_t)col(4 + *arg), 354, 88, 50, z_one_touch };
+    } else if (i >= Z_HAND && i < Z_ONE_TOUCH) {
         *arg = i - Z_HAND;
-        z = (zone_t){ (int16_t)(4 + 176 * *arg), 354, *arg == (int)SEQ_HANDS ? 92 : 176, 50, z_hand };
+        z = (zone_t){ (int16_t)col(*arg == (int)SEQ_HANDS ? 8 : *arg), 354, *arg == (int)SEQ_HANDS ? 92 : 88, 50, z_hand };
     } else if (i < Z_PART) {
         *arg = i - Z_TAB;
         z = (zone_t){ (int16_t)col(*arg), 432, 88, 48, z_tab };
@@ -2679,7 +2708,7 @@ static ui_target_t target_of(void (*draw)(int))
         { z_file_action, UI_FILE_ACTION }, { z_import_part, UI_IMPORT_PART }, { z_import_op, UI_IMPORT_OP }, { z_view, UI_VIEW }, { z_map, UI_MAP }, { z_map_action, UI_MAP_ACTION }, { z_instrument, UI_INSTRUMENT }, { z_dev_zone, UI_ZONE }, { z_type_key, UI_TYPE }, { z_confirm_button, UI_CONFIRM },
         { z_param, UI_PARAM }, { z_corner, UI_CORNER }, { z_cell, UI_CELL }, { z_layer_part, UI_LAYER_PART },
         { z_layer_bank, UI_PART_BANK }, { z_section_op, UI_SECTION_OP }, { z_menu_item, UI_MENU_ITEM },
-        { z_part_cell, UI_PART_CELL }, { z_part_op, UI_PART_OP }, { z_part_view, UI_PART_VIEW }, { z_hand, UI_HAND }, { z_hand_card, UI_HAND_CARD }, { z_input, UI_INPUT }, { z_hand_op, UI_HAND_OP }, { z_mix, UI_MIX }, { z_mix_level, UI_MIX }, { z_mix_mute, UI_MIX_MUTE }, { z_mix_op, UI_MIX_OP }, { z_harm, UI_HARM }, { z_harm_op, UI_HARM_OP },
+        { z_part_cell, UI_PART_CELL }, { z_part_op, UI_PART_OP }, { z_part_view, UI_PART_VIEW }, { z_hand, UI_HAND }, { z_one_touch, UI_ONE_TOUCH }, { z_hand_card, UI_HAND_CARD }, { z_input, UI_INPUT }, { z_hand_op, UI_HAND_OP }, { z_mix, UI_MIX }, { z_mix_level, UI_MIX }, { z_mix_mute, UI_MIX_MUTE }, { z_mix_op, UI_MIX_OP }, { z_harm, UI_HARM }, { z_harm_op, UI_HARM_OP },
         { z_sound_group, UI_SOUND_GROUP }, { z_sound, UI_SOUND }, { z_init_op, UI_INIT_OP },
         { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_LANE }, { z_step, UI_STEP }, { z_job, UI_JOB }, { z_execute, UI_EXECUTE }, { z_voice, UI_KEY }, { z_step_row, UI_STEP_ROW }, { z_ruler, UI_RULER }, { z_list_row, UI_LIST_ROW }, { z_list_button, UI_LIST_BUTTON },
         { z_chain_step, UI_CHAIN_STEP }, { z_track, UI_TRACK }, { z_control, UI_CONTROL }, { z_chord_bar, UI_CHORD_BAR }, { z_bar_step, UI_BAR_STEP }, { z_bar_page, UI_BAR_PAGE }, { z_song_view, UI_SONG_VIEW }, { z_song_op, UI_SONG_OP },
@@ -2720,10 +2749,10 @@ ui_target_t ui_hit(int x, int y, int *arg)
 
 /* ---- frames -------------------------------------------------------------------------------- */
 
-typedef struct { const uint16_t *fb; bool valid; uint32_t hash[Z_COUNT]; } buffer_t;
+typedef struct { const uint16_t *fb; bool valid; uint32_t hash[ZONES_MAX]; } buffer_t;
 
 static buffer_t buffers[2];
-static uint32_t shown[Z_COUNT];     /* what is on the screen */
+static uint32_t shown[ZONES_MAX];     /* what is on the screen */
 static bool     shown_valid;
 
 void ui_invalidate(void)
@@ -2754,7 +2783,7 @@ static void draw_focus(void)
 
 void ui_draw(const ui_model_t *model)
 {
-    static uint32_t want[Z_COUNT];
+    static uint32_t want[ZONES_MAX];
     int arg;
     m = model;
     tick = m->st.running && m->st.position ? m->st.position - 1u : 0u;
