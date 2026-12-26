@@ -203,6 +203,9 @@ miejsca R1–R4: biały przycisk = gra, szary = wyłączone, „+ part” = pust
 - **Przytrzymanie** pozwala wybrać inną partię. RIGHT HAND obok (albo MENU → Right hand) otwiera ekran ustawień.
 - Na ekranie ustawień są cztery karty i pola: HAND, PLAYS, PART, OCTAVE (−3…+3), LOW KEY i HIGH KEY. Zakres klawiszy pozwala
   podzielić klawiaturę, np. bas do B3, fortepian od C4. Drugie dotknięcie karty włącza ją lub wyłącza, CLEAR opróżnia.
+- **Zakres z klawiatury MIDI**: gdy wybrane jest pole LOW KEY albo HIGH KEY, jego ramka miga, a naciśnięty klawisz staje się
+  granicą i nie gra. Można próbować wiele razy. Wybór innego pola albo wyjście z ekranu przywraca granie. Gdy granice się
+  miną, druga przesuwa się na ten sam klawisz. Bez klawiatury: przeciągnięcie pola albo lista po przytrzymaniu.
 - Przełączać można też klawiszami Shift+1–4 i padami: funkcje RIGHT 1–4 na ekranie MAPPING.
 - Klawisz trzymany podczas zmiany kończy się tam, gdzie się zaczął. Zmiana działa od następnego klawisza. Puszczony pedał,
   pitch bend, modulacja i aftertouch wracają do zera także na partii, która już nie gra.

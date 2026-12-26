@@ -1036,10 +1036,17 @@ static void undo(int dir)
     if (song != was) parts_moved(edit_part_map(), was->part_count);
 }
 
+/* RIGHT HAND waits for a key that is to be a limit */
+static bool hands_pick(void)
+{
+    return on_hands() && !menu_open && ask == ASK_NOTHING && !opening && model.rec == 0 && hands_picks();
+}
+
 static void open_hands(int i)                   /* i >= 0: with the list of parts for it */
 {
     if (ask != ASK_NOTHING || opening) return;
     if (screen != UI_SCREEN_PLAY && screen != UI_SCREEN_HANDS) show_tab(0);
+    if (screen != UI_SCREEN_HANDS) hands_first_param();         /* no key is taken until a limit is chosen */
     screen = UI_SCREEN_HANDS;
     if (i < 0) return;
     hands_select(i);
@@ -2133,6 +2140,7 @@ static void draw(uint32_t now)
     song_model(&model);
     if (on_tracks()) tracks_model(&model);
     if (on_control()) control_model(&model);
+    model.hands_pick = hands_pick() ? 1u + (now / 400u & 1u) : 0u;
     model.menu = menu_open ? menu : 0;
     model.menu_title = choice < 0 ? 0 : on_parts() ? parts_choice_title(choice) : on_pattern() ? pattern_choice_title(choice) : on_tracks() ? tracks_choice_title(choice) : on_control() ? control_choice_title(choice) : on_hands() ? hands_choice_title(choice) : on_devices() ? devices_choice_title(choice) : on_import() ? import_choice_title(choice) : on_song() ? song_choice_title(choice) : sections_choice_title(choice);
     model.menu_count = menu_count;
@@ -2344,6 +2352,8 @@ void app_poll(void)
     if (!opening) mixer_poll(now);
     /* where a part is edited one hears that part, elsewhere those of the right hand */
     pattern_poll(on_parts() && !on_mixer() ? model.part : on_pattern() ? part : SEQ_NONE);
+    seq_engine_pick(hands_pick());
+    hands_picked(seq_engine_picked());
     if (sections_open_pattern()) show_tab(2);
     check_card(now);
     mapping_task(now, card == STORAGE_READY, screen == UI_SCREEN_MAPPING);

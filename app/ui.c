@@ -665,6 +665,7 @@ static void hands_field(int i)
     bool on = i == hands_param_now(), has = i == HANDS_P_HAND || hands_has(hands_selected());
     hands_value(i, b, sizeof b);
     param_color(i, hands_param_name[i], b, gfx_len(b) <= 6, on ? C_CYAN : C_PANEL2, on ? C_BLACK : has ? C_WHITE : C_DIM);
+    if (on && m->hands_pick == 2u) gfx_frame(col(i), 56, 84, 48, 4, C_AMBER);
 }
 
 static void z_param(int i)
@@ -1844,6 +1845,9 @@ static void z_ribbon(int arg)
     if (m->confirm.title || m->typing || m->screen == UI_SCREEN_INFO || m->screen == UI_SCREEN_IMPORT || m->screen == UI_SCREEN_HANDS || m->screen == UI_SCREEN_DEVICES || m->screen == UI_SCREEN_FILES || m->screen == UI_SCREEN_MAPPING) {
         const char *k = !m->confirm.title && m->typing
                       ? m->keyboard ? "type the name | Enter: OK | Esc: CANCEL" : "tap the letters, then OK | BACK: CANCEL"
+                      : !m->confirm.title && m->screen == UI_SCREEN_HANDS && m->hands_pick
+                      ? m->keyboard ? "press a key of the MIDI keyboard | + -: change | Enter: list | Left/Right: field | Esc: PLAY"
+                                    : "press a key of the MIDI keyboard | or the field: drag, hold | another field: keys play"
                       : !m->confirm.title && m->screen == UI_SCREEN_HANDS
                       ? m->keyboard ? "Up/Down: hand | Left/Right: field | + -: change | Enter: list | Delete: CLEAR | Esc: PLAY"
                                     : "tap: choose | again: on, off | hold: its part | field: drag or hold | BACK: PLAY"

@@ -62,6 +62,8 @@ static volatile uint8_t  in_head[SEQ_INPUTS], in_tail[SEQ_INPUTS];
 static volatile uint32_t in_count[SEQ_INPUTS];
 static seq_hand_t        hands[SEQ_HANDS], hands_new[SEQ_HANDS];
 static volatile bool     hands_ready;
+static volatile bool     picking;                   /* the next key is an answer */
+static volatile int16_t  picked = -1;
 static volatile bool     req_release;
 typedef struct { volatile bool active; uint8_t port, status, note; } voice_t;
 static voice_t           live[128][SEQ_HANDS];  /* what each key held plays */
@@ -613,6 +615,7 @@ static void live_message(uint8_t status, uint8_t d1, uint8_t d2)
     bool on = hi == 0x90u && d2 != 0u, off = hi == 0x80u || (hi == 0x90u && d2 == 0u);
 
     if (on || off) release_key(d1);
+    if (on && picking && !rec.on) { picked = d1; return; }
     if (on)        live_key(d1, d2);
     else if (!off) live_control(hi, d1, d2);
 
@@ -816,6 +819,8 @@ void seq_engine_init(void)
     memset(hands, 0, sizeof hands);
     memset(hands_new, 0, sizeof hands_new);
     hands_ready = false;
+    picking = false;
+    picked = -1;
     cc_head = cc_tail = 0u;
     pos = 0u;
     frac_q24 = 0u;
@@ -1069,6 +1074,21 @@ void seq_engine_live_part(uint8_t part)
 }
 
 void     seq_engine_release_input(void)        { req_release = true; }
+
+void seq_engine_pick(bool on)
+{
+    if (on == picking) return;
+    picking = on;
+    picked = -1;
+}
+
+int seq_engine_picked(void)
+{
+    int key = picked;
+    if (key >= 0) picked = -1;
+    return key;
+}
+
 bool     seq_engine_key_held(uint8_t note)     { return note < 128u && key_sounds(note); }
 uint32_t seq_engine_input_count(void)          { uint32_t n = 0u; for (uint8_t s = 0; s < SEQ_INPUTS; s++) n += in_count[s]; return n; }
 void     seq_engine_set_record_click(bool on)  { rec_click = on; }

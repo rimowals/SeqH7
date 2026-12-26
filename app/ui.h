@@ -191,6 +191,7 @@ typedef struct {
     bool          song_later[8];
     int           rec;              /* 1 armed, 2 recording, 3 step recording */
     bool          rec_blink;
+    uint8_t       hands_pick;       /* 1, 2: a key of the MIDI keyboard sets this field, the frame blinks */
     const char   *project;          /* name of the open project */
     bool          saved;            /* it is a file on the card */
     bool          unsaved;          /* changed since it was saved or opened */

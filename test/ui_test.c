@@ -3000,6 +3000,30 @@ static void test_hands(void)
     tap(300, 300); CHECK(!hands_at(2)->on, "a tap of the chosen one: %s", app_message());
     ctl(CTL_KNOB, HANDS_P_HIGH, -40); CHECK(hands_at(2)->high == 87, "to %d", hands_at(2)->high);
     check_screen("hands2-screen"); resync();
+
+    /* the limits from the MIDI keyboard */
+    seq_hand_t was = *hands_at(2);
+    tap(48 + 88 * HANDS_P_PART, 80); poll(10);
+    CHECK(sounds_on(72) > 0 && hands_at(2)->high == 87, "PART is chosen: the keys play");
+    tap(48 + 88 * HANDS_P_LOW, 80); poll(10);
+    CHECK(sounds_on(48) == 0, "a limit: silent"); poll(10);
+    CHECK(hands_at(2)->low == 48 && hands_at(2)->high == 87, "LOW %d: %s", hands_at(2)->low, app_message());
+    note(50, 90); ticks(2); poll(10); note(50, 0); ticks(2); CHECK(hands_at(2)->low == 50, "MIDI IN: %d", hands_at(2)->low);
+    poll(400); check_screen("hands2b-pick"); resync(); poll(400); check_screen("hands2c-pick"); resync();
+    tap(48 + 88 * HANDS_P_HIGH, 80); poll(10);
+    (void)sounds_on(84); poll(10); CHECK(hands_at(2)->high == 84 && hands_at(2)->low == 50, "HIGH: %s", app_message());
+    (void)sounds_on(40); poll(10); CHECK(hands_at(2)->high == 40 && hands_at(2)->low == 40, "below LOW: %s", app_message());
+    hold(48 + 88 * HANDS_P_HIGH, 80, 700); up(); poll(10);
+    (void)sounds_on(70); poll(10); CHECK(hands_at(2)->high == 40, "not under the list");
+    tap(750, 450); poll(10);
+    down(0, 48 + 88 * HANDS_P_HIGH, 80); down(0, 48 + 88 * HANDS_P_HIGH, 40); up(); poll(10);
+    CHECK(hands_at(2)->high == 45, "dragged: %d", hands_at(2)->high);
+    hold(48 + 88 * HANDS_P_LOW, 80, 700); up(); poll(10); tap(170, 140); poll(10);
+    CHECK(hands_at(2)->low != 40, "from the list: %s", app_message());
+    tap(48 + 88 * HANDS_P_OCTAVE, 80); poll(10);
+    CHECK(sounds_on(72) > 0 && hands_at(2)->low < 45, "OCTAVE is chosen: the keys play");
+    ctl(CTL_KNOB, HANDS_P_HIGH, 87 - hands_at(2)->high); ctl(CTL_KNOB, HANDS_P_LOW, was.low - hands_at(2)->low);
+    CHECK(hands_at(2)->low == was.low && hands_at(2)->high == was.high, "as before");
     hold(48 + 88 * HANDS_P_OCTAVE, 80, 700); up(); poll(10); check_screen("hands3-octave"); resync();
     tap(750, 450); poll(10); CHECK(ui_hit(300, 200, &arg) == UI_HAND_CARD, "BACK closes the list");
     tap(750, 450); poll(10); CHECK(ui_hit(48, 376, &arg) == UI_HAND, "BACK: PLAY");

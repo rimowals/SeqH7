@@ -139,15 +139,32 @@ static bool chosen(int p)
     return false;
 }
 
+bool hands_picks(void) { return (param == HANDS_P_LOW || param == HANDS_P_HIGH) && hands_has(sel); }
+
+/* a limit from the keyboard or the list: the other one makes room */
+static void set_limit(int p, int key)
+{
+    seq_hand_t *h = &hand[sel];
+    bool low = p == HANDS_P_LOW, both = low ? key > h->high : key < h->low;
+    if (low || both)  h->low = (uint8_t)key;
+    if (!low || both) h->high = (uint8_t)key;
+    app_unsaved();
+    app_say("R%d %s: %s%s", sel + 1, hands_param_name[p], ui_note_name(key), !both ? "" : low ? ", HIGH KEY too" : ", LOW KEY too");
+}
+
+void hands_picked(int key) { if (hands_picks() && key >= 0 && key < 128) set_limit(param, key); }
+
 void hands_param(int p)
 {
     if (p < 0 || p >= HANDS_PARAMS) return;
     param = p;
     if (!chosen(p)) return;
     if (p == HANDS_P_PLAYS) hands_toggle(sel);
+    else if (hands_picks()) app_say("%s of R%d: press a key of the MIDI keyboard", hands_param_name[p], sel + 1);
     else                    app_say("%s: hold to choose from a list, or drag up or down", hands_param_name[p]);
 }
 
+void hands_first_param(void)       { param = HANDS_P_PART; }
 void hands_next_param(int dir) { param = (param + HANDS_PARAMS + dir) % HANDS_PARAMS; }
 
 static int limit(int v, int lo, int hi) { return v < lo ? lo : v > hi ? hi : v; }
@@ -239,6 +256,8 @@ void hands_choose(int p, int i)
     case HANDS_P_HAND:   sel = i; break;
     case HANDS_P_PART:   give(i - 1); break;
     case HANDS_P_OCTAVE: set(p, i - SEQ_HAND_OCTAVES); break;
+    case HANDS_P_LOW:
+    case HANDS_P_HIGH:   set_limit(p, i); break;
     default:             set(p, i); break;
     }
 }

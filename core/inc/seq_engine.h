@@ -193,6 +193,10 @@ typedef struct {
     uint8_t low, high;                              /* keys, both included */
 } seq_hand_t;
 void     seq_engine_hands(const seq_hand_t h[SEQ_HANDS]);       /* call it as often as you like */
+/* A key is asked for, not played: while it is on, keys that are pressed make no sound and the
+ * last one waits in seq_engine_picked(), once; -1 = none. Not while recording. */
+void     seq_engine_pick(bool on);
+int      seq_engine_picked(void);
 void     seq_engine_release_input(void);            /* note-offs for all keys held, e.g. the keyboard is gone */
 bool     seq_engine_key_held(uint8_t note);
 uint32_t seq_engine_input_count(void);              /* messages so far, for the display */

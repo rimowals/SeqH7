@@ -34,7 +34,10 @@ void hands_value(int param, char *b, size_t n);
 void hands_select(int i);
 void hands_tap(int i);                                  /* chooses it; the chosen one: on, off */
 void hands_clear(void);
+bool hands_picks(void);                                 /* LOW KEY or HIGH KEY is chosen: a key of the MIDI keyboard sets it */
+void hands_picked(int key);
 void hands_param(int param);
+void hands_first_param(void);                           /* the screen opens: PART */
 void hands_next_param(int dir);
 void hands_change(int param, int steps, value_source_t from);      /* param -1: the chosen one */
 int  hands_choices(int param);
