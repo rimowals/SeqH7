@@ -23,6 +23,7 @@
  *           key and name of the output, u8 channel, low, high, transpose, sends as in route_zone_t
  *           (missing in older files). By name: the one of this name on the device comes first, this copy is
  *           for a device that has none. "port" of a part is 0 or 1 for older programs.
+ *     HAND  u16 count, records: u8 part + 1 (0 = none), u8 1 = it plays, octave, low, high as in seq_hand_t (missing in older files)
  *   Every record starts with its u32 length; strings are u8 length + UTF-8.
  * A newer program may add chunks and fields at the end of records: they are
  * skipped here. It raises the version only when old programs must not read it.
@@ -49,6 +50,7 @@ typedef struct {
     uint16_t     tempo_x100;
     seq_switch_t switch_mode;
     seq_click_t  click;
+    seq_hand_t   hands[SEQ_HANDS];
 } project_settings_t;
 
 /* An instrument with the outputs spelled out, so that it means the same on another device. */

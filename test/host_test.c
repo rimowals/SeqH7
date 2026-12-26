@@ -1001,6 +1001,26 @@ static void test_record(void)
     parse(0, &c, &a, &b);
     CHECK(nmsgs == 4 && msgs[0].s == 0x90 && msgs[0].d2 == 99 && msgs[1].s == 0x80 && msgs[2].s == 0x91 && msgs[3].s == 0x81, "thru (%d)", nmsgs);
 
+    /* four parts at once: octave, range, the same instrument twice; what is held ends where it began */
+    reset(edit_load(demo_song()));
+    static const seq_hand_t two[SEQ_HANDS] = { { 1u, true, 0, 0u, 127u }, { 2u, true, 1, 60u, 127u }, { 3u, false, 0, 0u, 127u }, { 1u, true, 0, 0u, 127u } };
+    static const seq_hand_t none[SEQ_HANDS] = { { 0u } };
+    seq_engine_hands(two);
+    play(64, 90); play(50, 90); run(2);
+    CHECK(wire_len[0] == 9u, "two parts, one of them twice (%u)", (unsigned)wire_len[0]);
+    seq_engine_input(0, 0xB0, 64, 127); run(2);
+    seq_engine_hands(none); run(2);
+    play(64, 0); play(50, 0); play(70, 90); play(70, 0); run(2);
+    parse(0, &c, &a, &b);
+    CHECK(msgs[0].s == 0x90 && msgs[0].d1 == 64 && msgs[1].s == 0x91 && msgs[1].d1 == 76 && msgs[2].s == 0x90 && msgs[2].d1 == 50, "two parts (%d)", nmsgs);
+    CHECK(nmsgs == 8 && msgs[3].s == 0xB0 && msgs[4].s == 0xB1 && msgs[5].s == 0x80 && msgs[5].d1 == 64 && msgs[6].s == 0x81 && msgs[6].d1 == 76 && msgs[7].d1 == 50, "ends where it began (%d)", nmsgs);
+    seq_engine_input(0, 0xB0, 64, 0); run(2);
+    parse(0, &c, &a, &b);
+    CHECK(nmsgs == 10 && msgs[8].s == 0xB0 && msgs[8].d2 == 0 && msgs[9].s == 0xB1 && msgs[9].d2 == 0, "the pedal is let go there too (%d)", nmsgs);
+    seq_engine_input(0, 0xB0, 64, 127); run(2);
+    parse(0, &c, &a, &b);
+    CHECK(nmsgs == 10, "nothing is left (%d)", nmsgs);
+
     /* count-in of 1 bar, then 2 passes over a new pattern of 1 bar in section A */
     reset(edit_load(demo_song()));
     uint8_t part = edit_new_part();

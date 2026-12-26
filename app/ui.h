@@ -13,6 +13,7 @@
 #include "mapping.h"
 
 #define UI_LEVEL_MAX 76u            /* part activity bar, pixels */
+#define UI_PART_H 36                /* PLAY: a row of parts */
 #define UI_MIX_TRACK 152            /* MIXER: way of a fader, pixels */
 
 #define UI_FILE_ROWS 6              /* files on one page */
@@ -20,7 +21,7 @@
 #define UI_SECTION_ROWS_BAR 4       /* the same with the bar CHAIN under it */
 #define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT, UI_SCREEN_MIXER } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT, UI_SCREEN_MIXER, UI_SCREEN_HANDS } ui_screen_t;
 
 #define UI_CHAIN_TILES 40           /* SONG / CHAIN: 5 rows of 8 steps */
 
@@ -190,6 +191,7 @@ typedef struct {
     bool          song_later[8];
     int           rec;              /* 1 armed, 2 recording, 3 step recording */
     bool          rec_blink;
+    uint8_t       hands_pick;       /* 1, 2: a key of the MIDI keyboard sets this field, the frame blinks */
     const char   *project;          /* name of the open project */
     bool          saved;            /* it is a file on the card */
     bool          unsaved;          /* changed since it was saved or opened */
@@ -250,6 +252,9 @@ typedef enum {
     UI_MIX,                         /* arg: 0..7 in the bank */
     UI_MIX_MUTE,                    /* the same */
     UI_MIX_OP,                      /* arg: 0 parameter of the knobs, 1 RESET */
+    UI_HAND,                        /* PLAY: arg 0..3 = R1..R4, 4 = their screen */
+    UI_HAND_CARD,                   /* RIGHT HAND: arg 0..3 */
+    UI_HAND_OP,                     /* arg: 0 PART, 1 on or off, 2 CLEAR */
     UI_PART_VIEW,                   /* arg: 0..3, view of the PARTS tab */
     UI_PATTERN_VIEW,                /* arg: ui_pattern_view_t */
     UI_KEY,                         /* arg: row 0..11 */

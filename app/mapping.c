@@ -28,6 +28,7 @@ static const struct { const char *name; uint8_t action; int8_t value; } function
     { "MUTE 5", CTL_MUTE_TOGGLE, 4 }, { "MUTE 6", CTL_MUTE_TOGGLE, 5 }, { "MUTE 7", CTL_MUTE_TOGGLE, 6 }, { "MUTE 8", CTL_MUTE_TOGGLE, 7 },
     { "PART 1", CTL_PART_SELECT, 0 }, { "PART 2", CTL_PART_SELECT, 1 }, { "PART 3", CTL_PART_SELECT, 2 }, { "PART 4", CTL_PART_SELECT, 3 },
     { "PART 5", CTL_PART_SELECT, 4 }, { "PART 6", CTL_PART_SELECT, 5 }, { "PART 7", CTL_PART_SELECT, 6 }, { "PART 8", CTL_PART_SELECT, 7 },
+    { "RIGHT 1", CTL_HAND, 0 }, { "RIGHT 2", CTL_HAND, 1 }, { "RIGHT 3", CTL_HAND, 2 }, { "RIGHT 4", CTL_HAND, 3 },
 };
 
 typedef struct { mapping_source_t from; uint8_t status, number; } control_t;    /* status 0 = nothing */
@@ -100,7 +101,7 @@ void mapping_select(int i)
 void mapping_move(int dx, int dy)
 {
     int x = sel % MAPPING_COLUMNS + dx, y = sel / MAPPING_COLUMNS + dy;
-    if (x < 0 || x >= MAPPING_COLUMNS || y < 0 || y >= MAPPING_COUNT / MAPPING_COLUMNS) return;
+    if (x < 0 || x >= MAPPING_COLUMNS || y < 0 || y * MAPPING_COLUMNS + x >= MAPPING_COUNT) return;
     mapping_select(y * MAPPING_COLUMNS + x);
 }
 
@@ -141,7 +142,7 @@ static void learn(const control_t *c, uint32_t now)
     edited();
     char b[24];
     (void)mapping_text(sel, b, sizeof b);
-    bool last = sel % MAPPING_COLUMNS == MAPPING_COLUMNS - 1;       /* a row at a time */
+    bool last = sel % MAPPING_COLUMNS == MAPPING_COLUMNS - 1 || sel == MAPPING_COUNT - 1;       /* a row at a time */
     if (was >= 0 && was != sel) app_say("%s: %s, taken from %s", functions[sel].name, b, functions[was].name);
     else                        app_say("%s: %s", functions[sel].name, b);
     learned = sel;

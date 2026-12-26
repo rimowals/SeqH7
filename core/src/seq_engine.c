@@ -2,6 +2,7 @@
  * seq_engine.c - playback engine.
  */
 #include "seq_engine.h"
+#include <string.h>
 #include "seq_config.h"
 #include "midi_out.h"
 #include "midi_route.h"
@@ -59,10 +60,16 @@ static volatile uint16_t cc_head, cc_tail;
 static volatile struct { uint8_t status, d1, d2; } in_queue[SEQ_INPUTS][IN_QUEUE];
 static volatile uint8_t  in_head[SEQ_INPUTS], in_tail[SEQ_INPUTS];
 static volatile uint32_t in_count[SEQ_INPUTS];
-static volatile uint8_t  live_part = SEQ_NONE;
+static seq_hand_t        hands[SEQ_HANDS], hands_new[SEQ_HANDS];
+static volatile bool     hands_ready;
+static volatile bool     picking;                   /* the next key is an answer */
+static volatile int16_t  picked = -1;
 static volatile bool     req_release;
-static struct { volatile bool active; uint8_t port, status, note; } live[128];  /* what each key held plays */
-static uint8_t           live_held;           /* how many */
+typedef struct { volatile bool active; uint8_t port, status, note; } voice_t;
+static voice_t           live[128][SEQ_HANDS];  /* what each key held plays */
+static uint16_t          live_held;           /* how many */
+enum { BEND = 0, WHEEL, PEDAL, PRESSURE, CONTROLS };
+static uint32_t          moved_on[CONTROLS];  /* bit per part: it has got one that is not at rest */
 
 /* recording */
 #define PASS_STEP 30u                         /* ticks per bit */
@@ -286,20 +293,32 @@ static void end_note(uint8_t port, uint8_t off_status, uint8_t note)
     }
 }
 
+static void release_voice(voice_t *v)
+{
+    if (!v->active) return;
+    v->active = false;
+    live_held--;
+    route_put3(v->port, v->status, v->note, 0u);
+}
+
 static void release_key(uint8_t key)
 {
-    if (!live[key].active) return;
-    live[key].active = false;
-    live_held--;
-    route_put3(live[key].port, live[key].status, live[key].note, 0u);
+    for (uint8_t i = 0; i < SEQ_HANDS; i++) release_voice(&live[key][i]);
+}
+
+static bool key_sounds(uint8_t key)
+{
+    for (uint8_t i = 0; i < SEQ_HANDS; i++) if (live[key][i].active) return true;
+    return false;
 }
 
 static void play_note(uint8_t part, uint8_t port, uint8_t ch, uint8_t note, uint8_t vel, uint32_t gate)
 {
     uint8_t off_status = (uint8_t)(0x80u | ch);
     pending_off_t *slot = NULL;
-    for (uint8_t k = 0; live_held != 0u && k < 128u; k++) {     /* a key held plays this note: now it is the pattern's */
-        if (live[k].active && live[k].port == port && live[k].status == off_status && live[k].note == note) release_key(k);
+    for (uint16_t k = 0; live_held != 0u && k < 128u * SEQ_HANDS; k++) {     /* a key held plays this note: now it is the pattern's */
+        voice_t *v = &live[k / SEQ_HANDS][k % SEQ_HANDS];
+        if (v->active && v->port == port && v->status == off_status && v->note == note) release_voice(v);
     }
     for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) {
         pending_off_t *o = &offs[i];
@@ -423,6 +442,11 @@ static void take_song(void)
     bool m[SEQ_MAX_PARTS] = { false };
     for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) if (new_parts[p] < SEQ_MAX_PARTS) m[new_parts[p]] = mute[p];
     for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) mute[p] = m[p];
+    for (uint8_t k = 0; k < CONTROLS; k++) {
+        uint32_t to = 0u;
+        for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) if ((moved_on[k] >> p & 1u) != 0u && new_parts[p] < SEQ_MAX_PARTS) to |= 1ul << new_parts[p];
+        moved_on[k] = to;
+    }
     setup_t had[SEQ_MAX_PARTS] = { { 0u } };
     uint8_t waits[SEQ_MAX_PARTS] = { 0u };
     for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) {
@@ -538,35 +562,62 @@ static void emit(const seq_part_t *part, uint8_t p, const seq_event_t *e)
 
 /* ---- live input --------------------------------------------------------------- */
 
+static bool plays_live(uint8_t i) { return hands[i].on && hands[i].part != 0u && song != NULL && hands[i].part <= song->part_count; }
+
+static void live_key(uint8_t key, uint8_t velocity)
+{
+    for (uint8_t i = 0; i < SEQ_HANDS; i++) {
+        if (!plays_live(i) || key < hands[i].low || key > hands[i].high) continue;
+        const seq_part_t *part = &song->parts[hands[i].part - 1u];
+        int note = key + part->transpose + 12 * hands[i].octave;
+        uint8_t off_status = (uint8_t)(0x80u | part->channel);
+        bool twice = false;                                     /* two hands on the same instrument and note */
+        for (uint8_t k = 0; k < i; k++) {
+            const voice_t *v = &live[key][k];
+            if (v->active && v->port == part->port && v->status == off_status && v->note == note) twice = true;
+        }
+        if (twice || note < 0 || note > 127) continue;
+        end_note(part->port, off_status, (uint8_t)note);        /* the pattern plays it now */
+        if (!route_put3(part->port, (uint8_t)(0x90u | part->channel), (uint8_t)note, velocity)) continue;
+        live[key][i].port = part->port;
+        live[key][i].status = off_status;
+        live[key][i].note = (uint8_t)note;
+        live[key][i].active = true;
+        live_held++;
+    }
+}
+
+static void live_control(uint8_t hi, uint8_t d1, uint8_t d2)
+{
+    uint8_t k = hi == 0xE0u ? BEND : hi == 0xD0u ? PRESSURE : hi == 0xB0u && d1 == 1u ? WHEEL : hi == 0xB0u && d1 == 64u ? PEDAL : CONTROLS;
+    bool rest = k == BEND ? d1 == 0u && d2 == 64u : k == PRESSURE ? d1 == 0u : k == PEDAL ? d2 < 64u : d2 == 0u;
+    uint32_t to = 0u;
+    for (uint8_t i = 0; i < SEQ_HANDS; i++) if (plays_live(i)) to |= 1ul << (hands[i].part - 1u);
+    if (k < CONTROLS) {
+        uint32_t now = to;
+        to |= moved_on[k];
+        moved_on[k] = rest ? 0u : moved_on[k] | now;
+    }
+    for (uint8_t p = 0; song != NULL && p < song->part_count; p++) {
+        if ((to >> p & 1u) == 0u) continue;
+        const seq_part_t *part = &song->parts[p];
+        bool twice = false;
+        for (uint8_t q = 0; q < p; q++) if ((to >> q & 1u) != 0u && song->parts[q].port == part->port && song->parts[q].channel == part->channel) twice = true;
+        if (twice) continue;
+        uint8_t m[3] = { (uint8_t)(hi | part->channel), d1, d2 };
+        route_put(part->port, m, hi == 0xD0u ? 2u : 3u);
+    }
+}
+
 static void live_message(uint8_t status, uint8_t d1, uint8_t d2)
 {
-    uint8_t hi = status & 0xF0u, p = live_part;
-    const seq_part_t *part = song != NULL && p < song->part_count ? &song->parts[p] : NULL;
+    uint8_t hi = status & 0xF0u;
     bool on = hi == 0x90u && d2 != 0u, off = hi == 0x80u || (hi == 0x90u && d2 == 0u);
 
     if (on || off) release_key(d1);
-    if (on && part != NULL) {
-        int note = d1 + part->transpose;
-        uint8_t off_status = (uint8_t)(0x80u | part->channel);
-        if (note >= 0 && note <= 127) {
-            end_note(part->port, off_status, (uint8_t)note);    /* the pattern plays it now */
-            if (route_put3(part->port, (uint8_t)(0x90u | part->channel), (uint8_t)note, d2)) {
-                live[d1].port = part->port;
-                live[d1].status = off_status;
-                live[d1].note = (uint8_t)note;
-                live[d1].active = true;
-                live_held++;
-            }
-        }
-    } else if (!on && !off) {
-        if (part == NULL) return;
-        if (hi == 0xD0u) {
-            uint8_t m[2] = { (uint8_t)(hi | part->channel), d1 };
-            route_put(part->port, m, 2u);
-        } else {
-            route_put3(part->port, (uint8_t)(hi | part->channel), d1, d2);
-        }
-    }
+    if (on && picking && !rec.on) { picked = d1; return; }
+    if (on)        live_key(d1, d2);
+    else if (!off) live_control(hi, d1, d2);
 
     if (!rec.on) return;
     if (!rec.step && !running && !counting) return;         /* step recording takes the keys also when it is stopped */
@@ -583,9 +634,13 @@ static void live_message(uint8_t status, uint8_t d1, uint8_t d2)
 
 static void take_inputs(void)
 {
+    if (hands_ready) {
+        for (uint8_t i = 0; i < SEQ_HANDS; i++) hands[i] = hands_new[i];
+        hands_ready = false;
+    }
     if (req_release) {
         req_release = false;
-        for (uint8_t k = 0; k < 128u; k++) if (live[k].active) live_message(0x80u, k, 0u);
+        for (uint8_t k = 0; k < 128u; k++) if (key_sounds(k)) live_message(0x80u, k, 0u);
     }
     for (uint8_t s = 0; s < SEQ_INPUTS; s++) {
         for (uint8_t n = 0; n < 16u && in_tail[s] != in_head[s]; n++) {    /* a few per tick */
@@ -756,11 +811,16 @@ void seq_engine_init(void)
     song = NULL;
     running = req_start = req_stop = req_panic = counting = false;
     for (uint8_t s = 0; s < SEQ_INPUTS; s++) in_head[s] = in_tail[s] = 0u;
-    for (uint8_t k = 0; k < 128u; k++) live[k].active = false;
+    for (uint16_t k = 0; k < 128u * SEQ_HANDS; k++) live[k / SEQ_HANDS][k % SEQ_HANDS].active = false;
+    for (uint8_t k = 0; k < CONTROLS; k++) moved_on[k] = 0u;
     live_held = 0u;
     cap_head = cap_tail = 0u;
     req_release = rec_ready = rec.on = rec_silent = false;
-    live_part = SEQ_NONE;
+    memset(hands, 0, sizeof hands);
+    memset(hands_new, 0, sizeof hands_new);
+    hands_ready = false;
+    picking = false;
+    picked = -1;
     cc_head = cc_tail = 0u;
     pos = 0u;
     frac_q24 = 0u;
@@ -991,9 +1051,45 @@ void seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2)
     in_count[source] = in_count[source] + 1u;
 }
 
-void     seq_engine_live_part(uint8_t part)    { live_part = part; }
+
+void seq_engine_hands(const seq_hand_t h[SEQ_HANDS])
+{
+    bool same = true;
+    for (uint8_t i = 0; i < SEQ_HANDS; i++) {
+        if (h[i].part != hands_new[i].part || h[i].on != hands_new[i].on || h[i].octave != hands_new[i].octave ||
+            h[i].low != hands_new[i].low || h[i].high != hands_new[i].high) same = false;
+    }
+    if (same) return;
+    hands_ready = false;
+    while ((state_seq & 1u) != 0u) { }          /* only on a PC, where the tick is a thread */
+    for (uint8_t i = 0; i < SEQ_HANDS; i++) hands_new[i] = h[i];
+    hands_ready = true;
+}
+
+void seq_engine_live_part(uint8_t part)
+{
+    seq_hand_t h[SEQ_HANDS] = { { 0u, false, 0, 0u, 0u } };
+    if (part < SEQ_MAX_PARTS) h[0] = (seq_hand_t){ (uint8_t)(part + 1u), true, 0, 0u, 127u };
+    seq_engine_hands(h);
+}
+
 void     seq_engine_release_input(void)        { req_release = true; }
-bool     seq_engine_key_held(uint8_t note)     { return note < 128u && live[note].active; }
+
+void seq_engine_pick(bool on)
+{
+    if (on == picking) return;
+    picking = on;
+    picked = -1;
+}
+
+int seq_engine_picked(void)
+{
+    int key = picked;
+    if (key >= 0) picked = -1;
+    return key;
+}
+
+bool     seq_engine_key_held(uint8_t note)     { return note < 128u && key_sounds(note); }
 uint32_t seq_engine_input_count(void)          { uint32_t n = 0u; for (uint8_t s = 0; s < SEQ_INPUTS; s++) n += in_count[s]; return n; }
 void     seq_engine_set_record_click(bool on)  { rec_click = on; }
 

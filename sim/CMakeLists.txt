@@ -24,6 +24,7 @@ set(SHARED_SRC
     ${ROOT}/app/sections.c
     ${ROOT}/app/parts.c
     ${ROOT}/app/mixer.c
+    ${ROOT}/app/hands.c
     ${ROOT}/app/song.c
     ${ROOT}/app/tracks.c
     ${ROOT}/app/control.c

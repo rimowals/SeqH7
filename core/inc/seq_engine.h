@@ -181,7 +181,22 @@ uint32_t seq_engine_period_us(void);
  * (screen), 1 = an interrupt or thread (DIN), 2 = the interrupt of USB. The channel is ignored. */
 #define SEQ_INPUTS 3u
 void     seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2);
-void     seq_engine_live_part(uint8_t part);        /* SEQ_NONE: nothing is heard */
+void     seq_engine_live_part(uint8_t part);        /* one part, all keys as they are; SEQ_NONE: nothing is heard */
+/* The keys play on up to four parts at once. A key that is held ends where it began, whatever
+ * is set meanwhile; a pedal, wheel or pressure is let go also on a part that has left. */
+#define SEQ_HANDS 4u
+#define SEQ_HAND_OCTAVES 3
+typedef struct {
+    uint8_t part;                                   /* its number + 1, 0 = none */
+    bool    on;
+    int8_t  octave;                                 /* -3..3, on top of the transposition of the part */
+    uint8_t low, high;                              /* keys, both included */
+} seq_hand_t;
+void     seq_engine_hands(const seq_hand_t h[SEQ_HANDS]);       /* call it as often as you like */
+/* A key is asked for, not played: while it is on, keys that are pressed make no sound and the
+ * last one waits in seq_engine_picked(), once; -1 = none. Not while recording. */
+void     seq_engine_pick(bool on);
+int      seq_engine_picked(void);
 void     seq_engine_release_input(void);            /* note-offs for all keys held, e.g. the keyboard is gone */
 bool     seq_engine_key_held(uint8_t note);
 uint32_t seq_engine_input_count(void);              /* messages so far, for the display */

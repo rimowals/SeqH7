@@ -2,6 +2,7 @@
  * pattern.c - see pattern.h.
  */
 #include "devices.h"
+#include "hands.h"
 #include "pattern.h"
 #include "app_priv.h"
 #include "song_edit.h"
@@ -510,7 +511,7 @@ void pattern_poll(uint8_t live_part)
             if (arm(s, p) && rec.state != REC_STEP && st.running && st.section != s) seq_engine_request_section(s);
         }
     }
-    seq_engine_live_part(rec.state != REC_OFF ? rec.part : live_part);
+    hands_play(rec.state != REC_OFF ? rec.part : live_part);
     if (rec.state == REC_OFF) return;
     if (rec.state == REC_STEP) { take_steps(); return; }
 

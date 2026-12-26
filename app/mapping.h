@@ -15,7 +15,7 @@
 #include "ctl_map.h"
 
 #define MAPPING_COLUMNS 8
-#define MAPPING_COUNT   40          /* functions: 5 rows of 8 */
+#define MAPPING_COUNT   44          /* functions: rows of 8 */
 
 typedef struct { uint16_t vid, pid; uint8_t port; } mapping_source_t;      /* port: USB-MIDI cable, 0 = the first */
 

@@ -30,6 +30,8 @@
 #include "control.h"
 #include "encoder.h"
 #include "splash.h"
+#include "hands.h"
+#include "projects.h"
 #include "import.h"
 #include <stdarg.h>
 #include "version.h"
@@ -70,8 +72,10 @@ static uint8_t usb_cable[SEQ_MIDI_PORTS];
 void board_midi_out(uint8_t port, int device, uint8_t cable) { usb_device[port] = (int8_t)device; usb_cable[port] = cable; }
 static char notes_sent[400];                /* note-ons, "C10 36 " = output 2 channel 10 key 36 */
 static char setup_sent[4000];               /* control and program changes, "A1 C33 " = OUT-A channel 1 program 33 */
+static uint32_t notes_on;             /* sent on all outputs */
 void seq_port_midi_tx(uint8_t p, const uint8_t *d, uint16_t n)
 {
+    for (uint16_t i = 0; i + 2u < n; i++) if ((d[i] & 0xF0u) == 0x90u && d[i + 2u] != 0u) notes_on++;
     size_t at = strlen(setup_sent);
     for (uint16_t i = 0; i + 1u < n && at < sizeof setup_sent - 40u; i++) {
         int ch = (d[i] & 15) + 1;
@@ -443,10 +447,11 @@ static void test_zones(void)
     for (int x = 4; x < 796; x++) {
         int c = (x - 4) / 88;
         for (int y = 142; y < 206; y++) if (c < 8 && (ui_hit(x, y, &arg) != UI_SECTION || arg != c)) bad++;
-        for (int y = 210; y < 402; y++) {
-            int r = (y - 210) / 48;
+        for (int y = 210; y < 354; y++) {
+            int r = (y - 210) / 36;
             if (ui_hit(x, y, &arg) != (c < 8 ? UI_PART : UI_PART_BANK) || arg != (c < 8 ? r * 8 + c : r)) bad++;
         }
+        for (int y = 354; y < 402; y++) if (ui_hit(x, y, &arg) != UI_HAND || arg != (c < 8 ? c / 2 : 4)) bad++;
         for (int y = 432; y < 480; y++) if (ui_hit(x, y, &arg) != UI_TAB || arg != c) bad++;
     }
     CHECK(bad == 0, "%d points of the screen give a wrong zone", bad);
@@ -2561,7 +2566,7 @@ static void test_mapping_screen(void)
     run(20);
     CHECK(!midi(0, 0x99, 40, 100), "nothing learned: the pad plays");
     tap(488, 450); tap(750, 280); poll(10);                        /* SYSTEM, MAPPING */
-    CHECK(ui_hit(100, 130, &arg) == UI_MAP && arg == 1 && ui_hit(690, 340, &arg) == UI_MAP && arg == 39, "the functions");
+    CHECK(ui_hit(100, 130, &arg) == UI_MAP && arg == 1 && ui_hit(690, 300, &arg) == UI_MAP && arg == 39 && ui_hit(300, 340, &arg) == UI_MAP && arg == 43 && ui_hit(400, 340, &arg) == UI_NONE, "the functions");
     CHECK(ui_hit(100, 370, &arg) == UI_MAP_ACTION && arg == 0 && ui_hit(500, 370, &arg) == UI_MAP_ACTION && arg == 2, "the buttons");
     run(2500); check_screen("m0-mapping"); resync();
 
@@ -2963,6 +2968,103 @@ static void test_names(void)
 
 static void ctl(int action, int index, int value) { ctl_cmd_t k = { (ctl_action_t)action, (int16_t)value, (uint8_t)index }; app_command(&k); run(30); }
 
+static uint8_t sounds_on(uint8_t key)           /* how many notes a key plays, it is let go again */
+{
+    uint32_t from = notes_on;
+    seq_engine_input(0, 0x90, key, 90); ticks(2);
+    CHECK(seq_engine_key_held(key) == (notes_on > from), "held");
+    uint32_t n = notes_on - from;
+    seq_engine_input(0, 0x80, key, 0); ticks(2);
+    return (uint8_t)n;
+}
+
+static void test_hands(void)
+{
+    int arg;
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_MIDI);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    CHECK(sounds_on(60) == 1, "none is chosen: the part that is edited plays");
+    check_screen("hands0-play"); resync();
+
+    /* an empty place: the list of parts at once */
+    tap(48, 376); poll(10);
+    CHECK(ui_hit(300, 200, &arg) == UI_MENU_ITEM, "the list");
+    check_screen("hands1-list"); resync();
+    tap(500, 140); poll(10); CHECK(hands_has(0) && hands_at(0)->on && hands_at(0)->part == 3, "R1: %d, %s", hands_at(0)->part, app_message());
+    CHECK(ui_hit(300, 200, &arg) == UI_HAND_CARD && arg == 1, "the screen");
+    tap(300, 220); poll(10); tap(170, 200); poll(10); CHECK(hands_has(1), "R2: %s", app_message());
+    ctl(CTL_KNOB, HANDS_P_OCTAVE, 4); CHECK(hands_at(1)->octave == 1, "octave %d", hands_at(1)->octave);
+    ctl(CTL_KNOB, HANDS_P_LOW, 60); CHECK(hands_at(1)->low == 60, "from %d", hands_at(1)->low);
+    tap(300, 300); poll(10); tap(500, 200); poll(10); CHECK(hands_has(2), "R3: %s", app_message());
+    tap(300, 300); CHECK(!hands_at(2)->on, "a tap of the chosen one: %s", app_message());
+    ctl(CTL_KNOB, HANDS_P_HIGH, -40); CHECK(hands_at(2)->high == 87, "to %d", hands_at(2)->high);
+    check_screen("hands2-screen"); resync();
+
+    /* the limits from the MIDI keyboard */
+    seq_hand_t was = *hands_at(2);
+    tap(48 + 88 * HANDS_P_PART, 80); poll(10);
+    CHECK(sounds_on(72) > 0 && hands_at(2)->high == 87, "PART is chosen: the keys play");
+    tap(48 + 88 * HANDS_P_LOW, 80); poll(10);
+    CHECK(sounds_on(48) == 0, "a limit: silent"); poll(10);
+    CHECK(hands_at(2)->low == 48 && hands_at(2)->high == 87, "LOW %d: %s", hands_at(2)->low, app_message());
+    note(50, 90); ticks(2); poll(10); note(50, 0); ticks(2); CHECK(hands_at(2)->low == 50, "MIDI IN: %d", hands_at(2)->low);
+    poll(400); check_screen("hands2b-pick"); resync(); poll(400); check_screen("hands2c-pick"); resync();
+    tap(48 + 88 * HANDS_P_HIGH, 80); poll(10);
+    (void)sounds_on(84); poll(10); CHECK(hands_at(2)->high == 84 && hands_at(2)->low == 50, "HIGH: %s", app_message());
+    (void)sounds_on(40); poll(10); CHECK(hands_at(2)->high == 40 && hands_at(2)->low == 40, "below LOW: %s", app_message());
+    hold(48 + 88 * HANDS_P_HIGH, 80, 700); up(); poll(10);
+    (void)sounds_on(70); poll(10); CHECK(hands_at(2)->high == 40, "not under the list");
+    tap(750, 450); poll(10);
+    down(0, 48 + 88 * HANDS_P_HIGH, 80); down(0, 48 + 88 * HANDS_P_HIGH, 40); up(); poll(10);
+    CHECK(hands_at(2)->high == 45, "dragged: %d", hands_at(2)->high);
+    hold(48 + 88 * HANDS_P_LOW, 80, 700); up(); poll(10); tap(170, 140); poll(10);
+    CHECK(hands_at(2)->low != 40, "from the list: %s", app_message());
+    tap(48 + 88 * HANDS_P_OCTAVE, 80); poll(10);
+    CHECK(sounds_on(72) > 0 && hands_at(2)->low < 45, "OCTAVE is chosen: the keys play");
+    ctl(CTL_KNOB, HANDS_P_HIGH, 87 - hands_at(2)->high); ctl(CTL_KNOB, HANDS_P_LOW, was.low - hands_at(2)->low);
+    CHECK(hands_at(2)->low == was.low && hands_at(2)->high == was.high, "as before");
+    hold(48 + 88 * HANDS_P_OCTAVE, 80, 700); up(); poll(10); check_screen("hands3-octave"); resync();
+    tap(750, 450); poll(10); CHECK(ui_hit(300, 200, &arg) == UI_HAND_CARD, "BACK closes the list");
+    tap(750, 450); poll(10); CHECK(ui_hit(48, 376, &arg) == UI_HAND, "BACK: PLAY");
+    check_screen("hands4-play"); resync();
+
+    /* two play, one below the split, three with R3 */
+    CHECK(sounds_on(72) == 2 && sounds_on(48) == 1, "R1 and R2");
+    tap(400, 376); CHECK(hands_at(2)->on && sounds_on(72) == 3, "R3 on: %s", app_message());
+    ctl(CTL_HAND, 0, 2); ctl(CTL_HAND, 0, 1); ctl(CTL_HAND, 0, 0);
+    CHECK(sounds_on(72) == 0, "all off: %s", app_message());
+    app_key(0x1E, 0x02); CHECK(hands_at(0)->on, "Shift+1");
+    ctl(CTL_HAND, 0, 3); CHECK(!hands_has(3), "%s", app_message());
+
+    /* on PATTERN the edited part alone */
+    tap(48, 450); tap(224, 450); poll(20); CHECK(pattern_edits() && sounds_on(72) == 1, "PATTERN");
+    tap(48, 450); poll(20);
+
+    /* a part is deleted: the others keep theirs, UNDO brings it back */
+    uint8_t p2 = hands_at(1)->part, p3 = hands_at(2)->part;
+    CHECK(p2 != 3 && p3 != 3, "different parts: %d %d", p2, p3);
+    CHECK(edit_delete_part(2), "deleted"); app_edited(); poll(10);
+    CHECK(!hands_has(0) && hands_at(1)->part == (p2 > 3 ? p2 - 1 : p2) && hands_at(2)->part == (p3 > 3 ? p3 - 1 : p3), "they follow");
+    tap(570, 450); poll(10); CHECK(hands_has(0) && hands_at(0)->part == 3 && hands_at(1)->part == p2 && hands_at(2)->part == p3, "UNDO: %d", hands_at(0)->part);
+
+    /* the file */
+    card_state = STORAGE_READY; poll(2500);
+    cmd(CTL_SAVE, 0); poll(20);
+    project_settings_t set;
+    const char *error = 0;
+    CHECK(projects_load(edit_song()->name, &set, &error) != 0 || error != 0, "read");
+    seq_hand_t h[SEQ_HANDS];
+    hands_get(h);
+    CHECK(error == 0 && memcmp(h, set.hands, sizeof h) == 0, "saved: %s", error ? error : app_message());
+
+    /* CLEAR */
+    hold(48, 376, 700); up(); poll(10); tap(750, 450); poll(10); tap(750, 230); CHECK(!hands_has(0), "CLEAR: %s", app_message());
+    tap(750, 450); poll(10);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    CHECK(!hands_has(1), "another song: none");
+}
+
 static void test_mixer(void)
 {
     int arg;
@@ -3240,6 +3342,7 @@ int main(int argc, char **argv)
     test_devices_screen();
     test_names();
     test_mixer();
+    test_hands();
     test_import();
     test_splash();
     test_info_screen();
