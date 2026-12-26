@@ -21,7 +21,7 @@
 #define UI_SECTION_ROWS_BAR 4       /* the same with the bar CHAIN under it */
 #define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT, UI_SCREEN_MIXER, UI_SCREEN_HANDS } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT, UI_SCREEN_MIXER, UI_SCREEN_HANDS, UI_SCREEN_INPUTS } ui_screen_t;
 
 #define UI_CHAIN_TILES 40           /* SONG / CHAIN: 5 rows of 8 steps */
 
@@ -192,6 +192,7 @@ typedef struct {
     bool          song_later[8];
     int           rec;              /* 1 armed, 2 recording, 3 step recording */
     bool          rec_blink;
+    char          chord[16];        /* the one the patterns follow, "" = none */
     uint8_t       hands_pick;       /* 1, 2: a key of the MIDI keyboard sets this field, the frame blinks */
     const char   *project;          /* name of the open project */
     bool          saved;            /* it is a file on the card */
@@ -240,6 +241,7 @@ typedef enum {
     UI_MAP,                         /* arg: function 0..MAPPING_COUNT-1 */
     UI_MAP_ACTION,                  /* arg: 0 LEARN, 1 CLEAR, 2 CLEAR ALL */
     UI_INSTRUMENT,                  /* arg: row of the page, DEVICES_ROWS = + NEW */
+    UI_INPUT,                       /* arg: row of the page, INPUTS_ROWS */
     UI_ZONE,                        /* arg: 0..ROUTE_ZONES-1 */
     UI_TYPE,                        /* arg: 0..TYPING_KEYS-1 */
     UI_CONFIRM,                     /* arg: 0 cancel, 1 do it */

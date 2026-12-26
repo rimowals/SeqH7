@@ -1999,6 +1999,36 @@ static void test_harmony(void)
     (void)heard_on(3); run(BAR); stop(); parse(0, &a, &b, &d); CHECK(count_on(3, 0, BAR, 64) == 1, "the key as it is");
     run(2); seq_engine_set_chord(NULL); CHECK(!seq_engine_chord(&c), "none again");
 
+    /* chords from the keys of a device: 2 gives them up to B3, 3 does not */
+    {
+        #define KEY(dev, k, v) seq_engine_input_of(1, dev, (v) ? 0x90 : 0x80, k, v)
+        #define CHORD_IS(want) do { char nm[CHORD_NAME_BYTES] = ""; if (seq_engine_chord(&c)) (void)chord_name(&c, nm); CHECK(!strcmp(nm, want), "chord %s, not %s", nm, want); } while (0)
+        const uint32_t ms = 1000u * 1000u / 1000u;
+        const uint32_t few = 9u * ms / seq_engine_period_us() + 2u, some = 45u * ms / seq_engine_period_us() + 2u, late = 400u * ms / seq_engine_period_us();
+        seq_chord_input_t in = { true, false, CHORD_FINGERED, 0, 59 };
+        seq_hand_t one[SEQ_HANDS] = { { 1, true, 0, 0, 127 } };
+        reset(&g); (void)heard_on(0); seq_engine_hands(one); seq_engine_chord_input(2, &in); run(2);
+        KEY(3, 45, 90); KEY(3, 48, 90); KEY(3, 52, 90); run(few); HEARD("+45 +48 +52 ", 0); CHORD_IS(""); KEY(3, 45, 0); KEY(3, 48, 0); KEY(3, 52, 0); run(2); (void)heard_on(0);
+        KEY(2, 45, 90); run(1); KEY(2, 48, 90); run(1); KEY(2, 52, 90); KEY(2, 72, 90); run(2); HEARD("+72 ", 0); CHORD_IS("");
+        KEY(2, 55, 90); run(few); CHORD_IS("Am7"); HEARD("", 0);
+        /* let go one after another, late: it stays */
+        run(late); KEY(2, 45, 0); run(some); KEY(2, 48, 0); run(some); KEY(2, 52, 0); KEY(2, 55, 0); KEY(2, 72, 0); run(some); CHORD_IS("Am7"); HEARD("-72 ", 0);
+        /* bound: F comes while a part of C is still held */
+        KEY(2, 48, 90); KEY(2, 52, 90); KEY(2, 55, 90); run(late); CHORD_IS("C");
+        KEY(2, 53, 90); KEY(2, 57, 90); run(1); KEY(2, 52, 0); KEY(2, 55, 0); run(some); CHORD_IS("F"); KEY(2, 48, 0); KEY(2, 53, 0); KEY(2, 57, 0); run(late); CHORD_IS("F");
+        /* bass, single, also played */
+        in.method = CHORD_ON_BASS; in.plays = true; seq_engine_chord_input(2, &in); run(1);
+        KEY(2, 40, 90); KEY(2, 48, 90); KEY(2, 55, 90); run(few); CHORD_IS("C/E"); HEARD("+40 +48 +55 ", 0); KEY(2, 40, 0); KEY(2, 48, 0); KEY(2, 55, 0); run(2); HEARD("-40 -48 -55 ", 0);
+        in.method = CHORD_FINGER_SINGLE; in.plays = false; seq_engine_chord_input(2, &in); run(1);
+        KEY(2, 50, 90); run(few); CHORD_IS("D"); KEY(2, 49, 90); run(few); CHORD_IS("Dm");
+        /* the settings change, the device goes while keys are held */
+        seq_engine_chord_input(2, NULL); run(1); KEY(2, 49, 0); KEY(2, 50, 0); run(2); HEARD("", 0); KEY(2, 45, 90); KEY(2, 45, 0); run(few); HEARD("+45 -45 ", 0); CHORD_IS("Dm");
+        in.high = 10; in.low = 20; seq_engine_chord_input(2, &in); run(1); KEY(2, 15, 90); KEY(2, 15, 0); run(2); HEARD("+15 -15 ", 0);
+        in.low = 0; in.high = 127; in.method = CHORD_FINGERED; seq_engine_chord_input(2, &in); seq_engine_request_start(); run(20); (void)heard_on(0);
+        KEY(2, 57, 90); KEY(2, 60, 90); KEY(2, 64, 90); run(few + 1); CHORD_IS("Am"); CHECK(heard_on(0)[0] != 0, "the pattern follows while it plays"); stop();
+        seq_engine_release_input(); run(2);
+    }
+
     /* chords as fast as they can come: nothing hangs */
     reset(&g); seq_engine_request_start();
     for (int i = 0; i < 4000; i++) {

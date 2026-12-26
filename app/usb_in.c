@@ -3,6 +3,7 @@
  */
 #include "usb_in.h"
 #include "app.h"
+#include "inputs.h"
 #include "mapping.h"
 #include "seq_engine.h"
 
@@ -46,10 +47,10 @@ void usb_in_packet(uint8_t idx, const usb_in_device_t *d, const uint8_t pkt[4], 
     if (idx >= USB_IN_DEVICES) return;
     bool waits = (int32_t)(behind[idx] - tail) > 0;         /* a key let go never overtakes the key pressed */
     if (!waits && plays(d, pkt)) {
-        seq_engine_input(USB, pkt[1], pkt[2], pkt[3]);
+        seq_engine_input_of(USB, (uint8_t)(SEQ_DEVICE_USB + idx), pkt[1], pkt[2], pkt[3]);
         return;
     }
-    item_t it = { .kind = PACKET, .pkt = { pkt[0], pkt[1], pkt[2], pkt[3] }, .from = *d, .at = now };
+    item_t it = { .kind = PACKET, .idx = idx, .pkt = { pkt[0], pkt[1], pkt[2], pkt[3] }, .from = *d, .at = now };
     if (put(&it)) behind[idx] = head;
 }
 
@@ -95,11 +96,11 @@ static void packet(const item_t *it)
     if (it->from.oxygen) {
         switch (ctl_from_oxygen(p, it->at, &c)) {
         case CTL_OX_COMMAND: app_command(&c); break;
-        case CTL_OX_KEYS:    seq_engine_input(MAIN, p[1], p[2], p[3]); break;
+        case CTL_OX_KEYS:    seq_engine_input_of(MAIN, (uint8_t)(SEQ_DEVICE_USB + it->idx), p[1], p[2], p[3]); break;
         default:             break;
         }
     } else if (channel && (cin != 0xBu || it->from.keys)) {
-        seq_engine_input(MAIN, p[1], p[2], p[3]);
+        seq_engine_input_of(MAIN, (uint8_t)(SEQ_DEVICE_USB + it->idx), p[1], p[2], p[3]);
     } else if (channel && ctl_from_midi(p[1], p[2], p[3], it->at, &c)) {
         app_command(&c);
     }
@@ -113,8 +114,8 @@ void usb_in_poll(void)
         case PACKET:  packet(&it); break;
         case COMMAND: app_command(&it.cmd); break;
         case KEY:     app_key(it.pkt[0], it.pkt[1]); break;
-        case ATTACH:  devices_attach(it.idx, &info[it.idx]); break;
-        case DETACH:  devices_detach(it.idx); break;
+        case ATTACH:  devices_attach(it.idx, &info[it.idx]); inputs_attach(it.idx, &info[it.idx]); break;
+        case DETACH:  devices_detach(it.idx); inputs_detach(it.idx); break;
         case MAP:     ctl_set_midi_map(it.map); break;
         }
         tail = tail + 1u;

@@ -181,6 +181,22 @@ uint32_t seq_engine_period_us(void);
  * (screen), 1 = an interrupt or thread (DIN), 2 = the interrupt of USB. The channel is ignored. */
 #define SEQ_INPUTS 3u
 void     seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2);
+/* The same from a device whose keys may give the chord. */
+#define SEQ_DEVICE_NONE 0u                          /* the screen */
+#define SEQ_DEVICE_DIN  1u
+#define SEQ_DEVICE_USB  2u                          /* and up */
+#define SEQ_DEVICES     10u
+void     seq_engine_input_of(uint8_t source, uint8_t device, uint8_t status, uint8_t d1, uint8_t d2);
+/* Its keys from `low` to `high` choose the chord (seq_engine_set_chord()), which stays when they are let go.
+ * Fingers never land together: the chord is looked for when no key has moved for a few ms, and keys let go
+ * count only soon after others were pressed (one chord bound to the next). */
+typedef struct {
+    bool    chords;
+    bool    plays;                                  /* these keys are also played and recorded */
+    uint8_t method;                                 /* chord_method_t */
+    uint8_t low, high;
+} seq_chord_input_t;
+void     seq_engine_chord_input(uint8_t device, const seq_chord_input_t *c);     /* NULL: none, e.g. it is gone */
 void     seq_engine_live_part(uint8_t part);        /* one part, all keys as they are; SEQ_NONE: nothing is heard */
 /* The keys play on up to four parts at once. A key that is held ends where it began, whatever
  * is set meanwhile; a pedal, wheel or pressure is let go also on a part that has left. */

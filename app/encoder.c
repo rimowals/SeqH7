@@ -35,7 +35,7 @@ static int group_of(ui_target_t t)
         return G_TOP;
     case UI_PARAM: case UI_CORNER:
         return G_FIELDS;
-    case UI_NEXT: case UI_SECTION: case UI_CELL: case UI_LAYER_PART: case UI_FILE: case UI_MAP: case UI_PART_CELL: case UI_IMPORT_PART: case UI_MIX: case UI_HAND_CARD:
+    case UI_NEXT: case UI_SECTION: case UI_CELL: case UI_LAYER_PART: case UI_FILE: case UI_MAP: case UI_PART_CELL: case UI_IMPORT_PART: case UI_MIX: case UI_HAND_CARD: case UI_INPUT:
     case UI_ROLL: case UI_STEP: case UI_LIST_ROW: case UI_JOB: case UI_SOUND_GROUP: case UI_CHAIN_STEP: case UI_TRACK: case UI_CONTROL: case UI_CONFIRM: case UI_INSTRUMENT: case UI_TYPE:
         return G_WORK;
     case UI_HAND: case UI_MIX_MUTE: case UI_PART: case UI_BAR_STEP: case UI_BAR_PAGE: case UI_SECTION_OP: case UI_PART_OP: case UI_MAP_ACTION: case UI_EXECUTE:

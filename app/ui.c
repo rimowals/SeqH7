@@ -11,6 +11,7 @@
 #include "sounds.h"
 #include "devices.h"
 #include "hands.h"
+#include "inputs.h"
 #include "import.h"
 #include "typing.h"
 #include "version.h"
@@ -87,6 +88,12 @@ static void z_tempo(int arg)
     gfx_text(310, 30, 16, C_DIM, GFX_CENTER, 0, b);
 }
 
+/* the chord the patterns follow, in the top bar of every screen */
+static void chord_name_right(void)
+{
+    if (m->chord[0]) gfx_text(526, 30, 16, C_WHITE, GFX_RIGHT, 0, m->chord);
+}
+
 static void z_project(int arg)
 {
     (void)arg;
@@ -96,12 +103,14 @@ static void z_project(int arg)
         gfx_text(364, 6, 24, C_WHITE, GFX_LEFT, 13, m->project);
         gfx_text(364, 30, 16, C_DIM, GFX_LEFT, 0,
                  m->unsaved ? "not saved" : m->saved ? "saved" : "not a file yet");
+        chord_name_right();
         return;
     }
     gfx_text(364, 6, 24, !m->st.running ? C_WHITE : m->st.in_fill ? C_VIOLET : C_GREEN, GFX_LEFT, 13,
              seq_section_name(m->song, m->st.section));
     if (!m->has_change) {
         gfx_text(364, 30, 16, C_DIM, GFX_LEFT, 20, m->st.running ? "playing" : "stopped");
+        chord_name_right();
         return;
     }
     char left[24];
@@ -222,7 +231,10 @@ static void z_next(int arg)
         gfx_text(368, 106, 16, C_DIM, GFX_LEFT, 41, m->notice2 ? m->notice2 : "");
     } else {
         gfx_frame(356, 56, 348, 82, 2, C_PANEL2);
-        gfx_text(368, 68, 32, C_EMPTY, GFX_LEFT, 0, "—");
+        if (m->chord[0]) {
+            gfx_text(368, 62, 48, C_WHITE, GFX_LEFT, 0, m->chord);
+            gfx_text(694, 110, 16, C_DIM, GFX_RIGHT, 0, "CHORD");
+        } else gfx_text(368, 68, 32, C_EMPTY, GFX_LEFT, 0, "—");
         gfx_text(368, 110, 16, C_DIM, GFX_LEFT, 0, m->touch ? (m->keyboard ? "tap a section or F1–F8" : "tap a section") : "choose a section: F1–F8");
     }
 }
@@ -422,7 +434,7 @@ static void z_hand_op(int i)
 const char *const ui_file_action_name[UI_FILE_ACTIONS] = {
     "OPEN", "SAVE", "SAVE AS…", "NEW", "IMPORT…", "EXPORT…", "RENAME…", "COPY", "DELETE…"
 };
-const char *const ui_view_name[6] = { "FILES", "METRONOME", "MIDI/SYNC", "MAPPING", "DEVICES", "INFO" };
+const char *const ui_view_name[6] = { "FILES", "METRONOME", "INPUTS", "MAPPING", "DEVICES", "INFO" };
 
 static void param_color(int c, const char *label, const char *value, bool big, uint16_t bg, uint16_t fg)
 {
@@ -503,9 +515,9 @@ static void z_file_action(int i)
 
 static void z_view(int i)
 {
-    int y = 112 + 48 * i, now = m->screen == UI_SCREEN_MAPPING ? 3 : m->screen == UI_SCREEN_DEVICES ? 4 : m->screen == UI_SCREEN_INFO ? 5 : 0;
+    int y = 112 + 48 * i, now = m->screen == UI_SCREEN_MAPPING ? 3 : m->screen == UI_SCREEN_DEVICES ? 4 : m->screen == UI_SCREEN_INFO ? 5 : m->screen == UI_SCREEN_INPUTS ? 2 : 0;
     gfx_rect(708, y, 84, 44, i == now ? C_WHITE : C_PANEL1);
-    gfx_text(750, y + 14, 16, i == now ? C_BLACK : i == 0 || i >= 3 ? C_WHITE : C_EMPTY, GFX_CENTER, 0, ui_view_name[i]);
+    gfx_text(750, y + 14, 16, i == now ? C_BLACK : i != 1 ? C_WHITE : C_EMPTY, GFX_CENTER, 0, ui_view_name[i]);
 }
 
 /* ---- SYSTEM / MAPPING ------------------------------------------------------------------ */
@@ -669,9 +681,20 @@ static void hands_field(int i)
     if (on && m->hands_pick == 2u) gfx_frame(col(i), 56, 84, 48, 4, C_AMBER);
 }
 
+static void inputs_field(int i)
+{
+    char b[80];
+    if (i >= INPUTS_PARAMS) return;
+    bool on = i == inputs_param_now(), used = i <= INPUTS_P_CHORDS || inputs_at(inputs_selected())->chords;
+    inputs_value(i, b, sizeof b);
+    param_color(i, inputs_param_name[i], b, gfx_len(b) <= 6, on ? C_CYAN : C_PANEL2, on ? C_BLACK : used ? C_WHITE : C_DIM);
+    if (on && m->hands_pick == 2u) gfx_frame(col(i), 56, 84, 48, 4, C_AMBER);
+}
+
 static void z_param(int i)
 {
     if (m->screen == UI_SCREEN_HANDS) { hands_field(i); return; }
+    if (m->screen == UI_SCREEN_INPUTS) { inputs_field(i); return; }
     if (m->screen == UI_SCREEN_MIXER) { mix_param(i); return; }
     if (m->screen == UI_SCREEN_IMPORT) { import_field(i); return; }
     if (m->screen == UI_SCREEN_DEVICES) { device_param(i); return; }
@@ -730,6 +753,12 @@ static void z_corner(int arg)
         for (int i = 0; i < (int)SEQ_HANDS; i++) n += hands_has(i) && hands_at(i)->on;
         snprintf(b, sizeof b, "%d play%s", n, n == 1 ? "s" : "");
         param_color(8, "RIGHT", b, false, C_PANEL1, C_WHITE);
+        return;
+    }
+    if (m->screen == UI_SCREEN_INPUTS) {
+        int first = inputs_first(), n = inputs_count();
+        snprintf(b, sizeof b, "%d–%d of %d", first + 1, first + INPUTS_ROWS < n ? first + INPUTS_ROWS : n, n);
+        param_color(8, "LIST", b, false, C_PANEL1, C_WHITE);
         return;
     }
     if (m->screen == UI_SCREEN_DEVICES) {
@@ -1843,12 +1872,18 @@ static void z_ribbon(int arg)
         gfx_text(x, 410, 16, C_DIM, GFX_LEFT, 0, k);
         return;
     }
-    if (m->confirm.title || m->typing || m->screen == UI_SCREEN_INFO || m->screen == UI_SCREEN_IMPORT || m->screen == UI_SCREEN_HANDS || m->screen == UI_SCREEN_DEVICES || m->screen == UI_SCREEN_FILES || m->screen == UI_SCREEN_MAPPING) {
+    if (m->confirm.title || m->typing || m->screen == UI_SCREEN_INFO || m->screen == UI_SCREEN_IMPORT || m->screen == UI_SCREEN_HANDS || m->screen == UI_SCREEN_INPUTS || m->screen == UI_SCREEN_DEVICES || m->screen == UI_SCREEN_FILES || m->screen == UI_SCREEN_MAPPING) {
         const char *k = !m->confirm.title && m->typing
                       ? m->keyboard ? "type the name | Enter: OK | Esc: CANCEL" : "tap the letters, then OK | BACK: CANCEL"
                       : !m->confirm.title && m->screen == UI_SCREEN_HANDS && m->hands_pick
                       ? m->keyboard ? "press a key of the MIDI keyboard | + -: change | Enter: list | Left/Right: field | Esc: PLAY"
                                     : "press a key of the MIDI keyboard | or the field: drag, hold | another field: keys play"
+                      : !m->confirm.title && m->screen == UI_SCREEN_INPUTS && m->hands_pick
+                      ? m->keyboard ? "press a key of the MIDI keyboard | + -: change | Enter: list | Left/Right: field | Esc: FILES"
+                                    : "press a key of the MIDI keyboard | or the field: drag, hold | another field: chords"
+                      : !m->confirm.title && m->screen == UI_SCREEN_INPUTS
+                      ? m->keyboard ? "Up/Down: input | Left/Right: field | + -: change | Enter: list | Esc: FILES"
+                                    : "tap: choose | again: chords on, off | hold: fingers | field: drag or hold | BACK: FILES"
                       : !m->confirm.title && m->screen == UI_SCREEN_HANDS
                       ? m->keyboard ? "Up/Down: hand | Left/Right: field | + -: change | Enter: list | Delete: CLEAR | Esc: PLAY"
                                     : "tap: choose | again: on, off | hold: its part | field: drag or hold | BACK: PLAY"
@@ -1910,7 +1945,7 @@ static void z_tab(int i)
 {
     static const char *t[9] = { "PLAY", "SECTIONS", "PATTERN", "SONG", "PARTS", "SYSTEM", "UNDO", "MENU", "BACK" };
     int x = col(i);
-    bool play = m->screen == UI_SCREEN_PLAY, open = i == (play || m->screen == UI_SCREEN_HANDS ? 0 : m->screen == UI_SCREEN_FILES || m->screen == UI_SCREEN_MAPPING || m->screen == UI_SCREEN_DEVICES || m->screen == UI_SCREEN_INFO || m->screen == UI_SCREEN_IMPORT ? 5 : m->screen == UI_SCREEN_PARTS || m->screen == UI_SCREEN_INIT || m->screen == UI_SCREEN_MIXER ? 4 : m->screen == UI_SCREEN_PATTERN ? 2 : m->screen == UI_SCREEN_SONG || m->screen == UI_SCREEN_TRACKS || m->screen == UI_SCREEN_CONTROL ? 3 : 1);
+    bool play = m->screen == UI_SCREEN_PLAY, open = i == (play || m->screen == UI_SCREEN_HANDS ? 0 : m->screen == UI_SCREEN_FILES || m->screen == UI_SCREEN_MAPPING || m->screen == UI_SCREEN_DEVICES || m->screen == UI_SCREEN_INPUTS || m->screen == UI_SCREEN_INFO || m->screen == UI_SCREEN_IMPORT ? 5 : m->screen == UI_SCREEN_PARTS || m->screen == UI_SCREEN_INIT || m->screen == UI_SCREEN_MIXER ? 4 : m->screen == UI_SCREEN_PATTERN ? 2 : m->screen == UI_SCREEN_SONG || m->screen == UI_SCREEN_TRACKS || m->screen == UI_SCREEN_CONTROL ? 3 : 1);
     bool ready = i <= 5 || i == 5 || (i == 6 && m->can_undo) || i == 7 || (i == 8 && (!play || m->menu || m->confirm.title));
     if (i == 7 && m->menu && !m->confirm.title) {
         gfx_rect(x, 434, 84, 44, C_CYAN);
@@ -1945,6 +1980,43 @@ static void z_instrument(int row)
         gfx_text(256, y + 24, 16, now ? C_BLACK : C_DIM, GFX_RIGHT, 0, b);
     }
     gfx_text(12, y + 24, 16, now ? C_BLACK : ready ? C_DIM : C_RED, GFX_LEFT, 0, !ready ? "not plugged in" : devices_clock((uint8_t)i) ? "output + clock" : devices_is_output((uint8_t)i) ? "output" : "instrument");
+}
+
+/* ---- SYSTEM / INPUTS ------------------------------------------------------------------ */
+
+static void z_input(int row)
+{
+    int i = inputs_first() + row, y = 112 + 48 * row;
+    char b[8];
+    if (i >= inputs_count()) { gfx_frame(4, y, 700, 44, 1, C_PANEL1); return; }
+    const seq_chord_input_t *s = inputs_at(i);
+    bool sel = i == inputs_selected();
+    uint16_t c = sel ? C_BLACK : C_WHITE, d = sel ? C_BLACK : C_DIM;
+    gfx_rect(4, y, 700, 44, sel ? C_CYAN : C_PANEL2);
+    gfx_text(12, y + 5, 16, c, GFX_LEFT, 28, inputs_name(i));
+    gfx_text(12, y + 24, 16, sel || inputs_there(i) ? d : C_RED, GFX_LEFT, 0, !inputs_there(i) ? "not plugged in" : i == 0 ? "DIN input" : "USB");
+    if (s->chords) gfx_rect(244, y + 6, 84, 32, C_WHITE);
+    else           gfx_frame(244, y + 6, 84, 32, 2, d);
+    gfx_text(286, y + 14, 16, s->chords ? C_BLACK : c, GFX_CENTER, 0, s->chords ? "CHORDS" : "NO");
+    if (!s->chords) { gfx_text(344, y + 14, 16, d, GFX_LEFT, 0, "the keys only play"); return; }
+    snprintf(b, sizeof b, "%s", ui_note_name(s->low));
+    gfx_text(344, y + 4, 16, c, GFX_LEFT, 0, b);
+    gfx_text(520, y + 4, 16, c, GFX_CENTER, 0, s->plays ? "chords, also played" : "chords, silent");
+    gfx_text(696, y + 4, 16, c, GFX_RIGHT, 0, ui_note_name(s->high));
+    gfx_rect(344, y + 24, 352, 12, C_BG);
+    int from = s->low * 352 / 128, to = (s->high + 1) * 352 / 128;
+    gfx_rect(344 + from, y + 24, to - from, 12, C_WHITE);
+    for (int k = 12; k < 128; k += 12) gfx_rect(344 + k * 352 / 128, y + 36, 1, 4, d);     /* every C */
+}
+
+static void z_chord_info(int arg)
+{
+    (void)arg;
+    gfx_rect(4, 352, 700, 48, C_PANEL1);
+    gfx_text(12, 358, 16, C_DIM, GFX_LEFT, 0, "CHORD");
+    gfx_text(12, 374, 24, m->chord[0] ? C_WHITE : C_EMPTY, GFX_LEFT, 11, m->chord[0] ? m->chord : "none");
+    gfx_text(160, 358, 16, C_DIM, GFX_LEFT, 0, inputs_at(inputs_selected())->chords ? inputs_method_text() : "CHORDS on: the patterns follow what is held on this input");
+    gfx_text(160, 378, 16, C_DIM, GFX_LEFT, 0, m->chord[0] ? "It stays until the next one" : "Without a chord the patterns play as they are recorded");
 }
 
 static void z_dev_zone(int k)
@@ -2165,7 +2237,7 @@ static const zone_arg_t confirm_zones[] = {
     { { 92, 264, 264, 88, z_confirm_button }, 0 }, { { 444, 264, 264, 88, z_confirm_button }, 1 },
 };
 
-enum { L_PLAY = 0, L_FILES, L_CONFIRM, L_SECTIONS, L_SECTION, L_PARTS, L_INIT, L_PATTERN, L_STEPS, L_JOB, L_LIST, L_SONG, L_MENU, L_MAP, L_TRACKS, L_CONTROL, L_DEVICES, L_TYPE, L_INFO, L_IMPORT, L_MIXER, L_HANDS };
+enum { L_PLAY = 0, L_FILES, L_CONFIRM, L_SECTIONS, L_SECTION, L_PARTS, L_INIT, L_PATTERN, L_STEPS, L_JOB, L_LIST, L_SONG, L_MENU, L_MAP, L_TRACKS, L_CONTROL, L_DEVICES, L_TYPE, L_INFO, L_IMPORT, L_MIXER, L_HANDS, L_INPUTS };
 static int layout;
 
 /* SECTIONS: 8 fields, the corner, then the table or the 32 parts of a section */
@@ -2176,6 +2248,7 @@ static int layout;
 /* MIXER: the same row, 8 columns, their levels, mutes, 4 views, 2 buttons */
 #define N_MIXER   (9 + 8 + 8 + 8 + 4 + 2)
 /* RIGHT HAND: the row, four cards, 3 buttons */
+#define N_INPUTS  (9 + INPUTS_ROWS + 1 + 6)
 #define N_HANDS   (9 + (int)SEQ_HANDS + 3)
 /* INIT: the same row, the groups, a page of sounds, 4 views, 2 buttons */
 #define N_INIT    (9 + UI_GROUP_CELLS + UI_SOUND_CELLS + 4 + 2)
@@ -2315,6 +2388,11 @@ static zone_t sections_zone(int i, int *arg)
         else if (i == 8) { i = 0; x = 356; y = 112; w = 352; h = 184; draw = z_part_info; }
         else if (i < 13) { i -= 9; x = 356 + 176 * (i % 2); y = 296 + 52 * (i / 2); w = 176; h = 52; draw = z_part_op; }
         else             { i -= 13; x = 708; y = 112 + 48 * i; w = 92; h = 48; draw = z_part_view; }
+    } else if (layout == L_INPUTS) {
+        i -= 9;
+        if (i < INPUTS_ROWS)       { x = 4; y = 112 + 48 * i; w = 704; h = 48; draw = z_input; }
+        else if (i == INPUTS_ROWS) { x = 4; y = 352; w = 704; h = 52; draw = z_chord_info; i = 0; }
+        else                       { i -= INPUTS_ROWS + 1; x = 708; y = 112 + 48 * i; w = 92; h = 48; draw = z_view; }
     } else if (layout == L_HANDS) {
         i -= 9;
         if (i < (int)SEQ_HANDS) { x = 4; y = 112 + 72 * i; w = 704; h = 72; draw = z_hand_card; }
@@ -2367,7 +2445,7 @@ static zone_t sections_zone(int i, int *arg)
 static int zone_count(void)
 {
     int own = layout == L_FILES ? (int)(sizeof files_zones / sizeof files_zones[0])
-            : layout == L_SECTIONS ? N_TABLE : layout == L_SECTION ? N_LAYER : layout == L_PARTS ? N_PARTS_SCREEN : layout == L_INIT ? N_INIT : layout == L_PATTERN ? N_PATTERN : layout == L_STEPS ? N_STEPS : layout == L_JOB ? N_JOB : layout == L_LIST ? N_LIST : layout == L_SONG ? N_SONG : layout == L_MAP ? N_MAP : layout == L_TRACKS ? N_TRACKS : layout == L_CONTROL ? N_CONTROL : layout == L_DEVICES ? N_DEVICES : layout == L_TYPE ? N_TYPE : layout == L_INFO ? N_INFO : layout == L_IMPORT ? N_IMPORT : layout == L_MIXER ? N_MIXER : layout == L_HANDS ? N_HANDS : layout == L_MENU ? UI_MENU_MAX
+            : layout == L_SECTIONS ? N_TABLE : layout == L_SECTION ? N_LAYER : layout == L_PARTS ? N_PARTS_SCREEN : layout == L_INIT ? N_INIT : layout == L_PATTERN ? N_PATTERN : layout == L_STEPS ? N_STEPS : layout == L_JOB ? N_JOB : layout == L_LIST ? N_LIST : layout == L_SONG ? N_SONG : layout == L_MAP ? N_MAP : layout == L_TRACKS ? N_TRACKS : layout == L_CONTROL ? N_CONTROL : layout == L_DEVICES ? N_DEVICES : layout == L_TYPE ? N_TYPE : layout == L_INFO ? N_INFO : layout == L_IMPORT ? N_IMPORT : layout == L_MIXER ? N_MIXER : layout == L_HANDS ? N_HANDS : layout == L_INPUTS ? N_INPUTS : layout == L_MENU ? UI_MENU_MAX
             : (int)(sizeof confirm_zones / sizeof confirm_zones[0]);
     return layout == L_PLAY ? Z_COUNT : N_TOP + own + 1 + 9;
 }
@@ -2380,7 +2458,7 @@ static zone_t zone(int i, int *arg)
         int own = zone_count() - N_TOP - 10;
         if (i < N_TOP) return single[i];
         i -= N_TOP;
-        if (i < own && (layout == L_SECTIONS || layout == L_SECTION || layout == L_PARTS || layout == L_INIT || layout == L_PATTERN || layout == L_STEPS || layout == L_JOB || layout == L_LIST || layout == L_SONG || layout == L_MAP || layout == L_TRACKS || layout == L_CONTROL || layout == L_DEVICES || layout == L_TYPE || layout == L_INFO || layout == L_IMPORT || layout == L_MIXER || layout == L_HANDS)) return sections_zone(i, arg);
+        if (i < own && (layout == L_SECTIONS || layout == L_SECTION || layout == L_PARTS || layout == L_INIT || layout == L_PATTERN || layout == L_STEPS || layout == L_JOB || layout == L_LIST || layout == L_SONG || layout == L_MAP || layout == L_TRACKS || layout == L_CONTROL || layout == L_DEVICES || layout == L_TYPE || layout == L_INFO || layout == L_IMPORT || layout == L_MIXER || layout == L_HANDS || layout == L_INPUTS)) return sections_zone(i, arg);
         if (i < own && layout == L_MENU) {
             *arg = i;
             z = (zone_t){ (int16_t)(i % 2 ? 356 : 4), (int16_t)(56 + 58 * (i / 2)), 352, 58, z_menu_item };
@@ -2430,7 +2508,7 @@ static ui_target_t target_of(void (*draw)(int))
         { z_file_action, UI_FILE_ACTION }, { z_import_part, UI_IMPORT_PART }, { z_import_op, UI_IMPORT_OP }, { z_view, UI_VIEW }, { z_map, UI_MAP }, { z_map_action, UI_MAP_ACTION }, { z_instrument, UI_INSTRUMENT }, { z_dev_zone, UI_ZONE }, { z_type_key, UI_TYPE }, { z_confirm_button, UI_CONFIRM },
         { z_param, UI_PARAM }, { z_corner, UI_CORNER }, { z_cell, UI_CELL }, { z_layer_part, UI_LAYER_PART },
         { z_layer_bank, UI_PART_BANK }, { z_section_op, UI_SECTION_OP }, { z_menu_item, UI_MENU_ITEM },
-        { z_part_cell, UI_PART_CELL }, { z_part_op, UI_PART_OP }, { z_part_view, UI_PART_VIEW }, { z_hand, UI_HAND }, { z_hand_card, UI_HAND_CARD }, { z_hand_op, UI_HAND_OP }, { z_mix, UI_MIX }, { z_mix_level, UI_MIX }, { z_mix_mute, UI_MIX_MUTE }, { z_mix_op, UI_MIX_OP },
+        { z_part_cell, UI_PART_CELL }, { z_part_op, UI_PART_OP }, { z_part_view, UI_PART_VIEW }, { z_hand, UI_HAND }, { z_hand_card, UI_HAND_CARD }, { z_input, UI_INPUT }, { z_hand_op, UI_HAND_OP }, { z_mix, UI_MIX }, { z_mix_level, UI_MIX }, { z_mix_mute, UI_MIX_MUTE }, { z_mix_op, UI_MIX_OP },
         { z_sound_group, UI_SOUND_GROUP }, { z_sound, UI_SOUND }, { z_init_op, UI_INIT_OP },
         { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_LANE }, { z_step, UI_STEP }, { z_job, UI_JOB }, { z_execute, UI_EXECUTE }, { z_voice, UI_KEY }, { z_step_row, UI_STEP_ROW }, { z_ruler, UI_RULER }, { z_list_row, UI_LIST_ROW }, { z_list_button, UI_LIST_BUTTON },
         { z_chain_step, UI_CHAIN_STEP }, { z_track, UI_TRACK }, { z_control, UI_CONTROL }, { z_bar_step, UI_BAR_STEP }, { z_bar_page, UI_BAR_PAGE }, { z_song_view, UI_SONG_VIEW }, { z_song_op, UI_SONG_OP },
@@ -2510,7 +2588,7 @@ void ui_draw(const ui_model_t *model)
     m = model;
     tick = m->st.running && m->st.position ? m->st.position - 1u : 0u;
 
-    int l = m->confirm.title ? L_CONFIRM : m->menu ? L_MENU : m->typing ? L_TYPE : m->screen == UI_SCREEN_FILES ? L_FILES : m->screen == UI_SCREEN_DEVICES ? L_DEVICES : m->screen == UI_SCREEN_INFO ? L_INFO : m->screen == UI_SCREEN_IMPORT ? L_IMPORT : m->screen == UI_SCREEN_MIXER ? L_MIXER : m->screen == UI_SCREEN_HANDS ? L_HANDS
+    int l = m->confirm.title ? L_CONFIRM : m->menu ? L_MENU : m->typing ? L_TYPE : m->screen == UI_SCREEN_FILES ? L_FILES : m->screen == UI_SCREEN_DEVICES ? L_DEVICES : m->screen == UI_SCREEN_INFO ? L_INFO : m->screen == UI_SCREEN_IMPORT ? L_IMPORT : m->screen == UI_SCREEN_MIXER ? L_MIXER : m->screen == UI_SCREEN_HANDS ? L_HANDS : m->screen == UI_SCREEN_INPUTS ? L_INPUTS
           : m->screen == UI_SCREEN_SECTIONS ? L_SECTIONS : m->screen == UI_SCREEN_SECTION ? L_SECTION
           : m->screen == UI_SCREEN_SONG ? L_SONG : m->screen == UI_SCREEN_MAPPING ? L_MAP : m->screen == UI_SCREEN_TRACKS ? L_TRACKS : m->screen == UI_SCREEN_CONTROL ? L_CONTROL
           : m->screen == UI_SCREEN_PARTS ? L_PARTS : m->screen == UI_SCREEN_INIT ? L_INIT : m->screen == UI_SCREEN_PATTERN ? m->job >= 0 ? L_JOB : m->pat_list ? L_LIST : m->pat_steps ? L_STEPS : L_PATTERN : L_PLAY;

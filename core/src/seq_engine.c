@@ -62,7 +62,7 @@ static volatile uint16_t cc_head, cc_tail;
 
 /* live input: one writer per queue, read by the tick */
 #define IN_QUEUE 128u
-static volatile struct { uint8_t status, d1, d2; } in_queue[SEQ_INPUTS][IN_QUEUE];
+static volatile struct { uint8_t device, status, d1, d2; } in_queue[SEQ_INPUTS][IN_QUEUE];
 static volatile uint8_t  in_head[SEQ_INPUTS], in_tail[SEQ_INPUTS];
 static volatile uint32_t in_count[SEQ_INPUTS];
 static seq_hand_t        hands[SEQ_HANDS], hands_new[SEQ_HANDS];
@@ -75,6 +75,19 @@ static volatile bool     req_release;
 static volatile uint32_t req_chord;
 static uint32_t          chord_now;
 static seq_chord_t       chord;
+
+/* the keys that give it */
+#define CHORD_ON_US   8000u             /* no key has moved for so long */
+#define CHORD_OFF_US  40000u
+#define CHORD_BIND_US 300000u           /* so long after a key pressed those let go count */
+static volatile uint32_t finger_set[SEQ_DEVICES];       /* bit 0 chords, 1 plays, then method, low, high; a byte each */
+typedef struct {
+    uint32_t     set;                   /* as it is used now */
+    chord_keys_t keys, silent;          /* held in the range; those that were not played */
+    uint32_t     wait, age;             /* us until the chord is looked for, 0 = not; since the last key pressed */
+} fingers_t;
+static fingers_t         fingers[SEQ_DEVICES];
+static uint32_t          tick_us;       /* how long the last tick was */
 typedef struct { volatile bool active; uint8_t port, status, note; } voice_t;
 static voice_t           live[128][SEQ_HANDS];  /* what each key held plays */
 static uint16_t          live_held;           /* how many */
@@ -683,13 +696,64 @@ static void live_control(uint8_t hi, uint8_t d1, uint8_t d2)
     }
 }
 
-static void live_message(uint8_t status, uint8_t d1, uint8_t d2)
+static void set_key(chord_keys_t *k, uint8_t key, bool on)
+{
+    uint32_t bit = 1ul << (key & 31u);
+    k->bit[key >> 5] = on ? k->bit[key >> 5] | bit : k->bit[key >> 5] & ~bit;
+}
+static bool has_key(const chord_keys_t *k, uint8_t key) { return (k->bit[key >> 5] >> (key & 31u) & 1u) != 0u; }
+static bool any_key(const chord_keys_t *k)              { return (k->bit[0] | k->bit[1] | k->bit[2] | k->bit[3]) != 0u; }
+
+/* true: this key is only for the chord */
+static bool chord_key(uint8_t device, uint8_t key, bool on)
+{
+    fingers_t *f = &fingers[device];
+    if (on) {
+        if ((f->set & 1u) == 0u || key < (f->set >> 16 & 0xFFu) || key > f->set >> 24) return false;
+        set_key(&f->keys, key, true);
+        f->wait = CHORD_ON_US;
+        f->age = 0u;
+        if ((f->set & 2u) == 0u) set_key(&f->silent, key, true);
+        return (f->set & 2u) == 0u;
+    }
+    if (has_key(&f->keys, key)) {
+        set_key(&f->keys, key, false);
+        if (!any_key(&f->keys))           f->wait = 0u;
+        else if (f->age < CHORD_BIND_US)  f->wait = CHORD_OFF_US;
+    }
+    bool was = has_key(&f->silent, key);
+    set_key(&f->silent, key, false);
+    return was;
+}
+
+static void look_for_chord(void)
+{
+    for (uint8_t d = 0; d < SEQ_DEVICES; d++) {
+        fingers_t *f = &fingers[d];
+        uint32_t s = finger_set[d];
+        seq_chord_t c;
+        if (s != f->set) {
+            f->set = s;
+            f->wait = 0u;
+            for (uint8_t i = 0; i < 4u; i++) f->keys.bit[i] = 0u;
+        }
+        if (f->age < CHORD_BIND_US) f->age += tick_us;
+        if (f->wait == 0u) continue;
+        if (f->wait > tick_us) { f->wait -= tick_us; continue; }
+        f->wait = 0u;
+        if (chord_find((chord_method_t)(s >> 8 & 0xFFu), &f->keys, &c)) seq_engine_set_chord(&c);
+    }
+}
+
+static void live_message(uint8_t device, uint8_t status, uint8_t d1, uint8_t d2)
 {
     uint8_t hi = status & 0xF0u;
     bool on = hi == 0x90u && d2 != 0u, off = hi == 0x80u || (hi == 0x90u && d2 == 0u);
 
+    if (off && chord_key(device, d1, false)) return;
     if (on || off) release_key(d1);
     if (on && picking && !rec.on) { picked = d1; return; }
+    if (on && chord_key(device, d1, true)) return;
     if (on)        live_key(d1, d2);
     else if (!off) live_control(hi, d1, d2);
 
@@ -714,15 +778,17 @@ static void take_inputs(void)
     }
     if (req_release) {
         req_release = false;
-        for (uint8_t k = 0; k < 128u; k++) if (key_sounds(k)) live_message(0x80u, k, 0u);
+        for (uint8_t k = 0; k < 128u; k++) if (key_sounds(k)) live_message(SEQ_DEVICE_NONE, 0x80u, k, 0u);
+        for (uint8_t d = 0; d < SEQ_DEVICES; d++) { memset(&fingers[d].keys, 0, sizeof fingers[d].keys); memset(&fingers[d].silent, 0, sizeof fingers[d].silent); fingers[d].wait = 0u; }
     }
     for (uint8_t s = 0; s < SEQ_INPUTS; s++) {
         for (uint8_t n = 0; n < 16u && in_tail[s] != in_head[s]; n++) {    /* a few per tick */
             uint8_t i = in_tail[s];
-            live_message(in_queue[s][i].status, in_queue[s][i].d1, in_queue[s][i].d2);
+            live_message(in_queue[s][i].device, in_queue[s][i].status, in_queue[s][i].d1, in_queue[s][i].d2);
             in_tail[s] = (uint8_t)((i + 1u) % IN_QUEUE);
         }
     }
+    look_for_chord();
 }
 
 static void take_record(void)
@@ -896,6 +962,9 @@ void seq_engine_init(void)
     picking = false;
     picked = -1;
     req_chord = chord_now = 0u;
+    memset(fingers, 0, sizeof fingers);
+    for (uint8_t d = 0; d < SEQ_DEVICES; d++) finger_set[d] = 0u;
+    tick_us = 0u;
     cc_head = cc_tail = 0u;
     pos = 0u;
     frac_q24 = 0u;
@@ -1113,13 +1182,22 @@ void seq_engine_get_click(seq_click_t *c)
 void seq_engine_set_mute(uint8_t p, bool m) { if (p < SEQ_MAX_PARTS) mute[p] = m; }
 bool seq_engine_muted(uint8_t p)            { return p < SEQ_MAX_PARTS && mute[p]; }
 
-void seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2)
+void seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2) { seq_engine_input_of(source, SEQ_DEVICE_NONE, status, d1, d2); }
+
+void seq_engine_chord_input(uint8_t device, const seq_chord_input_t *c)
+{
+    if (device >= SEQ_DEVICES || (c != NULL && (c->method >= CHORD_METHODS || c->low > c->high || c->high > 127u))) return;
+    finger_set[device] = c == NULL || !c->chords ? 0u : 1u | (c->plays ? 2u : 0u) | (uint32_t)c->method << 8 | (uint32_t)c->low << 16 | (uint32_t)c->high << 24;
+}
+
+void seq_engine_input_of(uint8_t source, uint8_t device, uint8_t status, uint8_t d1, uint8_t d2)
 {
     uint8_t hi = status & 0xF0u;
     if (source >= SEQ_INPUTS || hi < 0x80u || hi == 0xF0u || hi == 0xC0u || d1 > 127u || d2 > 127u) return;
     if (hi == 0xB0u && (d1 >= 120u || d1 == 0u || d1 == 32u)) return;   /* sounds are chosen in INIT */
     uint8_t h = in_head[source], next = (uint8_t)((h + 1u) % IN_QUEUE);
     if (next == in_tail[source]) return;
+    in_queue[source][h].device = device < SEQ_DEVICES ? device : SEQ_DEVICE_NONE;
     in_queue[source][h].status = hi;
     in_queue[source][h].d1 = d1;
     in_queue[source][h].d2 = d2;
@@ -1368,7 +1446,8 @@ uint32_t seq_engine_tick(void)
     }
     send_waiting_cc();                       /* after the notes of this tick */
     state_seq = state_seq + 1u;
-    return next_period_us();
+    tick_us = next_period_us();
+    return tick_us;
 }
 
 uint32_t seq_engine_period_us(void)

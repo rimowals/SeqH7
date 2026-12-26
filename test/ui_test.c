@@ -31,6 +31,7 @@
 #include "encoder.h"
 #include "splash.h"
 #include "hands.h"
+#include "inputs.h"
 #include "projects.h"
 #include "import.h"
 #include <stdarg.h>
@@ -2687,6 +2688,91 @@ static void plug(int device, uint16_t pid, const char *name, const char *serial,
     run(20);
 }
 
+/* ---- SYSTEM / INPUTS ---- */
+
+static void ctl(int action, int index, int value);
+
+static void press(uint8_t device, int n, ...)          /* these keys, longer than the fingers need, then none */
+{
+    int k[8];
+    va_list a;
+    va_start(a, n);
+    for (int i = 0; i < n; i++) seq_engine_input_of(1, device, 0x90, (uint8_t)(k[i] = va_arg(a, int)), 90);
+    va_end(a);
+    ticks(40); poll(10);
+    for (int i = 0; i < n; i++) seq_engine_input_of(1, device, 0x80, (uint8_t)k[i], 0);
+    ticks(3); poll(10);
+}
+static bool chord_is(const char *want)
+{
+    seq_chord_t c;
+    char b[CHORD_NAME_BYTES] = "";
+    if (seq_engine_chord(&c)) (void)chord_name(&c, b);
+    if (strcmp(b, want)) printf("chord %s\n", b);
+    return !strcmp(b, want);
+}
+
+static void test_inputs(void)
+{
+    int arg;
+    device_info_t keys = { .vid = 0x0763, .pid = 0x1234, .place = 2, .inputs = 3, .name = "Oxygen Pro Mini" }, synth = { .vid = 0x1111, .pid = 7, .outputs = 1, .name = "Deaf" };
+    n_fingers = 0;
+    card_state = STORAGE_READY;
+    storage_remove("inputs.txt");
+    app_usb_status(APP_USB_VBUS);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    tap(488, 450); tap(750, 230); poll(10);
+    CHECK(ui_hit(100, 130, &arg) == UI_INPUT && inputs_count() == 1 && !strcmp(inputs_name(0), "MIDI IN"), "only MIDI IN");
+    inputs_attach(0, &keys); inputs_attach(1, &synth); poll(10); CHECK(inputs_count() == 2 && inputs_there(1), "%d inputs", inputs_count());
+    check_screen("inputs0"); resync();
+    press(SEQ_DEVICE_USB, 3, 45, 48, 52); CHECK(chord_is(""), "it gives none");
+
+    /* the second one gives chords */
+    tap(100, 180); CHECK(inputs_selected() == 1 && !inputs_at(1)->chords, "chosen"); tap(100, 180); SAYS("Oxygen Pro Mini gives the chords");
+    press(SEQ_DEVICE_USB, 4, 45, 48, 52, 43); CHECK(chord_is("Am7"), "Am7"); press(SEQ_DEVICE_DIN, 3, 41, 45, 48); CHECK(chord_is("Am7"), "not MIDI IN");
+    press(SEQ_DEVICE_USB, 3, 65, 69, 72); CHECK(chord_is("Am7"), "above the range");
+    poll(2500); check_screen("inputs1"); resync();
+    /* the range from the keys */
+    tap(48 + 88 * INPUTS_P_HIGH, 80); poll(10); SAYS("HIGH KEY of the chords: press a key of the MIDI keyboard"); press(SEQ_DEVICE_USB, 1, 59); CHECK(inputs_at(1)->high == 59 && inputs_at(1)->low == 0, "high %d", inputs_at(1)->high);
+    tap(48 + 88 * INPUTS_P_LOW, 80); poll(10); press(SEQ_DEVICE_USB, 1, 36); CHECK(inputs_at(1)->low == 36, "low %d", inputs_at(1)->low); CHECK(chord_is("Am7"), "a limit is no chord");
+    poll(400); check_screen("inputs2-pick"); resync();
+    /* the method from the list, by a long touch */
+    hold(100, 180, 700); up(); poll(10); check_screen("inputs3-list"); resync(); CHECK(ui_hit(100, 80, &arg) == UI_MENU_ITEM, "the list");
+    key(0x51, 0); key(0x28, 0); poll(10); CHECK(inputs_at(1)->method != CHORD_FINGERED, "method %d", inputs_at(1)->method);
+    ctl(CTL_KNOB, INPUTS_P_METHOD, -40); CHECK(inputs_at(1)->method == CHORD_FINGER_SINGLE, "knob"); ctl(CTL_KNOB, INPUTS_P_METHOD, 12); CHECK(inputs_at(1)->method == CHORD_ON_BASS, "on bass: %d", inputs_at(1)->method);
+    press(SEQ_DEVICE_USB, 3, 40, 48, 55); CHECK(chord_is("C/E"), "C/E");
+    tap(48 + 88 * INPUTS_P_KEYS, 80); CHECK(inputs_at(1)->plays, "%s", app_message()); tap(48 + 88 * INPUTS_P_KEYS, 80); CHECK(!inputs_at(1)->plays, "%s", app_message());
+    key(0x51, 0); key(0x52, 0); poll(10); CHECK(inputs_selected() == 0, "arrows");
+    /* seen on PLAY and elsewhere */
+    key(0x29, 0); poll(10); CHECK(ui_hit(100, 130, &arg) == UI_FILE, "Esc: FILES"); tap(48, 450); poll(2500); check_screen("inputs4-play"); resync(); tap(136, 450); poll(2500); check_screen("inputs5-sections"); resync();
+
+    /* the file; it is unplugged and comes back elsewhere */
+    poll(1500); CHECK(storage_exists("inputs.txt"), "saved");
+    inputs_detach(0); poll(10); CHECK(inputs_count() == 2 && !inputs_there(1), "away, kept");
+    app_init_song(mock_song(10)); run(20); CHECK(inputs_count() == 2 && inputs_at(1)->chords && inputs_at(1)->low == 36 && inputs_at(1)->high == 59 && inputs_at(1)->method == CHORD_ON_BASS, "read again");
+    CHECK(chord_is(""), "a new song has no chord");
+    keys.place = 5; inputs_attach(3, &keys); run(5); press(SEQ_DEVICE_USB + 3, 3, 40, 48, 55); CHECK(inputs_count() == 2 && chord_is("C/E"), "the same one");
+    tap(488, 450); tap(750, 230); poll(10); tap(100, 180); tap(100, 180); SAYS("Oxygen Pro Mini gives no chords"); CHECK(chord_is(""), "nobody gives chords: none");
+    ctl(CTL_KNOB, INPUTS_P_METHOD, -4); ctl(CTL_KNOB, INPUTS_P_METHOD, -4); ctl(CTL_KNOB, INPUTS_P_LOW, -40); ctl(CTL_KNOB, INPUTS_P_HIGH, -5); inputs_detach(3); poll(10); CHECK(inputs_count() == 1, "the usual settings are not kept: %d %d %d", inputs_count(), inputs_at(1)->method, inputs_at(1)->high);
+    storage_write("inputs.txt", (const uint8_t *)"K|a|b|1\r\nK|x|X|0|1|9|0|127|0\r\nK|y|Y|0|1|1|60|20|0\r\nzz\r\nK|z|Z|0|1|4|0|127|1", 74);
+    app_init_song(mock_song(10)); run(20); CHECK(inputs_count() == 2 && !strcmp(inputs_name(1), "Z"), "only what is right: %d", inputs_count());
+    /* more than there is room for, and any touches */
+    tap(488, 450); tap(750, 230);
+    for (int i = 0; i < 40; i++) { keys.pid = (uint16_t)(0x2000 + i); inputs_attach(i % 8, &keys); inputs_tap(inputs_count() - 1); inputs_tap(inputs_count() - 1); poll(5); if (i % 3) inputs_detach(i % 8); }
+    CHECK(inputs_count() == INPUTS_MAX, "%d inputs", inputs_count()); tap(750, 80); poll(2500); check_screen("inputs6-many"); resync();
+    for (int d = 0; d < 8; d++) inputs_detach(d);
+    for (int r = 0; r < 600; r++) {
+        int x = rand() % 800, y = 50 + rand() % 350;
+        if (rand() % 5 == 0) { hold(x, y, 700); up(); } else tap(x, y);
+        if (r % 7 == 0) press(SEQ_DEVICE_DIN, 3, 40 + rand() % 40, 40 + rand() % 40, 90);
+        poll(5);
+        if (ui_hit(100, 130, &arg) != UI_INPUT) { key(0x29, 0); tap(488, 450); tap(750, 230); }
+    }
+    check_screen("inputs7-random"); resync();
+    storage_remove("inputs.txt"); storage_remove("inputs.tmp");
+    card_state = STORAGE_NO_CARD; poll(300); app_init_song(mock_song(10)); run(20);
+}
+
 static int instrument(const char *name)
 {
     for (int r = 0; r < devices_count(); r++) if (strcmp(devices_name((uint8_t)devices_at(r)), name) == 0) return devices_at(r);
@@ -3409,6 +3495,7 @@ int main(int argc, char **argv)
     test_names();
     test_mixer();
     test_hands();
+    test_inputs();
     test_import();
     test_import_style();
     test_splash();

@@ -14,7 +14,7 @@ SeqH7/
                  project.c (format pliku projektu .sq7), smf.c (plik MIDI → utwór), sty.c (styl Yamahy → utwór), harmony.c (akordy i reguły zmiany nut), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
                  app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); import.c = pliki MIDI i style z karty i ekran IMPORT; gfx.c = prostokąty i tekst;
-                 devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; typing.c = wpisywanie nazw; splash.c = ekran startowy (splash_data.c z tools/splash2c.c); version.h = numer wersji; usb_in.c / usb_out.c = pakiety USB-MIDI;
+                 devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; inputs.c = ekran INPUTS: klawiatury i źródła akordów; typing.c = wpisywanie nazw; splash.c = ekran startowy (splash_data.c z tools/splash2c.c); version.h = numer wersji; usb_in.c / usb_out.c = pakiety USB-MIDI;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain) i MIDI IN, board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
@@ -590,7 +590,7 @@ Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7/projects`
 patterny, partie (port, kanał, INIT, transpozycja, mute), metrum, tempo, tryb zmiany i ustawienia metronomu.
 Foldery `projects`, `midi` i `ymstyle` powstają same po włożeniu karty. Projekty zapisane wcześniej wprost w `/seqh7` są wtedy przenoszone
 do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przenoszony dostaje numer. W `/seqh7` zostają listy `.ins`,
-`devices.txt`, `midimap.txt` i `last.txt`.
+`devices.txt`, `inputs.txt`, `midimap.txt` i `last.txt`.
 
 - **SAVE** (na każdym ekranie też Ctrl+S) zapisuje otwarty projekt; poprzednia wersja zostaje jako `.bak`.
 - **SAVE AS…** pyta o nazwę nowego projektu i podpowiada następny numer, np. „Bossa 02”; OK od razu ją przyjmuje. Zajętej nazwy nie
@@ -604,7 +604,7 @@ do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przen
   powstaje dopiero po SAVE i nigdy nie zastępuje innego. Działa też bez karty.
 - **IMPORT…** (też MENU na PLAY i FILES → „Import a MIDI file”, „Import a Yamaha style”) pokazuje zamiast projektów pliki MIDI,
   drugie naciśnięcie style Yamahy, trzecie wraca do projektów. Patrz niżej.
-- EXPORT oraz widoki METRONOME i MIDI/SYNC: „Coming soon”.
+- EXPORT oraz widok METRONOME: „Coming soon”.
 
 #### Import pliku MIDI
 
@@ -638,8 +638,8 @@ pliku MIDI, tylko SPLIT nie działa, bo podział jest w stylu.
   Głośność, panorama, reverb i chorus trafiają do INIT. Każda sekcja zaczyna się z ustawieniami, jakie ma w stylu.
 
 Pomijane: efekty i brzmienia z SysEx, One Touch Setting, Multi Pady i osobne reguły dla niskich i wysokich klawiszy (SFF2; brany jest
-środkowy zakres). Partie gitarowe idą za akordem jak zwykłe akordy. Brzmienia Mega Voice nie mają odpowiedników w GM. Wybór akordu z klawiatury
-jeszcze nie jest gotowy, więc na razie styl gra w swoim akordzie źródłowym.
+środkowy zakres). Partie gitarowe idą za akordem jak zwykłe akordy. Brzmienia Mega Voice nie mają odpowiedników w GM. Akord wybiera się z klawiatury,
+patrz „Ekran INPUTS”; bez akordu styl gra w swoim akordzie źródłowym.
 
 Po włączeniu otwiera się ostatnio używany projekt i czeka na start. Bez karty gra wbudowane demo.
 Wyjęcie karty nie przerywa grania. Nowa wersja powstaje obok starej (`.tmp`), jest odczytywana do sprawdzenia i dopiero
@@ -807,6 +807,33 @@ Partie nie grają wprost na portach, tylko na **instrumentach**. Dzięki temu pr
   „… takes no MIDI: NAK … ERR … HUB … STALL …” (liczniki od włączenia), a przy zalewie danych „… sends … messages a second”.
   nanoKONTROL nie jest wyjściem.
 - Klawisze: ↑ ↓ instrument, ← → strefa, `[` `]` pole, + − zmiana, Enter lista, Insert dodaje i Delete usuwa strefę.
+
+### Ekran INPUTS (zakładka SYSTEM): klawiatury i akordy
+
+Lista urządzeń, z których przychodzą nuty: MIDI IN (DIN) i każde urządzenie USB z wyjściem MIDI (bez nanoKONTROL). Każde może
+być **źródłem harmonii**: jego klawisze wybierają wtedy akord, za którym idą patterny.
+
+- **CHORDS**: włącza źródło; to samo robi drugie dotknięcie wiersza. Może ich być kilka, liczy się ostatni akord.
+- **LOW KEY, HIGH KEY**: klawisze, z których czytany jest akord (na początku C-1–F#3). Gdy pole jest wybrane (miga ramka), klawisz
+  naciśnięty na klawiaturze ustawia granicę.
+- **KEYS**: „silent” = klawisze akordu tylko wybierają akord, „play” = także grają i się nagrywają. Pozostałe klawisze zawsze grają.
+- **FINGERS** (przytrzymanie wiersza otwiera listę):
+
+| Sposób | Co nacisnąć |
+|---|---|
+| single | jeden klawisz = dur; z czarnym po lewej: moll; z białym po lewej: 7; z oboma: m7 |
+| fingered | wszystkie nuty akordu, w dowolnym przewrocie |
+| multi | jedno z tych dwóch |
+| on bass | jak fingered, najniższy klawisz to bas (E G C = C/E) |
+| full | akordy z całej klawiatury; ustaw zakres na całość i KEYS na „play” |
+
+Akord zostaje po puszczeniu klawiszy, aż przyjdzie następny. Zmienia się od razu, także w środku nuty. Jest szukany 8 ms po ostatnim
+naciśniętym klawiszu, bo palce nigdy nie trafiają równocześnie; puszczane klawisze liczą się tylko tuż po naciśnięciu innych (akordy
+łączone). Nazwa akordu jest na górnej belce, na PLAY też dużą czcionką, a na INPUTS na dole. Otwarcie projektu albo wyłączenie
+wszystkich źródeł kasuje akord. Za akordem idą tylko sekcje z włączoną harmonią; na razie mają ją style Yamahy z importu.
+
+Ustawienia są w `inputs.txt` na karcie, wspólne dla projektów. Urządzenie rozpoznawane jest jak w DEVICES; odłączone zostaje na liście,
+gdy ma inne ustawienia niż początkowe. Klawisze: ↑ ↓ wejście, ← → pole, + − zmiana, Enter lista. W symulatorze klawiatura z `--keys` to MIDI IN.
 
 ### M-Audio Oxygen Pro Mini
 
