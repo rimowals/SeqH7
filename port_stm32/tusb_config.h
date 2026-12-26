@@ -27,9 +27,9 @@
 #define CFG_TUH_MEM_ALIGN          __attribute__((aligned(4)))
 
 #define CFG_TUH_ENUMERATION_BUFSIZE 1024     /* a keyboard with 4 MIDI ports has long descriptors */
-#define CFG_TUH_HUB                3          /* one with 7 sockets often is two inside */
+#define CFG_TUH_HUB                6          /* one with 7 sockets often is two inside, a USB-C dock three */
 #define CFG_TUH_DEVICE_MAX         10         /* without the hubs */
-#define CFG_TUH_DWC2_ENDPOINT_MAX  56         /* 2 control + 2 or 3 more for each of them */
+#define CFG_TUH_DWC2_ENDPOINT_MAX  64         /* 2 control + 2 or 3 more for each of them */
 
 #define CFG_TUH_HID                4          /* interfaces: keyboard may have 2-3 */
 #define CFG_TUH_HID_EPIN_BUFSIZE   64

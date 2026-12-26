@@ -179,11 +179,9 @@ bool midih_xfer_cb(uint8_t dev_addr, uint8_t ep_addr, xfer_result_t result, uint
   } else if (ep_addr == ep_str_tx->ep_addr) {
     tuh_midi_tx_cb(idx, xferred_bytes);
 
-    if (0 == tu_edpt_stream_write_xfer(ep_str_tx)) {
-      // If there is no data left, a ZLP should be sent if
-      // xferred_bytes is multiple of EP size and not zero
-      tu_edpt_stream_write_zlp_if_needed(ep_str_tx, xferred_bytes);
-    }
+    // SeqH7: no empty packet after a full one: MIDI has no end to mark, computers send none, and a device with
+    // packets of 8 bytes (Ketron SD1000) would get one after every second note
+    (void) tu_edpt_stream_write_xfer(ep_str_tx);
   }
 
   return true;

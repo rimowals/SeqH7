@@ -57,7 +57,7 @@ typedef struct {
   TUH_EPBUF_DEF(ctrl_buf, CFG_TUH_HUB_BUFSIZE);
 } hub_epbuf_t;
 
-static tuh_xfer_cb_t user_complete_cb = NULL;
+static tuh_xfer_cb_t user_complete_cb[CFG_TUH_HUB]; // SeqH7: one for each hub, two of them can ask at the same time
 static hub_interface_t hub_itfs[CFG_TUH_HUB];
 CFG_TUH_MEM_SECTION static hub_epbuf_t hub_epbufs[CFG_TUH_HUB];
 
@@ -154,8 +154,9 @@ static void port_get_status_complete (tuh_xfer_t* xfer) {
     p_hub->port_status = *((const hub_port_status_response_t *) (uintptr_t) xfer->buffer);
   }
 
-  xfer->complete_cb = user_complete_cb;
-  user_complete_cb = NULL;
+  tuh_xfer_cb_t* user_cb = &user_complete_cb[xfer->daddr-1-CFG_TUH_DEVICE_MAX];
+  xfer->complete_cb = *user_cb;
+  *user_cb = NULL;
   if (xfer->complete_cb) {
     xfer->complete_cb(xfer);
   }
@@ -189,9 +190,9 @@ bool hub_port_get_status(uint8_t hub_addr, uint8_t hub_port, void* resp,
     hub_epbuf_t* p_epbuf = get_hub_epbuf(hub_addr);
     xfer.complete_cb = port_get_status_complete;
     xfer.buffer = p_epbuf->ctrl_buf;
-    user_complete_cb = complete_cb;
+    user_complete_cb[hub_addr-1-CFG_TUH_DEVICE_MAX] = complete_cb;
   } else {
-    user_complete_cb = NULL;
+    user_complete_cb[hub_addr-1-CFG_TUH_DEVICE_MAX] = NULL;
   }
 
   TU_LOG_DRV("HUB Get Port Status: addr = %u port = %u\r\n", hub_addr, hub_port);
