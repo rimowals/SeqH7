@@ -14,6 +14,8 @@
 #define JOIN_MS      1000u          /* turns of one knob within this time are one undo step */
 #define NEW_BARS     4u             /* length of a new pattern */
 
+const char *const sections_type_name[SEQ_TYPES] = { "section", "intro", "ending", "fill" };
+
 static uint8_t sel;                 /* section, index in the song */
 static uint8_t sel_part;            /* 0..31 */
 static bool    on_name;             /* the cursor is on the section's name, not on a pattern */
@@ -38,6 +40,7 @@ static int row_of(uint8_t section)
 }
 
 static const char *name(void) { return seq_section_name(app_song(), sel); }
+static bool is_intro(void) { return seq_section_type(app_song(), sel) == SEQ_TYPE_INTRO; }
 
 void sections_reset(void)
 {
@@ -335,7 +338,7 @@ void sections_param(int p)
     case UI_P_HOTKEY: app_say("The F key follows POSITION"); break;
     case UI_P_LENGTH: app_say("LENGTH: drag up or down to change it"); break;
     case UI_P_POSITION: app_say("POSITION: drag up or down to move the section"); break;
-    case UI_P_FILL:   app_say("FILL: hold to choose from a list, or drag up or down"); break;
+    case UI_P_FILL:   app_say(is_intro() ? "NEXT after the intro: hold to choose from a list, or drag up or down" : "FILL: hold to choose from a list, or drag up or down"); break;
     case UI_P_TYPE:   app_say("TYPE: hold to choose from a list, or drag up or down"); break;
     default: break;
     }
@@ -358,9 +361,43 @@ static void change_length(int d)
     app_say("%s: %d bar%s", name(), bars, bars == 1 ? "" : "s");
 }
 
+/* ---- what comes after an intro ---- */
+
+/* the i-th of the sections it can be, SEQ_NONE = no more */
+static uint8_t follower(int i)
+{
+    const seq_song_t *s = app_song();
+    for (uint8_t k = 0; k < seq_slot_count(s); k++) {
+        uint8_t t = seq_slot_section(s, k);
+        if (t != sel && i-- == 0) return t;
+    }
+    return SEQ_NONE;
+}
+
+static void set_next(uint8_t t)
+{
+    if (t != app_song()->sections[sel].next) {
+        if (!edit_set_next(sel, t)) { failed("NEXT"); return; }
+        app_edited();
+    }
+    app_say(t == SEQ_NONE ? "After %s: %s, found by the name" : "After %s: %s", name(), seq_section_name(app_song(), seq_section_next(app_song(), sel)));
+}
+
+static void change_next(int d)
+{
+    const seq_song_t *s = app_song();
+    int n = seq_slot_count(s) - 1, was = -1;
+    for (int i = 0; i < n; i++) if (follower(i) == s->sections[sel].next) was = i;
+    int now = was + d;
+    if (now < -1) now = -1;
+    if (now >= n) now = n - 1;
+    set_next(now < 0 ? SEQ_NONE : follower(now));
+}
+
 static void change_fill(int d)
 {
     const seq_song_t *s = app_song();
+    if (is_intro()) { change_next(d); return; }
     if (seq_section_is_fill(s, sel)) { app_say("A fill has no fill of its own"); return; }
     int first = seq_slot_count(s), n = s->section_count - first, was = -1;
     if (n == 0) { app_say("There are no fills yet: MENU, New fill"); return; }
@@ -393,14 +430,17 @@ static void change_position(int d)
     app_say("%s: position %d", name(), now - from + 1);
 }
 
-static void change_type(int d)
+static void set_type(int type)
 {
-    bool is = seq_section_is_fill(app_song(), sel), want = d > 0;
-    if (is != want) {
-        if (!edit_set_is_fill(sel, want)) { failed("TYPE"); return; }
+    if (type < 0) type = 0;
+    if (type >= SEQ_TYPES) type = SEQ_TYPES - 1;
+    if (type != (int)seq_section_type(app_song(), sel)) {
+        if (!edit_set_type(sel, (seq_type_t)type)) { failed("TYPE"); return; }
         app_edited();
     }
-    app_say("%s: %s", name(), want ? "fill" : "section");
+    if (type == SEQ_TYPE_INTRO)       app_say("%s: intro, once, then %s", name(), seq_section_name(app_song(), seq_section_next(app_song(), sel)));
+    else if (type == SEQ_TYPE_ENDING) app_say("%s: ending, once, then stop", name());
+    else                              app_say("%s: %s", name(), sections_type_name[type]);
 }
 
 /* ---- harmony ---- */
@@ -473,16 +513,17 @@ void sections_rename(void)
     typing_open(seq_section_is_fill(app_song(), sel) ? "Name of the fill" : "Name of the section", name(), EDIT_NAME_BYTES, rename_to);
 }
 
-/* NAME: usual ones. TYPE: section, fill. FILL: none, every fill, a new one. */
+/* NAME: usual ones. TYPE: section, intro, ending, fill. FILL: none, every fill, a new one; of an intro what comes after it. */
 int sections_choices(int p)
 {
     const seq_song_t *s = app_song();
     if (p == UI_P_NAME) return (int)(sizeof names / sizeof names[0]);
-    if (p == UI_P_TYPE) return 2;
+    if (p == UI_P_TYPE) return SEQ_TYPES;
     if (p == UI_P_HARMONY) return 5;
     if (p == UI_P_CHORD) return (int)CHORD_TYPES + 1;
     if (p != UI_P_FILL) return 0;
     if (seq_section_is_fill(s, sel)) { app_say("A fill has no fill of its own"); return 0; }
+    if (is_intro()) return seq_slot_count(s);           /* by itself, then all but this one */
     return s->section_count - seq_slot_count(s) + 2;
 }
 
@@ -498,9 +539,9 @@ void sections_choice(int p, int i, ui_menu_item_t *item)
         return;
     }
     if (p == UI_P_TYPE) {
-        item->name = i ? "fill" : "section";
-        item->now = is == (i == 1);
-        item->off = !item->now && (i ? sec->fill != SEQ_NONE || seq_slot_count(s) < 2u : used_as_fill(sel));
+        item->name = sections_type_name[i];
+        item->now = (int)seq_section_type(s, sel) == i;
+        item->off = !item->now && (i == SEQ_TYPE_FILL ? sec->fill != SEQ_NONE || seq_slot_count(s) < 2u : is && used_as_fill(sel));
         return;
     }
     if (p == UI_P_HARMONY) {
@@ -525,6 +566,12 @@ void sections_choice(int p, int i, ui_menu_item_t *item)
         snprintf(text[i % (int)UI_MENU_MAX], sizeof text[0], "%s", chord_name(&c, b));
         return;
     }
+    if (is_intro()) {
+        uint8_t t = i ? follower(i - 1) : SEQ_NONE;
+        item->name = i ? seq_section_name(s, t) : "by the name";
+        item->now = sec->next == t;
+        return;
+    }
     if (i == 0) {
         item->name = "none";
         item->now = sec->fill == SEQ_NONE;
@@ -547,7 +594,7 @@ void sections_choose(int p, int i)
         typed_for = sel;
         rename_to(names[i]);
     } else if (p == UI_P_TYPE) {
-        change_type(i ? 1 : -1);
+        set_type(i);
     } else if (p == UI_P_HARMONY) {
         set_harmony(i < 3 ? sel : SEQ_NONE, i < 3 ? i : i == 3 ? SEQ_HARMONY_ON : SEQ_HARMONY_OFF);
     } else if (p == UI_P_CHORD) {
@@ -555,6 +602,8 @@ void sections_choose(int p, int i)
         if (i > 0)                         set_chord(c.root, i - 1);
         else if (seq_engine_chord(&c))     set_chord(c.root, c.type);
         else                               app_say("No chord is played: SYSTEM / INPUTS chooses the keyboard");
+    } else if (is_intro()) {
+        set_next(i ? follower(i - 1) : SEQ_NONE);
     } else if (i > 0 && i == sections_choices(p) - 1) {
         uint8_t f = edit_new_fill(sel);
         if (f == SEQ_NONE) { failed("New fill"); return; }
@@ -580,7 +629,7 @@ void sections_choose(int p, int i)
 const char *sections_choice_title(int p)
 {
     static char t[EDIT_NAME_BYTES + 12u];
-    snprintf(t, sizeof t, "%s of %s", p == UI_P_NAME ? "NAME" : p == UI_P_TYPE ? "TYPE" : p == UI_P_HARMONY ? "HARMONY" : p == UI_P_CHORD ? "CHORD" : "FILL", name());
+    snprintf(t, sizeof t, "%s of %s", p == UI_P_NAME ? "NAME" : p == UI_P_TYPE ? "TYPE" : p == UI_P_HARMONY ? "HARMONY" : p == UI_P_CHORD ? "CHORD" : is_intro() ? "NEXT" : "FILL", name());
     return t;
 }
 
@@ -616,7 +665,7 @@ void sections_change(int p, int steps, value_source_t from)
         break;
     }
     case UI_P_CHORD:    set_chord(((the_chord().root + d) % 12 + 12) % 12, the_chord().type); break;
-    default:            change_type(d); break;
+    default:            set_type((int)seq_section_type(app_song(), sel) + d); break;
     }
     edit_join(false);
     if (app_song() != before) {

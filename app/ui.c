@@ -8,6 +8,7 @@
  * bookkeeping: a buffer catches up with the changes it missed.
  */
 #include "ui.h"
+#include "sections.h"
 #include "sounds.h"
 #include "devices.h"
 #include "hands.h"
@@ -111,7 +112,7 @@ static void z_project(int arg)
     gfx_text(364, 6, 24, !m->st.running ? C_WHITE : m->st.in_fill ? C_VIOLET : C_GREEN, GFX_LEFT, 13,
              seq_section_name(m->song, m->st.section));
     if (!m->has_change) {
-        gfx_text(364, 30, 16, C_DIM, GFX_LEFT, 20, m->st.running ? "playing" : "stopped");
+        gfx_text(364, 30, 16, C_DIM, GFX_LEFT, 20, !m->st.running ? "stopped" : m->song->sections[m->st.section].kind == SEQ_TYPE_ENDING && !m->st.chain ? "then stop" : "playing");
         chord_name_right();
         return;
     }
@@ -285,7 +286,8 @@ static void z_section(int i)
     else                    gfx_text(x + 42, y + 21, 16, lit ? C_BLACK : C_WHITE, GFX_CENTER, 10, name);
     snprintf(b, sizeof b, "%u bar", sec->bars);
     gfx_text(x + 80, y + 42, 16, lit ? C_BLACK : C_DIM, GFX_RIGHT, 0, b);
-    if (sec->fill != SEQ_NONE) gfx_text(x + 4, y + 42, 16, lit ? C_BLACK : C_VIOLET, GFX_LEFT, 0, "F");
+    if (sec->kind != SEQ_TYPE_SECTION) gfx_text(x + 4, y + 42, 16, lit ? C_BLACK : C_DIM, GFX_LEFT, 0, sec->kind == SEQ_TYPE_INTRO ? "→" : "END");
+    else if (sec->fill != SEQ_NONE)    gfx_text(x + 4, y + 42, 16, lit ? C_BLACK : C_VIOLET, GFX_LEFT, 0, "F");
 }
 
 static void z_section_bank(int arg)
@@ -738,7 +740,7 @@ static void z_param(int i)
     switch (i) {
     case UI_P_NAME:     snprintf(b, sizeof b, "%s", seq_section_name(m->song, s)); break;
     case UI_P_LENGTH:   snprintf(b, sizeof b, "%u bar", sec->bars); break;
-    case UI_P_FILL:     snprintf(b, sizeof b, "%s", fill ? "—" : sec->fill == SEQ_NONE ? "none" : seq_section_name(m->song, sec->fill)); break;
+    case UI_P_FILL:     snprintf(b, sizeof b, "%s", sec->kind == SEQ_TYPE_INTRO ? seq_section_name(m->song, seq_section_next(m->song, s)) : fill ? "—" : sec->fill == SEQ_NONE ? "none" : seq_section_name(m->song, sec->fill)); break;
     case UI_P_HARMONY:  snprintf(b, sizeof b, "%s", sec->harmony == SEQ_HARMONY_OFF ? "off" : sec->harmony == SEQ_HARMONY_ROOT ? "root" : "on"); dim = sec->harmony == SEQ_HARMONY_OFF; break;
     case UI_P_CHORD: {
         static const seq_rule_t none = { 0 };
@@ -749,7 +751,7 @@ static void z_param(int i)
         break;
     }
     case UI_P_POSITION: snprintf(b, sizeof b, "%d", fill ? sel_row - slots + 1 : sel_row + 1); break;
-    case UI_P_TYPE:     snprintf(b, sizeof b, "%s", fill ? "fill" : "section"); break;
+    case UI_P_TYPE:     snprintf(b, sizeof b, "%s", sections_type_name[seq_section_type(m->song, s)]); break;
     default:
         dim = true;
         if (fill)             snprintf(b, sizeof b, "—");
@@ -758,7 +760,7 @@ static void z_param(int i)
         break;
     }
     bool on = i == m->param;
-    param_color(i, label[i], b, i != UI_P_TYPE && gfx_len(b) <= 6, on ? C_CYAN : C_PANEL2, on ? C_BLACK : dim ? C_DIM : C_WHITE);
+    param_color(i, i == UI_P_FILL && sec->kind == SEQ_TYPE_INTRO ? "NEXT" : label[i], b, i != UI_P_TYPE && gfx_len(b) <= 6, on ? C_CYAN : C_PANEL2, on ? C_BLACK : dim ? C_DIM : C_WHITE);
 }
 
 static void z_corner(int arg)
@@ -865,6 +867,8 @@ static void section_name_cell(int y, int i)
     gfx_text(713, y + 5, 16, fg, GFX_LEFT, 9, b);
     snprintf(b, sizeof b, "%u bar", m->song->sections[s].bars);
     gfx_text(786, y + 27, 16, bg != C_PANEL1 ? C_BLACK : C_DIM, GFX_RIGHT, 0, b);
+    uint8_t kind = m->song->sections[s].kind;
+    if (kind != SEQ_TYPE_SECTION && !(sel && m->on_name && !m->on_bar && playing)) gfx_text(713, y + 27, 16, bg != C_PANEL1 ? C_BLACK : C_DIM, GFX_LEFT, 0, kind == SEQ_TYPE_INTRO ? "→" : "END");
     if (sel && m->on_name && !m->on_bar && playing) gfx_play(713, y + 27, 14, C_BLACK);       /* the cyan hides the green */
 }
 

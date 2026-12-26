@@ -230,11 +230,17 @@ usunąć sekcji, która gra albo czeka. Zmiany zapisuje dopiero SAVE.
 - **Wybór i otwieranie:** pierwsze dotknięcie wybiera, drugie otwiera. Puste pole dostaje pattern 4 takty bez nut,
   nazwa sekcji otwiera warstwę z wszystkimi 32 partiami tej sekcji i przyciskami START, DUPLICATE, CLEAR, DELETE.
 - **Pola u góry** dotyczą wybranej sekcji: LENGTH 1–64 takty, FILL, POSITION (kolejność, a więc też klawisz F),
-  TYPE (sekcja / fill). Zmienia się je przeciąganiem palca (8 px = 1 takt, listy 3 razy wolniej), klawiszami
+  TYPE (section / intro / ending / fill). Zmienia się je przeciąganiem palca (8 px = 1 takt, listy 3 razy wolniej), klawiszami
   `[` `]` (które pole) i `+` `−`, albo pokrętłami 1–8 (listy: 4 kroki = 1 pozycja).
-  Przytrzymanie **TYPE** albo **FILL** otwiera listę wartości: section / fill albo none, wszystkie fille i „+ New fill”
+  Przytrzymanie **TYPE** albo **FILL** otwiera listę wartości: section / intro / ending / fill albo none, wszystkie fille i „+ New fill”
   (nowy, pusty fill od razu przypisany do sekcji). Obecna wartość ma dopisek „now”, niedostępna jest przygaszona
   i po wybraniu mówi, dlaczego.
+- **Intro** (TYPE = intro, znak →) gra raz i przechodzi do następnej sekcji bez jej filla. Pole FILL ma wtedy nazwę **NEXT**: „by the name”
+  łączy sekcje o tej samej ostatniej literze (Intro A → Main A), a gdy takiej nie ma, bierze następną zwykłą sekcję; z listy można
+  wybrać inną. PLAY pokazuje, co przyjdzie i za ile. Sekcja wybrana podczas intro czeka do jego końca, też bez filla.
+- **Ending** (TYPE = ending, znak END) gra raz i zatrzymuje sekwencer. Następny PLAY zaczyna od sekcji, która grała przed nim. Sekcja
+  wybrana podczas endingu wchodzi jak zwykle i nic się nie zatrzymuje.
+- Podczas nagrywania patternu intro i ending się powtarzają, a w chain o kolejności, powtórzeniach i końcu decydują kroki chain.
 - **MENU** (też przytrzymanie pola): nowa sekcja, nowy fill, duplikat, start, czyszczenie, usuwanie, kopiowanie
   i wklejanie patternu, Redo, PANIC.
 - **Pasek CHAIN** pod tabelą to 8 kroków tej samej kolejności co w SONG. „+” dopisuje na końcu sekcję wybraną w tabeli,
@@ -693,7 +699,7 @@ Style (`.sty`, także `.prs`, `.sst`, `.pcs`, `.bcs`, `.fps`; formaty SFF1 i SFF
 pliku MIDI, tylko SPLIT nie działa, bo podział jest w stylu.
 
 - **Sekcje**: Main, Intro, Ending i Fill In. „Fill In AA” staje się fillem sekcji „Main A” itd.; pozostałe filly (np. „Fill In BA”)
-  są osobnymi sekcjami. CHAIN jest pusty, PLAY na ekranie PLAY albo SECTIONS gra „Main A”.
+  są osobnymi sekcjami. Intro przechodzi samo do Main o tej samej literze, Ending zatrzymuje sekwencer. CHAIN jest pusty, PLAY na ekranie PLAY albo SECTIONS gra „Main A”.
 - **Partie**: po jednej na kanał stylu, z nazwą tego, co grają (Rhythm 1, Rhythm 2, Bass, Chord 1, Chord 2, Pad, Phrase 1, Phrase 2).
   Styl może mieć osobne wersje partii dla różnych akordów: są to wtedy osobne partie i każda odzywa się tylko pod swoimi akordami.
 - **Reguły harmonii** pochodzą z bloku CASM: akord źródłowy, sposób zmiany nut, najwyższy akord, zakres klawiszy i co robić z nutą, która

@@ -125,6 +125,7 @@ static volatile uint8_t  start_section;       /* used by the next start */
 static volatile uint8_t  pending = SEQ_NONE;
 static volatile bool     in_fill;
 static volatile uint8_t  fill_target;
+static uint8_t           came_from = SEQ_NONE;      /* the section before an ending: it is the one to start with after it */
 static volatile bool     chain_on, chain_started;    /* started: the section of chain_step plays */
 static volatile uint8_t  chain_step, chain_pass;     /* pass: 1.. repeats of the step */
 static volatile bool     chain_gone;          /* the playing step was deleted, chain_step comes next (may be the count) */
@@ -457,10 +458,19 @@ static void enter_section(uint8_t s)
     for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) ev_idx[p] = note_idx[p] = 0u;
 }
 
+/* The section plays once and does not repeat: intro and ending. While it is recorded it repeats, and the
+ * chain counts its own repeats. */
+static bool plays_once(uint8_t kind)
+{
+    return !in_fill && song->sections[cur].kind == kind && !(rec.on && cur == rec.section);
+}
+
 /* Called when the requested section `t` becomes current. */
 static void switch_to(uint8_t t)
 {
     uint8_t f = song->sections[t].fill;
+    if (song->sections[cur].kind == SEQ_TYPE_INTRO) f = SEQ_NONE;       /* an intro leads into it without a fill */
+    if (song->sections[cur].kind != SEQ_TYPE_ENDING && !in_fill) came_from = cur;
     if (f != SEQ_NONE) {
         in_fill = true;
         fill_target = t;
@@ -573,6 +583,7 @@ static void take_song(void)
     }
     cur = now;
     rec.section = moved(rec.section);
+    came_from = moved(came_from);
     if (rec.part < SEQ_MAX_PARTS) rec.part = new_parts[rec.part];
     start_section = moved(start_section);
     if (start_section >= song->section_count) start_section = now;
@@ -632,7 +643,7 @@ static void take_request(void)
 
 static void section_boundary(void)
 {
-    if (in_fill || pending == SEQ_NONE) return;
+    if (in_fill || pending == SEQ_NONE || plays_once(SEQ_TYPE_INTRO)) return;      /* an intro plays to its end */
     bool at = (switch_mode == SEQ_SWITCH_END) ? (sec_pos == 0u) : (sec_pos % bar_len == 0u);
     if (at) {
         uint8_t t = pending;
@@ -1374,6 +1385,7 @@ static void stop_now(void)
     flush_note_offs();
     clock_stop();
     start_section = in_fill ? fill_target : cur;
+    if (song->sections[start_section].kind == SEQ_TYPE_ENDING && came_from < song->section_count) start_section = came_from;
     if (pending != SEQ_NONE) start_section = pending;
     pending = SEQ_NONE;
     in_fill = false;
@@ -1409,6 +1421,7 @@ static void begin(void)
     req_section_seen = req_section_seq;       /* drop stale requests */
     pending = SEQ_NONE;
     in_fill = false;
+    came_from = SEQ_NONE;
     enter_section(start_section);
     clock_start();
     running = true;
@@ -1501,6 +1514,17 @@ uint32_t seq_engine_tick(void)
                 }
             } else if (chain_on && chain_started && pending == SEQ_NONE) {
                 chain_next();
+            } else if (plays_once(SEQ_TYPE_INTRO)) {
+                uint8_t t = pending != SEQ_NONE ? pending : seq_section_next(song, cur);
+                pending = SEQ_NONE;
+                switch_to(t);
+                if (chain_on && !chain_started) {
+                    chain_started = true;
+                    tempo_check = 2u;
+                }
+            } else if (plays_once(SEQ_TYPE_ENDING) && pending == SEQ_NONE) {
+                sec_pos = 0u;
+                stop_now();
             } else {
                 sec_pos = 0u;
             }
@@ -1561,6 +1585,9 @@ static bool change_info(const seq_status_t *st, uint8_t target, seq_change_t *c)
     if (st->in_fill) {
         wait = st->section_len - st->section_pos;
         c->target_pos = st->position + wait;
+    } else if (plays_once(SEQ_TYPE_INTRO)) {
+        wait = st->section_len - st->section_pos;
+        c->target_pos = st->position + wait;
     } else {
         uint32_t grid = switch_mode == SEQ_SWITCH_END ? st->section_len : st->bar_len;
         wait = (grid - st->section_pos % grid) % grid;
@@ -1579,6 +1606,7 @@ bool seq_engine_change(seq_change_t *c)
     seq_status_t st;
     seq_engine_status(&st);
     if (st.in_fill) return change_info(&st, st.fill_target, c);
+    if (st.pending == SEQ_NONE && st.running && !st.chain && plays_once(SEQ_TYPE_INTRO)) return change_info(&st, seq_section_next(song, st.section), c);
     return st.pending != SEQ_NONE && change_info(&st, st.pending, c);
 }
 

@@ -2133,6 +2133,98 @@ static void test_clock_join(void)
     midi_out_connect(2, false);
 }
 
+/* ---- intro and ending ---- */
+
+#define PLAYS(s, f) do { seq_engine_status(&st); CHECK(st.running && st.section == (s) && st.in_fill == (f), "plays %u%s%s, not %u", st.section, st.in_fill ? " (fill)" : "", st.running ? "" : " (stopped)", s); } while (0)
+
+static void test_intro_ending(void)
+{
+    /* 0 Main A (fill 5), 1 Main B (fill 6), 2 Intro A, 3 Intro B, 4 Ending A, 5, 6 fills */
+    static const char *const names[7] = { "Main A", "Main B", "Intro A", "Intro B", "Ending A", "Fill In AA", "Fill In BB" };
+    static const seq_event_t ev[1] = { { 0, 5 * BAR, 0x90, 60, 90 } };
+    static const seq_clip_t clip = { ev, 1, 2 * BAR };
+    static seq_section_t sec[7];
+    static seq_song_t g;
+    seq_status_t st;
+    seq_change_t ch;
+    void *m = malloc(edit_memory_size());
+    memset(&g, 0, sizeof g); memset(sec, 0, sizeof sec);
+    for (int s = 0; s < 7; s++) { sec[s].name = names[s]; sec[s].bars = s < 5 ? 2 : 1; sec[s].fill = SEQ_NONE; sec[s].is_fill = s > 4; sec[s].pattern[0] = &clip; }
+    sec[0].fill = 5; sec[1].fill = 6;
+    sec[2].kind = sec[3].kind = SEQ_TYPE_INTRO; sec[2].next = sec[3].next = SEQ_NONE; sec[4].kind = SEQ_TYPE_ENDING;
+    g.sections = sec; g.section_count = 7; g.meter_num = g.meter_den = 4; g.part_count = 1;
+    CHECK(seq_song_validate(&g, NULL) == SEQ_OK && seq_section_next(&g, 2) == 0 && seq_section_next(&g, 3) == 1, "by the letter");
+
+    /* an intro once, then its Main without the fill */
+    reset(&g); seq_engine_request_section(3); seq_engine_request_start(); run(BAR);
+    PLAYS(3, false); CHECK(seq_engine_change(&ch) && ch.target == 1 && ch.fill == SEQ_NONE && ch.target_pos == 2 * BAR, "it says what comes: %u", ch.target);
+    run(BAR - 1); PLAYS(3, false); run(1); PLAYS(1, false); run(4 * BAR); PLAYS(1, false);
+    stop();
+    /* another one is chosen: it waits for the end, no fill; the last choice counts; a cancel: its own again */
+    reset(&g); seq_engine_request_section(3); seq_engine_request_start(); run(10);
+    seq_engine_request_section(1); run(2); seq_engine_request_section(0); run(2);
+    CHECK(seq_engine_change(&ch) && ch.target == 0 && ch.fill == SEQ_NONE && ch.target_pos == 2 * BAR, "chosen"); run(BAR); PLAYS(3, false); run(BAR - 15); PLAYS(3, false); run(1); PLAYS(0, false); run(1);
+    seq_engine_request_section(1); run(BAR + 1); PLAYS(6, true); stop();                 /* from a Main with the fill as always */
+    reset(&g); seq_engine_request_section(2); seq_engine_request_start(); run(10); seq_engine_request_section(1); run(5); seq_engine_cancel_request(); run(2 * BAR); PLAYS(0, false); stop();
+    /* from intro to intro and to the ending; a fill asked for in an intro */
+    reset(&g); seq_engine_request_section(2); seq_engine_request_start(); run(10); seq_engine_request_fill(); run(BAR); PLAYS(2, false); seq_engine_request_section(3); run(BAR); PLAYS(3, false);
+    seq_engine_request_section(4); run(2 * BAR); PLAYS(4, false);
+    run(2 * BAR); seq_engine_status(&st); CHECK(!st.running && st.section == 3, "stopped, next time from %u", st.section); stop();
+
+    /* the ending stops by itself, all notes off, Stop is sent; the next start is the Main before it */
+    reset(&g); seq_engine_request_start(); run(10); seq_engine_request_section(4); run(BAR); PLAYS(4, false); run(2 * BAR - 11); PLAYS(4, false);
+    run(1); seq_engine_status(&st); CHECK(!st.running && st.section == 0 && !st.in_fill, "after the ending: %d %u", st.running, st.section);
+    int a, b, c; uint32_t at; parse(0, &a, &b, &c); CHECK(b == 1 && c == 1, "%d starts, %d stops", b, c); CHECK(clock_bytes(0, 0, 0xFC, &at) == 1, "Stop");
+    run(BAR); seq_engine_request_start(); run(2); PLAYS(0, false);
+    /* another section is chosen while the ending plays: it goes on */
+    seq_engine_request_section(4); run(BAR); PLAYS(4, false); seq_engine_request_section(1); run(BAR); PLAYS(6, true); run(BAR); PLAYS(1, false); stop();
+    /* chosen in its last ticks */
+    reset(&g); seq_engine_request_section(4); seq_engine_request_start(); run(2 * BAR - 1); seq_engine_request_section(0); run(3); PLAYS(5, true); stop();
+    /* recording repeats both */
+    reset(&g); seq_engine_request_section(4); seq_engine_record(4, 0, 2 * BAR, false, 0, 0); seq_engine_request_start(); run(5 * BAR); PLAYS(4, false); seq_engine_record_off(); stop();
+
+    /* the chain: its order and its repeats */
+    edit_init(m); edit_load(&g);
+    CHECK(edit_chain_insert(0, 2, 2) && edit_chain_insert(1, 1, 1) && edit_chain_insert(2, 4, 1) && edit_chain_insert(3, 0, 1), "chain");
+    reset(edit_song()); seq_engine_chain(0); seq_engine_request_start(); run(3 * BAR); PLAYS(2, false); run(BAR + 1); PLAYS(1, false); run(3 * BAR); PLAYS(4, false); run(BAR); PLAYS(5, true); stop();
+
+    /* edits */
+    CHECK(edit_set_next(2, 1) && seq_section_next(edit_song(), 2) == 1 && !edit_set_next(2, 5) && !edit_set_next(2, 2) && !edit_set_next(0, 1), "NEXT");
+    CHECK(edit_move(1, 0) && seq_section_next(edit_song(), 2) == 0 && !strcmp(seq_section_name(edit_song(), 0), "Main B"), "it moves along");
+    CHECK(edit_undo(-1) && !edit_set_fill(2, 5) && edit_set_type(0, SEQ_TYPE_INTRO) && edit_song()->sections[0].fill == SEQ_NONE && edit_undo(-1), "an intro has no fill");
+    static uint8_t buf[60000];
+    static const project_settings_t set = { .tempo_x100 = 12000u };
+    size_t size = project_write(edit_song(), &set, buf, sizeof buf);
+    project_pool_t *pool = malloc(sizeof *pool);
+    project_settings_t back;
+    CHECK(size && project_read(buf, size, pool, &back) == PROJECT_OK && pool->song.sections[2].kind == SEQ_TYPE_INTRO && pool->song.sections[2].next == 1 && pool->song.sections[4].kind == SEQ_TYPE_ENDING && pool->song.sections[3].next == SEQ_NONE, "read back");
+    free(pool);
+    edit_load(&g);
+    CHECK(edit_set_next(2, 1) && edit_delete(1) && edit_song()->sections[1].next == SEQ_NONE && seq_section_next(edit_song(), 1) == 0 && seq_section_next(edit_song(), 2) == 0, "it is gone: the next plain one");
+    CHECK(edit_undo(-1) && edit_set_fill(1, SEQ_NONE) && edit_set_type(1, SEQ_TYPE_FILL) && edit_song()->sections[2].next == SEQ_NONE && seq_song_validate(edit_song(), NULL) == SEQ_OK, "it is a fill now");
+    CHECK(edit_set_type(1, SEQ_TYPE_ENDING) && edit_song()->sections[1].kind == SEQ_TYPE_ENDING && !edit_song()->sections[1].is_fill, "and an ending");
+    /* any requests, stops and edits: it never hangs, the song is right */
+    reset(edit_song()); seq_engine_request_start();
+    for (int i = 0; i < 6000; i++) {
+        int r = rand() % 12;
+        if (r < 5) seq_engine_request_section((uint8_t)(rand() % edit_song()->section_count));
+        else if (r == 5) seq_engine_request_fill();
+        else if (r == 6) seq_engine_cancel_request();
+        else if (r == 7) seq_engine_request_start();
+        else {
+            if (r == 8) (void)edit_set_type((uint8_t)(rand() % 7), (seq_type_t)(rand() % SEQ_TYPES));
+            else if (r == 9) (void)edit_set_next((uint8_t)(rand() % 7), (uint8_t)(rand() % 8 ? rand() % 7 : SEQ_NONE));
+            else if (r == 10) (void)edit_set_fill((uint8_t)(rand() % 7), (uint8_t)(rand() % 3 ? rand() % 7 : SEQ_NONE));
+            CHECK(seq_song_validate(edit_song(), NULL) == SEQ_OK, "right after %d", r);
+            tempo_edit();
+        }
+        run((uint32_t)(rand() % 500));
+        seq_engine_status(&st);
+        if (st.section >= 7) { CHECK(0, "section %u", st.section); break; }
+    }
+    stop(); seq_engine_init(); free(m);
+}
+
 /* ---- the chords of the chain ---- */
 
 static bool track_chord(const char *want)
@@ -2251,6 +2343,7 @@ int main(void)
     test_tempo_changes();
     test_init_changes();
     test_chord_track();
+    test_intro_ending();
     printf(failures ? "%d FAILURE(S)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }

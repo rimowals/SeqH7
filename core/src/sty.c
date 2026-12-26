@@ -412,6 +412,8 @@ smf_err_t sty_build(smf_t *s, const sty_t *y, const sty_options_t *o, project_po
         sec->bars = (uint8_t)bars;
         sec->fill = SEQ_NONE;
         sec->is_fill = q->kind == STY_FILL;
+        sec->kind = q->kind == STY_INTRO ? SEQ_TYPE_INTRO : q->kind == STY_ENDING ? SEQ_TYPE_ENDING : SEQ_TYPE_SECTION;
+        sec->next = SEQ_NONE;                                   /* "Intro A" finds "Main A" */
         sec->harmony = SEQ_HARMONY_ON;
         for (uint8_t p = 0; p < g->part_count; p++) {
             const sty_cell_t *c = &y->cell[i][s->part[from[p]].channel];
