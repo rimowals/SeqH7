@@ -206,6 +206,7 @@ bool app_sections_free(const uint8_t *map, const char *what)
 void app_send_levels(uint8_t p)
 {
     if (p < song->part_count) send_init(&song->parts[p], 0);
+    hands_unsent();
 }
 
 static void send_all_levels(void)

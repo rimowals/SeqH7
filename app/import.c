@@ -89,6 +89,7 @@ static void rebuild(void)
 {
     if (given) return;
     project_pool_t *pool = projects_spare();
+    memset(&setup, 0, sizeof setup);
     const sty_options_t so = { opt.take, style_sounds, opt.port };
     result = style ? sty_build(&mem->smf, &mem->sty, &so, pool, &setup) : smf_build(&mem->smf, &opt, pool, &setup);
     if (result != SMF_OK) return;
@@ -153,6 +154,20 @@ static void look_up(want_t *w, int l)
     }
 }
 
+/* The parts of One Touch are called what they play. */
+static bool in_a_set(uint8_t part)
+{
+    for (unsigned i = 0; i < PROJECT_SETS * SEQ_HANDS; i++) if (setup.sets[i / SEQ_HANDS][i % SEQ_HANDS].part == part + 1u) return true;
+    return false;
+}
+
+static int sets(void)
+{
+    int n = 0;
+    for (unsigned i = 0; i < PROJECT_SETS; i++) for (unsigned h = 0; h < SEQ_HANDS; h++) if (setup.sets[i][h].part != 0u) { n++; break; }
+    return n;
+}
+
 static void name_sounds(project_pool_t *pool)
 {
     static want_t want[SEQ_MAX_PARTS + SEQ_MAX_INITS];
@@ -174,6 +189,7 @@ static void name_sounds(project_pool_t *pool)
         for (int i = 0; i < n; i++) look_up(&want[i], l);
     }
     if (was >= 0) sounds_open(was);
+    for (uint8_t p = 0; p < g->part_count; p++) if (want[p].found != 0u && in_a_set(p)) sounds_copy_name(pool->part_name[p], PROJECT_NAME_BYTES, g->parts[p].sound_name);
     for (int i = 0; i < n; i++) {
         if (*want[i].sound == 0u || want[i].found != 0u) continue;
         sounds_copy_name(want[i].list, SEQ_LIST_BYTES, style ? "Yamaha style" : "MIDI file");
@@ -248,6 +264,7 @@ void import_notes(char *a, char *b, size_t n, bool *error)
     if (!devices_ready(opt.port))  snprintf(b, n, "%s is not plugged in", devices_name(opt.port));
     else if (s->cut)               snprintf(b, n, "The file is damaged: only a part of it could be read");
     else if (style && !y->casm)    snprintf(b, n, "No chord rules in the file: each part gets the usual ones");
+    else if (style && sets() > 0)  snprintf(b, n, "IMPORT makes a new project of it with %d One Touch set%s; SysEx effects are left out", sets(), sets() == 1 ? "" : "s");
     else if (style)                snprintf(b, n, "IMPORT makes a new project of it; effects and voices of SysEx are left out");
     else if (s->meter_changes)     snprintf(b, n, "The meter changes in the file: the notes are right, bars are counted in %u/%u", s->meter_num, s->meter_den);
     else if (s->left_out && opt.sounds) snprintf(b, n, "Too many changes of the sound: the last ones are left out");

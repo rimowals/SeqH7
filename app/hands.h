@@ -23,6 +23,7 @@ void hands_set(const project_settings_t *s);            /* a project was opened;
 void hands_get(project_settings_t *s);                  /* hands, sets, set_link */
 void hands_moved(const uint8_t *map);                   /* the parts of the song have other numbers */
 void hands_undone(void);                                /* after hands_moved(): a deleted part is back */
+void hands_unsent(void);                                /* INIT of some part was sent: maybe over the sound of one that plays */
 void hands_play(uint8_t part);                          /* every main loop pass: the keys play on them, or on this part */
 
 const seq_hand_t *hands_at(int i);
