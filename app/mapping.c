@@ -150,13 +150,25 @@ static void learn(const control_t *c, uint32_t now)
     else      sel++;
 }
 
+static control_t control(const mapping_source_t *from, uint8_t status, uint8_t d1)
+{
+    uint8_t hi = status & 0xF0u;
+    return (control_t){ *from, (uint8_t)((hi <= 0xA0u ? 0x90u : hi) | (status & 0x0Fu)), d1 };
+}
+
+bool mapping_wants(const mapping_source_t *from, uint8_t status, uint8_t d1)
+{
+    if (status < 0x80u || status >= 0xD0u) return false;
+    control_t c = control(from, status, d1);
+    return learning || find(&c) >= 0;
+}
+
 mapping_result_t mapping_midi(const mapping_source_t *from, const uint8_t m[3], uint32_t now, ctl_cmd_t *cmd)
 {
     uint8_t hi = m[0] & 0xF0u;
     if (hi < 0x80u || hi > 0xC0u) return MAPPING_PASS;
-    bool note = hi <= 0xA0u;
     bool press = (hi == 0x90u && m[2] != 0u) || (hi == 0xB0u && m[2] >= 64u) || hi == 0xC0u;
-    control_t c = { *from, (uint8_t)((note ? 0x90u : hi) | (m[0] & 0x0Fu)), m[1] };
+    control_t c = control(from, m[0], m[1]);
     if (learning) {
         if (press) { learn(&c, now); return MAPPING_TAKEN; }
         return find(&c) >= 0 ? MAPPING_TAKEN : MAPPING_PASS;        /* a key held since before is let go */

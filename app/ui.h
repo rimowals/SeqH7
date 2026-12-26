@@ -19,7 +19,7 @@
 #define UI_SECTION_ROWS_BAR 4       /* the same with the bar CHAIN under it */
 #define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES } ui_screen_t;
 
 #define UI_CHAIN_TILES 40           /* SONG / CHAIN: 5 rows of 8 steps */
 
@@ -110,6 +110,7 @@ typedef struct {
     const ui_menu_item_t *menu;     /* commands or values over the screen, NULL = none */
     const char   *menu_title;       /* what the values are for, NULL = commands */
     int           menu_count, menu_sel;
+    bool          typing;           /* a name is typed over the screen: typing.h */
     /* SECTIONS */
     uint8_t       sel_section, sel_part;
     bool          on_name;          /* the name of the section is chosen, not a pattern */
@@ -226,6 +227,9 @@ typedef enum {
     UI_VIEW,                        /* arg: 0..5, view of the SYSTEM tab */
     UI_MAP,                         /* arg: function 0..MAPPING_COUNT-1 */
     UI_MAP_ACTION,                  /* arg: 0 LEARN, 1 CLEAR, 2 CLEAR ALL */
+    UI_INSTRUMENT,                  /* arg: row of the page, DEVICES_ROWS = + NEW */
+    UI_ZONE,                        /* arg: 0..ROUTE_ZONES-1 */
+    UI_TYPE,                        /* arg: 0..TYPING_KEYS-1 */
     UI_CONFIRM,                     /* arg: 0 cancel, 1 do it */
     UI_PARAM,                       /* arg: 0..7, ui_param_t or ui_part_param_t or ui_init_row */
     UI_CORNER,                      /* field 9 of that row: next bank, or next section */

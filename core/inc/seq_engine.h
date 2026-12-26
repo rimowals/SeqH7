@@ -51,7 +51,7 @@ typedef struct {
     bool    enabled;
     uint8_t outputs;        /* SEQ_CLICK_OUT_* mask, default both */
     uint8_t audio_level;    /* 0..127, default 100 */
-    uint8_t port;           /* SEQ_PORT_OUT_A / SEQ_PORT_OUT_B */
+    uint8_t port;           /* an instrument, as in seq_part_t */
     uint8_t channel;        /* 0..15, default 9 (MIDI ch 10) */
     uint8_t note_accent;    /* default 76 = GM Hi Wood Block */
     uint8_t note_beat;      /* default 77 = GM Low Wood Block */
@@ -176,8 +176,8 @@ uint32_t seq_engine_period_us(void);
  * position of the tick they came in. */
 
 /* One complete channel message. Each source has its own queue: 0 = main loop
- * (USB, screen), 1 = an interrupt or thread (DIN). The channel is ignored. */
-#define SEQ_INPUTS 2u
+ * (screen), 1 = an interrupt or thread (DIN), 2 = the interrupt of USB. The channel is ignored. */
+#define SEQ_INPUTS 3u
 void     seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2);
 void     seq_engine_live_part(uint8_t part);        /* SEQ_NONE: nothing is heard */
 void     seq_engine_release_input(void);            /* note-offs for all keys held, e.g. the keyboard is gone */

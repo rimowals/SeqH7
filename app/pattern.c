@@ -1,6 +1,7 @@
 /*
  * pattern.c - see pattern.h.
  */
+#include "devices.h"
 #include "pattern.h"
 #include "app_priv.h"
 #include "song_edit.h"
@@ -346,7 +347,7 @@ static bool make_part(void)
     app_edited();
     sections_choose_pattern(s, p);
     const seq_part_t *part = &app_song()->parts[p];
-    app_say("New: %s on OUT-%c, channel %u", seq_part_name(app_song(), p), 'A' + part->port, part->channel + 1u);
+    app_say("New: %s on %s, channel %u", seq_part_name(app_song(), p), devices_name(part->port), part->channel + 1u);
     return true;
 }
 

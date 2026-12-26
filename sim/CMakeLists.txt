@@ -9,6 +9,7 @@ set(SHARED_SRC
     ${ROOT}/core/src/seq_model.c
     ${ROOT}/core/src/ctl_map.c
     ${ROOT}/core/src/midi_out.c
+    ${ROOT}/core/src/midi_route.c
     ${ROOT}/core/src/demo_pattern.c
     ${ROOT}/core/src/ins.c
     ${ROOT}/core/src/project.c
@@ -25,6 +26,10 @@ set(SHARED_SRC
     ${ROOT}/app/control.c
     ${ROOT}/app/encoder.c
     ${ROOT}/app/mapping.c
+    ${ROOT}/app/usb_in.c
+    ${ROOT}/app/usb_out.c
+    ${ROOT}/app/devices.c
+    ${ROOT}/app/typing.c
     ${ROOT}/app/pattern.c
     ${ROOT}/app/sounds.c
     ${ROOT}/app/ins_data.c
@@ -50,7 +55,7 @@ endif()
 # Core tests (same as test/host_test.c on Linux): ctest -C Release
 enable_testing()
 add_executable(host_test ${ROOT}/test/host_test.c
-    ${ROOT}/core/src/seq_engine.c ${ROOT}/core/src/seq_model.c ${ROOT}/core/src/midi_out.c ${ROOT}/core/src/demo_pattern.c ${ROOT}/core/src/ctl_map.c
+    ${ROOT}/core/src/seq_engine.c ${ROOT}/core/src/seq_model.c ${ROOT}/core/src/midi_out.c ${ROOT}/core/src/midi_route.c ${ROOT}/core/src/demo_pattern.c ${ROOT}/core/src/ctl_map.c
     ${ROOT}/core/src/project.c ${ROOT}/core/src/song_edit.c ${ROOT}/core/src/seq_record.c ${ROOT}/core/src/midi_in.c ${ROOT}/core/src/clip_job.c)
 target_include_directories(host_test PRIVATE ${ROOT}/core/inc)
 if(MSVC)

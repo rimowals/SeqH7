@@ -9,7 +9,8 @@
  *           files) volume, pan, transpose as in seq_part_t;
  *           then (missing in older files) reverb, chorus, sound, msb, lsb, program,
  *           name of the list, name of the sound;
- *           then (missing in older files) u16 quantize, u8 swing
+ *           then (missing in older files) u16 quantize, u8 swing;
+ *           then (missing in older files) u8 number of its instrument in INST + 1, 0 = the port
  *     CLIP  u16 count, records: u32 length, u16 events, 11 bytes per event
  *     SECT  u16 count, records: bars, fill, name, u8 parts, u16 clip per part (0xFFFF = none),
  *           u8 1 = a fill (missing in the first files)
@@ -18,6 +19,10 @@
  *           (missing in older files)
  *     INIT  u16 INIT changes, records: step, repeat, bar, beat, part, volume, pan, reverb, chorus,
  *           sound, msb, lsb, program, name of the list, name of the sound as in seq_init_t (missing in older files)
+ *     INST  u16 instruments the parts play on, records: name, u8 1 = a physical output itself, u8 zones, each
+ *           key and name of the output, u8 channel, low, high, transpose, sends as in route_zone_t
+ *           (missing in older files). By name: the one of this name on the device comes first, this copy is
+ *           for a device that has none. "port" of a part is 0 or 1 for older programs.
  *   Every record starts with its u32 length; strings are u8 length + UTF-8.
  * A newer program may add chunks and fields at the end of records: they are
  * skipped here. It raises the version only when old programs must not read it.
@@ -30,13 +35,14 @@
 #include <stddef.h>
 #include "seq_model.h"
 #include "seq_engine.h"
+#include "midi_route.h"
 
 #define PROJECT_VERSION     1u
 #define PROJECT_MAX_EVENTS  65535u
 #define PROJECT_MAX_CLIPS   (SEQ_MAX_SECTIONS * SEQ_MAX_PARTS)
 #define PROJECT_NAME_BYTES  48u            /* with the terminating zero */
 /* A buffer of this size holds any project. */
-#define PROJECT_MAX_FILE    (11u * PROJECT_MAX_EVENTS + 10u * PROJECT_MAX_CLIPS + 32768u)
+#define PROJECT_MAX_FILE    (11u * PROJECT_MAX_EVENTS + 10u * PROJECT_MAX_CLIPS + 65536u)
 
 /* What is saved besides the song itself. */
 typedef struct {
@@ -44,6 +50,17 @@ typedef struct {
     seq_switch_t switch_mode;
     seq_click_t  click;
 } project_settings_t;
+
+/* An instrument with the outputs spelled out, so that it means the same on another device. */
+#define PROJECT_KEY_BYTES 48u
+typedef struct {
+    route_instrument_t def;                 /* zone[].out says nothing here */
+    bool               direct;              /* made for a physical output, not by the user */
+    struct { char key[PROJECT_KEY_BYTES], name[ROUTE_NAME_BYTES]; } out[ROUTE_ZONES];
+} project_instrument_t;
+
+/* Who knows the instruments (app/devices.c): fills *i, false = there is none. Without it only 0 and 1 are saved. */
+extern bool (*project_instrument)(uint8_t instrument, project_instrument_t *i);
 
 /* Memory of one loaded project (~0.9 MB). song points into it. */
 typedef struct {
@@ -57,6 +74,10 @@ typedef struct {
     seq_tempo_t   tempos[SEQ_MAX_TEMPOS];
     seq_init_t    inits[SEQ_MAX_INITS];
     char          name[PROJECT_NAME_BYTES];
+    /* song.parts[].port is 0 or 1 until the caller finds these instruments on the device */
+    project_instrument_t instruments[SEQ_MAX_PARTS];
+    uint8_t       instrument_count;
+    uint8_t       plays_on[SEQ_MAX_PARTS];  /* index of instruments[] per part, SEQ_NONE = the port */
 } project_pool_t;
 
 typedef enum {

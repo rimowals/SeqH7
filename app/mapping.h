@@ -24,6 +24,9 @@ typedef enum { MAPPING_PASS, MAPPING_TAKEN, MAPPING_COMMAND } mapping_result_t;
 /* One channel message. PASS: it is not for us. COMMAND: *cmd is to be done. */
 mapping_result_t mapping_midi(const mapping_source_t *from, const uint8_t m[3], uint32_t now, ctl_cmd_t *cmd);
 
+/* Is this message for mapping_midi()? Changes nothing: also from an interrupt. */
+bool mapping_wants(const mapping_source_t *from, uint8_t status, uint8_t d1);
+
 const char *mapping_name(int i);            /* "SECTION 1" */
 bool        mapping_text(int i, char *b, size_t n);     /* "note 40", "ch 10"...: false when nothing is learned */
 void        mapping_info(int i, char port[24], char channel[8], char type[12], char number[8]);

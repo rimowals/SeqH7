@@ -4,6 +4,7 @@
 #include "seq_engine.h"
 #include "seq_config.h"
 #include "midi_out.h"
+#include "midi_route.h"
 #include "seq_port.h"
 #include <stddef.h>
 
@@ -187,7 +188,7 @@ static void take_setup(const seq_tempo_t *at, bool on_beat)
 static bool setup_cc(const seq_part_t *part, uint8_t cc, uint8_t value, uint8_t own)
 {
     if (value == 0u) value = own;
-    return value == 0u || midi_out_put3(part->port, (uint8_t)(0xB0u | part->channel), cc, (uint8_t)(value - 1u));
+    return value == 0u || route_put3(part->port, (uint8_t)(0xB0u | part->channel), cc, (uint8_t)(value - 1u));
 }
 
 /* Before the notes of the tick; what finds no room in the output waits for the next one. */
@@ -199,7 +200,7 @@ static void send_setup(void)
         if (song == NULL || p >= song->part_count) { setup_send[p] = 0u; continue; }
         const seq_part_t *part = &song->parts[p];
         const setup_t *s = &setup[p];
-        if (midi_out_pending(part->port) > SEQ_MIDI_TXBUF / 2u) continue;      /* room for the notes */
+        if (route_pending(part->port) > SEQ_MIDI_TXBUF / 2u) continue;      /* room for the notes */
         if ((f & SETUP_SOUND) != 0u) {
             setup_t v = *s;
             if (v.sound == 0u) { v.sound = part->sound; v.msb = part->msb; v.lsb = part->lsb; v.program = part->program; }
@@ -208,7 +209,7 @@ static void send_setup(void)
             if ((v.sound & SEQ_SOUND_LSB) != 0u) { m[n++] = cc; m[n++] = 32u; m[n++] = v.lsb; }
             m[n++] = (uint8_t)(0xC0u | part->channel);
             m[n++] = v.program;
-            if (v.sound == 0u || midi_out_put(part->port, m, n)) f &= ~SETUP_SOUND;
+            if (v.sound == 0u || route_put(part->port, m, n)) f &= ~SETUP_SOUND;
         }
         if ((f & SETUP_VOLUME) != 0u && setup_cc(part, 7u, s->volume, part->volume))  f &= ~SETUP_VOLUME;
         if ((f & SETUP_PAN) != 0u && setup_cc(part, 10u, s->pan, part->pan))          f &= ~SETUP_PAN;
@@ -257,7 +258,7 @@ static void take_changes(void)
 
 static void send_note_off(pending_off_t *o)
 {
-    midi_out_put3(o->port, o->status, o->note, 0u);
+    route_put3(o->port, o->status, o->note, 0u);
     o->active = false;
 }
 
@@ -289,7 +290,7 @@ static void release_key(uint8_t key)
     if (!live[key].active) return;
     live[key].active = false;
     live_held--;
-    midi_out_put3(live[key].port, live[key].status, live[key].note, 0u);
+    route_put3(live[key].port, live[key].status, live[key].note, 0u);
 }
 
 static void play_note(uint8_t part, uint8_t port, uint8_t ch, uint8_t note, uint8_t vel, uint32_t gate)
@@ -311,7 +312,7 @@ static void play_note(uint8_t part, uint8_t port, uint8_t ch, uint8_t note, uint
     if (slot == NULL) {
         return;                             /* table full: skip, never leave a hanging note */
     }
-    if (!midi_out_put3(port, (uint8_t)(0x90u | ch), note, vel)) {
+    if (!route_put3(port, (uint8_t)(0x90u | ch), note, vel)) {
         return;
     }
     slot->due = pos + (gate ? gate : 1u);
@@ -527,9 +528,9 @@ static void emit(const seq_part_t *part, uint8_t p, const seq_event_t *e)
         if (!mute[p] && note >= 0 && note <= 127) play_note(p, part->port, ch, (uint8_t)note, e->d2, e->gate);
     } else if (hi == 0xC0u || hi == 0xD0u) {
         uint8_t m[2] = { (uint8_t)(hi | ch), e->d1 };
-        midi_out_put(part->port, m, 2u);
+        route_put(part->port, m, 2u);
     } else if (hi != 0x80u && hi != 0x90u) {
-        midi_out_put3(part->port, (uint8_t)(hi | ch), e->d1, e->d2);
+        route_put3(part->port, (uint8_t)(hi | ch), e->d1, e->d2);
     }
     /* explicit note-offs in clips are ignored: the engine owns note lengths */
 }
@@ -548,7 +549,7 @@ static void live_message(uint8_t status, uint8_t d1, uint8_t d2)
         uint8_t off_status = (uint8_t)(0x80u | part->channel);
         if (note >= 0 && note <= 127) {
             end_note(part->port, off_status, (uint8_t)note);    /* the pattern plays it now */
-            if (midi_out_put3(part->port, (uint8_t)(0x90u | part->channel), (uint8_t)note, d2)) {
+            if (route_put3(part->port, (uint8_t)(0x90u | part->channel), (uint8_t)note, d2)) {
                 live[d1].port = part->port;
                 live[d1].status = off_status;
                 live[d1].note = (uint8_t)note;
@@ -560,9 +561,9 @@ static void live_message(uint8_t status, uint8_t d1, uint8_t d2)
         if (part == NULL) return;
         if (hi == 0xD0u) {
             uint8_t m[2] = { (uint8_t)(hi | part->channel), d1 };
-            midi_out_put(part->port, m, 2u);
+            route_put(part->port, m, 2u);
         } else {
-            midi_out_put3(part->port, (uint8_t)(hi | part->channel), d1, d2);
+            route_put3(part->port, (uint8_t)(hi | part->channel), d1, d2);
         }
     }
 
@@ -712,7 +713,7 @@ static void play_click(void)
     if ((click.outputs & SEQ_CLICK_OUT_AUDIO) != 0u) {
         seq_port_click(accent, click.audio_level > 127u ? 127u : click.audio_level);
     }
-    if ((click.outputs & SEQ_CLICK_OUT_MIDI) != 0u && click.port < SEQ_MIDI_PORTS) {
+    if ((click.outputs & SEQ_CLICK_OUT_MIDI) != 0u && click.port < SEQ_INSTRUMENTS) {
         play_note(SEQ_NONE, click.port, (uint8_t)(click.channel & 0x0Fu),
                   accent ? click.note_accent : click.note_beat,
                   accent ? click.vel_accent : click.vel_beat, beat_len / 4u);
@@ -809,7 +810,7 @@ void seq_engine_change_song(const seq_song_t *s, const uint8_t *map, const uint8
 static bool send_later(uint8_t port, uint8_t status, uint8_t d1, uint8_t d2)
 {
     uint16_t next = (uint16_t)((cc_head + 1u) % CC_QUEUE);
-    if (next == cc_tail || port >= SEQ_MIDI_PORTS) return false;
+    if (next == cc_tail || port >= SEQ_INSTRUMENTS) return false;
     cc_queue[cc_head].port = port;
     cc_queue[cc_head].status = status;
     cc_queue[cc_head].d1 = d1 & 0x7Fu;
@@ -831,9 +832,9 @@ bool seq_engine_send_program(uint8_t port, uint8_t channel, uint8_t program)
 static void send_waiting_cc(void)
 {
     uint16_t i = cc_tail;
-    if (i == cc_head || midi_out_pending(cc_queue[i].port) != 0u) return;
+    if (i == cc_head || route_pending(cc_queue[i].port) != 0u) return;
     uint8_t m[3] = { cc_queue[i].status, cc_queue[i].d1, cc_queue[i].d2 };
-    midi_out_put(cc_queue[i].port, m, (m[0] & 0xF0u) == 0xC0u ? 2u : 3u);
+    route_put(cc_queue[i].port, m, (m[0] & 0xF0u) == 0xC0u ? 2u : 3u);
     cc_tail = (uint16_t)((i + 1u) % CC_QUEUE);
 }
 
@@ -971,7 +972,7 @@ void seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2)
 void     seq_engine_live_part(uint8_t part)    { live_part = part; }
 void     seq_engine_release_input(void)        { req_release = true; }
 bool     seq_engine_key_held(uint8_t note)     { return note < 128u && live[note].active; }
-uint32_t seq_engine_input_count(void)          { uint32_t n = in_count[0]; return n + in_count[1]; }
+uint32_t seq_engine_input_count(void)          { uint32_t n = 0u; for (uint8_t s = 0; s < SEQ_INPUTS; s++) n += in_count[s]; return n; }
 void     seq_engine_set_record_click(bool on)  { rec_click = on; }
 
 static void request_record(bool on, uint8_t section, uint8_t part, uint32_t length, bool replace, uint32_t from, uint32_t to, bool step)
@@ -1068,6 +1069,7 @@ static void panic(void)
 {
     flush_note_offs();
     for (uint8_t k = 0; k < 128u; k++) release_key(k);
+    route_forget();
     for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) {
         for (uint8_t ch = 0; ch < 16u; ch++) midi_out_put3(p, (uint8_t)(0xB0u | ch), 123u, 0u);
     }
@@ -1076,6 +1078,11 @@ static void panic(void)
 uint32_t seq_engine_tick(void)
 {
     state_seq = state_seq + 1u;
+    if (route_waiting()) {                   /* the notes end where they were sent */
+        flush_note_offs();
+        for (uint8_t k = 0; k < 128u; k++) release_key(k);
+        route_take();
+    }
     take_song();
     take_record();
     if (req_panic) {

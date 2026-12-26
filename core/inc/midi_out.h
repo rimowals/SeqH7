@@ -13,6 +13,11 @@
 
 void midi_out_init(void);
 
+/* Is anything plugged in? OUT-A and OUT-B always are, the others when the main loop
+ * says so. What is put into an output without a device is gone, without an error. */
+void midi_out_connect(uint8_t port, bool on);
+bool midi_out_connected(uint8_t port);
+
 /* Queue a complete MIDI message (1..3 bytes, or longer SysEx). Returns false
  * when there is not enough room; nothing is queued then. */
 bool midi_out_put(uint8_t port, const uint8_t *data, uint16_t len);

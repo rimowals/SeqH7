@@ -49,6 +49,9 @@
 #include "ins.h"
 #include "mock_song.h"
 #include "storage_win.h"
+#include "devices.h"
+#include "typing.h"
+#include "usb_out.h"
 
 /* ---- layout ----------------------------------------------------------------- */
 
@@ -333,13 +336,48 @@ void seq_port_midi_tx(uint8_t port, const uint8_t *data, uint16_t len)
     tx_busy[port] = true;
 }
 
+/* Other Windows MIDI ports as USB devices (--usb NAME, may come several times). */
+#define USB_MAX 8
+static HMIDIOUT  usb_handle[USB_MAX];
+static int       usb_count;
+static int8_t    usb_of[SEQ_MIDI_PORTS];     /* device + 1 */
+static usb_out_t usb_made[SEQ_MIDI_PORTS];
+
+void board_midi_out(uint8_t port, int device, uint8_t cable)
+{
+    (void)cable;
+    memset(&usb_made[port], 0, sizeof usb_made[port]);
+    usb_of[port] = (int8_t)(device + 1);
+}
+
+static void usb_byte(uint8_t p, uint8_t b)
+{
+    uint8_t k[4];
+    if (!usb_out_byte(&usb_made[p], 0u, b, k) || (k[0] & 15u) == 4u) return;
+    if (usb_of[p] > 0) midiOutShortMsg(usb_handle[usb_of[p] - 1], (DWORD)k[1] | (DWORD)k[2] << 8 | (DWORD)k[3] << 16);
+}
+
+static void usb_open(const char *want)
+{
+    for (UINT i = 0; i < midiOutGetNumDevs() && usb_count < USB_MAX; i++) {
+        MIDIOUTCAPSA caps;
+        if (midiOutGetDevCapsA(i, &caps, sizeof caps) != MMSYSERR_NOERROR || !strstr(caps.szPname, want)) continue;
+        if (midiOutOpen(&usb_handle[usb_count], i, 0, 0, CALLBACK_NULL) != MMSYSERR_NOERROR) continue;
+        device_info_t d = { .vid = caps.wMid, .pid = caps.wPid, .place = (uint8_t)i, .outputs = 1u };
+        snprintf(d.name, sizeof d.name, "%s", caps.szPname);
+        snprintf(d.serial, sizeof d.serial, "%.16s", caps.szPname);     /* Windows gives the same numbers to all */
+        devices_attach(usb_count++, &d);
+        return;
+    }
+}
+
 /* Ports are drained one after another, each to the end, so a message split
  * at the ring-buffer wrap reaches the parser in one piece. */
 static void tx_service(void)
 {
     for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) {
         while (tx_busy[p]) {
-            for (uint16_t i = 0; i < tx_len[p]; i++) parse_byte(tx_data[p][i]);
+            for (uint16_t i = 0; i < tx_len[p]; i++) if (p < 2u) parse_byte(tx_data[p][i]); else usb_byte(p, tx_data[p][i]);
             tx_busy[p] = false;
             midi_out_tx_done(p);
         }
@@ -793,6 +831,12 @@ static uint8_t hid_usage(WPARAM vk)
     if (vk >= VK_F1 && vk <= VK_F12)    return (uint8_t)(0x3A + (vk - VK_F1));
     switch (vk) {
     case '0':            return 0x27;
+    case VK_BACK:        return 0x2A;
+    case VK_OEM_1:       return 0x33;
+    case VK_OEM_7:       return 0x34;
+    case VK_OEM_COMMA:   return 0x36;
+    case VK_OEM_PERIOD:  return 0x37;
+    case VK_OEM_2:       return 0x38;
     case VK_RETURN:      return 0x28;
     case VK_ESCAPE:      return 0x29;
     case VK_SPACE:       return 0x2C;
@@ -818,13 +862,13 @@ static uint8_t hid_usage(WPARAM vk)
 
 static void key_down(WPARAM vk, bool repeat)
 {
-    ctl_cmd_t c;
     uint8_t mods = 0;
     if (GetKeyState(VK_CONTROL) & 0x8000) mods |= 0x01;
     if (GetKeyState(VK_SHIFT) & 0x8000)   mods |= 0x02;
-    if (vk == VK_BACK) { mon_clear_at = mon_head; return; }
+    if (vk == VK_BACK && !typing_on()) { mon_clear_at = mon_head; return; }
     /* the board sees no key repeat; here it is handy for the tempo */
-    if (ctl_from_hid_key(hid_usage(vk), mods, &c) && (!repeat || c.action == CTL_VALUE_DELTA || c.action == CTL_UP || c.action == CTL_DOWN)) app_command(&c);
+    ctl_cmd_t c;
+    if (!repeat || typing_on() || (ctl_from_hid_key(hid_usage(vk), mods, &c) && (c.action == CTL_VALUE_DELTA || c.action == CTL_UP || c.action == CTL_DOWN))) app_key(hid_usage(vk), mods);
 }
 
 static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
@@ -969,6 +1013,11 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     p = strstr(cmd, "--mock");
     if (p) app_init_song(mock_song(atoi(p + 6)));
     else   app_init();                      /* same call as in main.c on the board */
+
+    for (p = cmd; (p = strstr(p, "--usb ")) != NULL; p += 6) {
+        char want[64];
+        if (sscanf(p + 6, "%63s", want) == 1) usb_open(want);
+    }
 
     WNDCLASSA wc = { 0 };
     wc.lpfnWndProc = wnd_proc;

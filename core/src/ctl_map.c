@@ -331,6 +331,23 @@ static ctl_oxygen_t oxygen_do(ctl_action_t a, int v, uint32_t now_ms, ctl_cmd_t 
     return CTL_OX_COMMAND;
 }
 
+static const button_t *oxygen_button(const uint8_t pkt[4])
+{
+    uint8_t cable = pkt[0] >> 4, hi = pkt[1] & 0xF0u;
+    for (unsigned i = 0; i < sizeof oxygen_buttons / sizeof oxygen_buttons[0]; i++) {
+        const button_t *b = &oxygen_buttons[i];
+        bool same = b->status == pkt[1] || (b->status == 0x90u && pkt[1] == 0x80u);
+        if (same && b->d1 == pkt[2] && (hi == 0xB0u || cable != 0u)) return b;      /* notes of port 1 are keys */
+    }
+    return 0;
+}
+
+bool ctl_oxygen_plays(const uint8_t pkt[4])
+{
+    uint8_t cin = pkt[0] & 0x0Fu;
+    return (pkt[0] >> 4) == 0u && cin >= 0x8u && cin <= 0xEu && oxygen_button(pkt) == 0;
+}
+
 ctl_oxygen_t ctl_from_oxygen(const uint8_t pkt[4], uint32_t now_ms, ctl_cmd_t *cmd)
 {
     uint8_t cable = pkt[0] >> 4, cin = pkt[0] & 0x0Fu, hi = pkt[1] & 0xF0u;
@@ -360,10 +377,8 @@ ctl_oxygen_t ctl_from_oxygen(const uint8_t pkt[4], uint32_t now_ms, ctl_cmd_t *c
     if (cin < 0x8u || cin > 0xEu) return CTL_OX_IGNORE;
 
     bool down = (hi == 0x90u && pkt[3] != 0u) || (hi == 0xB0u && pkt[3] >= 64u);
-    for (unsigned i = 0; i < sizeof oxygen_buttons / sizeof oxygen_buttons[0]; i++) {
-        const button_t *b = &oxygen_buttons[i];
-        bool same = b->status == pkt[1] || (b->status == 0x90u && pkt[1] == 0x80u);
-        if (!same || b->d1 != pkt[2] || (hi != 0xB0u && cable == 0u)) continue;     /* notes of port 1 are keys */
+    const button_t *b = oxygen_button(pkt);
+    if (b != 0) {
         return down ? oxygen_do((ctl_action_t)b->action, b->value, now_ms, cmd) : CTL_OX_IGNORE;
     }
     return cable == 0u ? CTL_OX_KEYS : CTL_OX_IGNORE;

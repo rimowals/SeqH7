@@ -16,6 +16,7 @@ typedef struct {
 } midi_port_t;
 
 static midi_port_t ports[SEQ_MIDI_PORTS];
+static volatile bool connected[SEQ_MIDI_PORTS] = { true, true };
 static volatile uint8_t activity[SEQ_MIDI_PORTS][16];
 static volatile uint8_t last_vel[SEQ_MIDI_PORTS][16];
 
@@ -63,11 +64,15 @@ void midi_out_init(void)
     }
 }
 
+void midi_out_connect(uint8_t port, bool on) { if (port >= 2u && port < SEQ_MIDI_PORTS) connected[port] = on; }
+bool midi_out_connected(uint8_t port)        { return port < SEQ_MIDI_PORTS && connected[port]; }
+
 bool midi_out_put(uint8_t port, const uint8_t *data, uint16_t len)
 {
     if (port >= SEQ_MIDI_PORTS || len == 0u) {
         return false;
     }
+    if (!connected[port]) return true;
     midi_port_t *p = &ports[port];
     uint16_t used = (uint16_t)(p->head - p->tail);
     if ((uint16_t)(SEQ_MIDI_TXBUF - used) < len) {

@@ -67,12 +67,16 @@ static void end(out_t *o, size_t at)
     for (int i = 0; i < 4; i++) o->buf[at + (size_t)i] = (uint8_t)(n >> (8 * i));
 }
 
+bool (*project_instrument)(uint8_t instrument, project_instrument_t *i);
+
 size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t *buf, size_t cap)
 {
     /* a clip used in several places is stored once */
     static const seq_clip_t *clip[PROJECT_MAX_CLIPS];
     static uint16_t number[SEQ_MAX_SECTIONS][SEQ_MAX_PARTS];
     out_t o = { buf, cap, 0u, false };
+    static project_instrument_t inst;
+    uint8_t used[SEQ_MAX_PARTS], n_used = 0u, plays_on[SEQ_MAX_PARTS];
     uint32_t clips = 0u, events = 0u;
 
     if (seq_song_validate(g, NULL) != SEQ_OK) return 0u;
@@ -92,6 +96,16 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
     }
     if (events > PROJECT_MAX_EVENTS) return 0u;
 
+    for (uint8_t p = 0; p < g->part_count; p++) {
+        uint8_t k = 0u;
+        while (k < n_used && used[k] != g->parts[p].port) k++;
+        if (k == n_used) {
+            if (project_instrument == NULL || !project_instrument(g->parts[p].port, &inst)) { plays_on[p] = 0u; continue; }
+            used[n_used++] = g->parts[p].port;
+        }
+        plays_on[p] = (uint8_t)(k + 1u);
+    }
+
     for (int i = 0; i < 8; i++) w8(&o, (uint8_t)magic[i]);
     w16(&o, PROJECT_VERSION);
     w16(&o, 0u);
@@ -107,7 +121,7 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
     w8(&o, set->click.enabled ? 1u : 0u);
     w8(&o, set->click.outputs);
     w8(&o, set->click.audio_level);
-    w8(&o, set->click.port);
+    w8(&o, set->click.port < 2u ? set->click.port : 0u);
     w8(&o, set->click.channel);
     w8(&o, set->click.note_accent);
     w8(&o, set->click.note_beat);
@@ -121,7 +135,7 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
     w16(&o, g->part_count);
     for (uint8_t p = 0; p < g->part_count; p++) {
         size_t r = begin(&o);
-        w8(&o, g->parts[p].port);
+        w8(&o, g->parts[p].port < 2u ? g->parts[p].port : 0u);
         w8(&o, g->parts[p].channel);
         w8(&o, g->parts[p].mute ? 1u : 0u);
         wstr(&o, g->parts[p].name);
@@ -138,6 +152,7 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
         wstr(&o, g->parts[p].sound_name);
         w16(&o, g->parts[p].quantize);
         w8(&o, g->parts[p].swing);
+        w8(&o, plays_on[p]);
         end(&o, r);
     }
     end(&o, c0);
@@ -213,6 +228,29 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
     }
     end(&o, c0);
 
+    wtag(&o, "INST");
+    c0 = begin(&o);
+    w16(&o, n_used);
+    for (uint8_t i = 0; i < n_used; i++) {
+        size_t r = begin(&o);
+        (void)project_instrument(used[i], &inst);
+        wstr(&o, inst.def.name);
+        w8(&o, inst.direct ? 1u : 0u);
+        w8(&o, inst.def.zones);
+        for (uint8_t z = 0; z < inst.def.zones; z++) {
+            const route_zone_t *v = &inst.def.zone[z];
+            wstr(&o, inst.out[z].key);
+            wstr(&o, inst.out[z].name);
+            w8(&o, v->channel);
+            w8(&o, v->low);
+            w8(&o, v->high);
+            w8(&o, (uint8_t)v->transpose);
+            w8(&o, v->sends);
+        }
+        end(&o, r);
+    }
+    end(&o, c0);
+
     if (o.full) return 0u;
     size_t total = o.at;
     o.at = 12u;
@@ -278,7 +316,7 @@ static project_err_t read_song(in_t c, project_pool_t *m, project_settings_t *s)
     s->click.vel_beat = (uint8_t)(r8(&c) & 0x7Fu);
     rstr(&c, m->name);
     m->song.name = m->name;
-    if (c.bad || s->click.port >= SEQ_MIDI_PORTS ||
+    if (c.bad || s->click.port >= 2u ||
         s->tempo_x100 < SEQ_TEMPO_MIN_X100 || s->tempo_x100 > SEQ_TEMPO_MAX_X100) return PROJECT_DAMAGED;
     return PROJECT_OK;
 }
@@ -323,6 +361,8 @@ static project_err_t read_parts(in_t c, project_pool_t *m)
             part->quantize = (uint16_t)r16(&r);
             part->swing = (uint8_t)r8(&r);
         }
+        m->plays_on[p] = r.n > 0u ? (uint8_t)(r8(&r) - 1u) : SEQ_NONE;
+        if (part->port > 1u) return PROJECT_DAMAGED;
         if (r.bad) return PROJECT_DAMAGED;
     }
     m->song.part_count = (uint8_t)n;
@@ -433,12 +473,46 @@ static project_err_t read_inits(in_t c, project_pool_t *m)
     return c.bad ? PROJECT_DAMAGED : PROJECT_OK;
 }
 
+static project_err_t read_instruments(in_t c, project_pool_t *m)
+{
+    char name[PROJECT_NAME_BYTES];
+    uint32_t n = r16(&c);
+    if (n > SEQ_MAX_PARTS) return PROJECT_TOO_BIG;
+    for (uint32_t i = 0; i < n; i++) {
+        in_t r = window(&c);
+        project_instrument_t *k = &m->instruments[i];
+        memset(k, 0, sizeof *k);
+        rstr(&r, name);
+        snprintf(k->def.name, sizeof k->def.name, "%.*s", (int)sizeof k->def.name - 1, name);
+        k->direct = r8(&r) != 0u;
+        k->def.zones = (uint8_t)r8(&r);
+        if (k->def.zones > ROUTE_ZONES || k->def.name[0] == 0) return PROJECT_DAMAGED;
+        for (uint8_t z = 0; z < k->def.zones; z++) {
+            route_zone_t *v = &k->def.zone[z];
+            v->out = ROUTE_NO_OUT;
+            rstr(&r, name);
+            snprintf(k->out[z].key, sizeof k->out[z].key, "%s", name);
+            rstr(&r, name);
+            snprintf(k->out[z].name, sizeof k->out[z].name, "%.*s", (int)sizeof k->out[z].name - 1, name);
+            v->channel = (uint8_t)r8(&r);
+            v->low = (uint8_t)r8(&r);
+            v->high = (uint8_t)r8(&r);
+            v->transpose = (int8_t)r8(&r);
+            v->sends = (uint8_t)r8(&r);
+            if (v->channel > ROUTE_CH_PART || v->low > 127u || v->high > 127u || v->sends > ROUTE_NOTES) return PROJECT_DAMAGED;
+        }
+        if (r.bad) return PROJECT_DAMAGED;
+    }
+    m->instrument_count = (uint8_t)n;
+    return c.bad ? PROJECT_DAMAGED : PROJECT_OK;
+}
+
 project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, project_settings_t *set)
 {
     in_t f = { buf, n, false };
-    in_t chunk[7];
-    static const char tags[7][5] = { "SONG", "PART", "CLIP", "SECT", "CHAN", "TEMP", "INIT" };
-    bool have[7] = { false };                           /* CHAN, TEMP and INIT may be missing */
+    in_t chunk[8];
+    static const char tags[8][5] = { "SONG", "PART", "CLIP", "SECT", "CHAN", "TEMP", "INIT", "INST" };
+    bool have[8] = { false };                           /* the last four may be missing */
     project_settings_t s;
     uint32_t clips = 0u;
 
@@ -457,7 +531,7 @@ project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, proj
         f.n -= 4u;
         in_t w = window(&f);
         if (f.bad) return PROJECT_DAMAGED;
-        for (int i = 0; i < 7; i++) {
+        for (int i = 0; i < 8; i++) {
             if (memcmp(tag, tags[i], 4) == 0) { chunk[i] = w; have[i] = true; }
         }
     }
@@ -472,6 +546,9 @@ project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, proj
     if (e == PROJECT_OK && have[4]) e = read_chain(chunk[4], m);
     if (e == PROJECT_OK && have[5]) e = read_tempos(chunk[5], m);
     if (e == PROJECT_OK && have[6]) e = read_inits(chunk[6], m);
+    m->instrument_count = 0u;
+    if (e == PROJECT_OK && have[7]) e = read_instruments(chunk[7], m);
+    for (uint8_t p = 0; p < m->song.part_count && e == PROJECT_OK; p++) if (m->plays_on[p] >= m->instrument_count) m->plays_on[p] = SEQ_NONE;
     if (e == PROJECT_OK && seq_song_validate(&m->song, NULL) != SEQ_OK) e = PROJECT_DAMAGED;
     if (e == PROJECT_OK) *set = s;
     return e;

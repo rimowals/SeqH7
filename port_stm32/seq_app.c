@@ -187,6 +187,10 @@ int       board_touch(board_touch_t t[BOARD_TOUCH_MAX]) { return lcd_ok ? gt911_
 
 void seq_port_midi_tx(uint8_t port, const uint8_t *data, uint16_t len)
 {
+    if (port > SEQ_PORT_OUT_B) {
+        usb_host_midi_tx(port, data, len);
+        return;
+    }
     if (port != SEQ_PORT_OUT_A) {
         midi_out_tx_done(port);              /* OUT-B: no UART yet, discard */
         return;

@@ -23,6 +23,10 @@ uint32_t  board_millis(void);
 /* The encoder: detents since the last call, > 0 = clockwise; *pressed: raw level of its button. */
 int       board_encoder(bool *pressed);
 
+/* What goes to MIDI output `port` (2..SEQ_MIDI_PORTS-1) goes to this port (cable, from 0) of the
+ * device that devices_attach() announced under this number; -1 = to nobody. */
+void      board_midi_out(uint8_t port, int device, uint8_t cable);
+
 /* RGB565 frame buffer BOARD_FB_W x BOARD_FB_H to draw into, or NULL when there
  * is no display or the previous frame is not shown yet (try again later).
  * Every buffer keeps what was drawn into it: only changes are redrawn. */

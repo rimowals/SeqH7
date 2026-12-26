@@ -2,7 +2,7 @@
  * host_test.c - runs the core on a PC with a fake transmitter and checks it
  * against the spec (v0.2): FR-016, FR-018, FR-021..FR-025.
  * Build: gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/seq_engine.c
- *        ../core/src/seq_model.c ../core/src/midi_out.c ../core/src/demo_pattern.c
+ *        ../core/src/seq_model.c ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/demo_pattern.c
  *        ../core/src/ctl_map.c ../core/src/project.c ../core/src/song_edit.c
  *        host_test.c -o host_test
  */
@@ -11,6 +11,7 @@
 #include <stdlib.h>
 #include "seq_engine.h"
 #include "midi_out.h"
+#include "midi_route.h"
 #include "demo_pattern.h"
 #include "seq_config.h"
 #include "ctl_map.h"
@@ -61,6 +62,7 @@ static int failures;
 static void reset(const seq_song_t *s)
 {
     midi_out_init();
+    route_init();
     seq_engine_init();
     seq_engine_set_tempo(12000);
     memset(wire_len, 0, sizeof wire_len);
@@ -600,7 +602,7 @@ static void test_panic(void)
     seq_engine_request_panic();                 /* works while stopped */
     run(1);
     int c, a, b, n[SEQ_MIDI_PORTS] = { 0 };
-    for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) {
+    for (uint8_t p = 0; p < 2u; p++) {
         parse(p, &c, &a, &b);
         for (int i = 0; i < nmsgs; i++) if ((msgs[i].s & 0xF0) == 0xB0 && msgs[i].d1 == 123) n[p]++;
         CHECK(n[p] == 32, "all notes off on 16 channels, twice: %d", n[p]);
@@ -1761,8 +1763,119 @@ static void test_init_changes(void)
     free(m);
 }
 
+/* ---- logical instruments ---- */
+
+/* what an output has got since the last call, as text without clock */
+static const char *wired(uint8_t port)
+{
+    static char t[400];
+    size_t at = 0;
+    t[0] = 0;
+    for (uint32_t i = 0; i < wire_len[port] && at < sizeof t - 8u; i++) {
+        uint8_t b = wire[port][i].b;
+        if (b < 0xF8u) at += (size_t)sprintf(t + at, b >= 0x80u ? "%s%02X" : "%s%d", at ? " " : "", b);
+    }
+    wire_len[port] = 0;
+    return t;
+}
+#define WIRED(p, want) do { const char *w_ = wired(p); CHECK(strcmp(w_, want) == 0, "output %d: \"%s\", expected \"%s\"", p, w_, want); } while (0)
+
+static bool known(uint8_t i, project_instrument_t *k)
+{
+    if (i > 5u) return false;
+    memset(k, 0, sizeof *k);
+    k->direct = i < 2u;
+    route_direct(&k->def, i == 0u ? "OUT-A" : i == 5u ? "percussions" : "x", 0);
+    strcpy(k->out[0].key, i == 5u ? "0763:0042:AB12:1" : "A");
+    if (i == 5u) {
+        k->def.zones = 2u;
+        k->def.zone[0].channel = 9u; k->def.zone[0].high = 36u;
+        k->def.zone[1] = (route_zone_t){ 3u, 0u, 37u, 127u, -24, ROUTE_NOTES };
+        strcpy(k->out[1].key, "0944:0001::0"); strcpy(k->out[1].name, "volca beats");
+    }
+    return true;
+}
+
+static void test_instruments(void)
+{
+    static route_instrument_t t[SEQ_INSTRUMENTS];
+    static seq_event_t ev[2] = { { 0, 100, 0x90, 36, 90 }, { 0, 100, 0x90, 60, 80 } };
+    static const seq_clip_t clip = { ev, 2, 4u * 480u };
+    static seq_section_t sec[1];
+    static seq_song_t g;
+    memset(&g, 0, sizeof g);
+    memset(sec, 0, sizeof sec);
+    sec[0].bars = 1; sec[0].fill = SEQ_NONE; sec[0].pattern[0] = &clip; sec[0].name = "A";
+    g.parts[0].port = 5; g.parts[0].channel = 3; g.parts[0].name = "drums";
+    g.part_count = 1; g.sections = sec; g.section_count = 1; g.meter_num = g.meter_den = 4;
+
+    reset(&g);
+    memset(t, 0, sizeof t);
+    route_direct(&t[0], "OUT-A", 0); route_direct(&t[1], "OUT-B", 1);
+    strcpy(t[5].name, "percussions");
+    t[5].zones = 2;
+    t[5].zone[0] = (route_zone_t){ 0, 9, 0, 36, 0, ROUTE_ALL };          /* up to C1: channel 10 of the first */
+    t[5].zone[1] = (route_zone_t){ 3, 0, 37, 127, -24, ROUTE_NOTES };    /* the rest two octaves lower, channel 1 */
+    midi_out_connect(3, true);
+    CHECK(route_set(t) && !route_set(t), "the second one waits"); run(1); CHECK(route_set(t), "taken"); run(1);
+    seq_engine_request_start(); run(1);
+    WIRED(0, "99 36 90"); WIRED(3, "90 36 80");
+    run(100); WIRED(0, "89 36 0"); WIRED(3, "80 36 0");
+
+    /* controllers go where a zone wants them, the sound of the part not to NOTES */
+    seq_engine_live_part(0);
+    seq_engine_input(0, 0xB0, 1, 33); run(1); WIRED(0, "B9 1 33"); WIRED(3, "");
+    seq_engine_send_program(5, 3, 7); run(2); WIRED(0, "C9 7"); WIRED(3, "");
+    t[5].zone[0].sends = ROUTE_NO_PROGRAM; (void)route_set(t); run(1);
+    seq_engine_send_cc(5, 3, 0, 1); seq_engine_send_program(5, 3, 7); seq_engine_send_cc(5, 3, 7, 99); run(6); WIRED(0, "B9 7 99");
+
+    /* another table while a key is held: the note ends where it was sent */
+    seq_engine_input(0, 0x90, 72, 50); run(1); WIRED(3, "90 48 50");
+    t[5].zone[1].transpose = 0; (void)route_set(t); run(1); WIRED(3, "80 48 0"); CHECK(!seq_engine_key_held(72), "let go");
+    /* an overlap plays on both; out of the range of MIDI it plays nothing */
+    t[5].zone[1].low = 0; t[5].zone[1].transpose = -24; (void)route_set(t); run(1);
+    seq_engine_input(0, 0x90, 30, 50); seq_engine_input(0, 0x90, 20, 51); run(1);
+    WIRED(0, "99 30 50 99 20 51"); WIRED(3, "90 6 50");
+    seq_engine_input(0, 0x80, 30, 0); seq_engine_input(0, 0x80, 20, 0); run(1); WIRED(0, "89 30 0 89 20 0"); WIRED(3, "80 6 0");
+
+    /* two instruments on one key of one output: it ends with the last one */
+    route_direct(&t[6], "same", 3); (void)route_set(t); run(1);
+    CHECK(route_put3(5, 0x93, 84, 70) && route_put3(6, 0x90, 60, 71), "both"); uart_isr(); WIRED(3, "90 60 70 80 60 0 90 60 71");
+    route_put3(5, 0x83, 84, 0); uart_isr(); WIRED(3, ""); route_put3(6, 0x80, 60, 0); uart_isr(); WIRED(3, "80 60 0");
+
+    /* the device is gone: silence, no error, no hanging note when it is back */
+    midi_out_connect(3, false); uint32_t lost = midi_out_dropped(3);
+    seq_engine_input(0, 0x90, 72, 50); run(1); WIRED(3, ""); CHECK(midi_out_dropped(3) == lost, "not an error");
+    midi_out_connect(3, true); seq_engine_input(0, 0x80, 72, 0); run(1); WIRED(3, "80 48 0");
+    seq_engine_request_panic(); run(1); (void)wired(0); (void)wired(3);
+    /* an instrument that is not there */
+    CHECK(route_put3(40, 0x90, 60, 100) && !route_put3(64, 0x90, 60, 100), "nothing hangs"); WIRED(0, "");
+    midi_out_connect(3, false);
+
+    /* the file: by name, with the outputs spelled out */
+    static uint8_t buf[4000];
+    static project_pool_t pool;
+    project_settings_t set, back;
+    memset(&set, 0, sizeof set);
+    set.tempo_x100 = 12000; seq_engine_get_click(&set.click);
+    size_t n = project_write(&g, &set, buf, sizeof buf);
+    CHECK(n > 0 && project_read(buf, n, &pool, &back) == PROJECT_OK && pool.instrument_count == 0 && pool.plays_on[0] == SEQ_NONE && pool.song.parts[0].port == 0, "without the table");
+    project_instrument = known;
+    g.parts[1] = g.parts[0]; g.parts[1].port = 0; g.parts[2] = g.parts[0]; g.part_count = 3;
+    n = project_write(&g, &set, buf, sizeof buf);
+    project_instrument = NULL;
+    CHECK(n > 0 && project_read(buf, n, &pool, &back) == PROJECT_OK && pool.instrument_count == 2, "%d instruments", pool.instrument_count);
+    const project_instrument_t *k = &pool.instruments[0];
+    CHECK(pool.plays_on[0] == 0 && pool.plays_on[1] == 1 && pool.plays_on[2] == 0 && pool.instruments[1].direct && !k->direct, "who plays on what");
+    CHECK(strcmp(k->def.name, "percussions") == 0 && k->def.zones == 2 && k->def.zone[0].channel == 9 && k->def.zone[0].high == 36 &&
+          k->def.zone[1].low == 37 && k->def.zone[1].transpose == -24 && k->def.zone[1].sends == ROUTE_NOTES &&
+          strcmp(k->out[0].key, "0763:0042:AB12:1") == 0 && strcmp(k->out[1].name, "volca beats") == 0, "the zones");
+    for (size_t cut = 0; cut < n; cut++) CHECK(project_read(buf, cut, &pool, &back) != PROJECT_OK, "cut at %u", (unsigned)cut);
+}
+
 int main(void)
 {
+    test_instruments();
     test_play_fx();
     test_jobs();
     test_midi_parser();

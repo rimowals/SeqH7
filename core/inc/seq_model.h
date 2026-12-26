@@ -44,7 +44,7 @@ typedef struct {
 } seq_clip_t;
 
 typedef struct {
-    uint8_t port;       /* SEQ_PORT_OUT_A / SEQ_PORT_OUT_B */
+    uint8_t port;       /* the instrument it plays on: 0..SEQ_INSTRUMENTS-1, see midi_route.h */
     uint8_t channel;    /* 0..15 */
     bool    mute;
     const char *name;   /* UTF-8, up to 12 characters on the display; may be NULL */

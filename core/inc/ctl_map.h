@@ -119,6 +119,9 @@ typedef enum {
 /* One USB-MIDI packet (cable and code index, 3 bytes) of it. */
 ctl_oxygen_t ctl_from_oxygen(const uint8_t pkt[4], uint32_t now_ms, ctl_cmd_t *cmd);
 
+/* Is this packet played, not a button? Changes nothing: also from an interrupt. */
+bool ctl_oxygen_plays(const uint8_t pkt[4]);
+
 /* Call every main loop pass: gives the command of a button that has just
  * been held for CTL_HOLD_MS. */
 bool ctl_midi_hold(uint32_t now_ms, ctl_cmd_t *cmd);
