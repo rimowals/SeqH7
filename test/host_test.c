@@ -606,6 +606,9 @@ static void test_panic(void)
         parse(p, &c, &a, &b);
         for (int i = 0; i < nmsgs; i++) if ((msgs[i].s & 0xF0) == 0xB0 && msgs[i].d1 == 123) n[p]++;
         CHECK(n[p] == 32, "all notes off on 16 channels, twice: %d", n[p]);
+        int whole = 0;
+        for (int i = 2; i < nmsgs; i++) if (msgs[i].d1 == 123 && (msgs[i].s & 0xF0) == 0xB0) whole += msgs[i - 1].s == msgs[i].s && msgs[i - 1].d1 == 120 && msgs[i - 1].d2 == 0 && msgs[i - 2].s == msgs[i].s && msgs[i - 2].d1 == 64 && msgs[i - 2].d2 == 0;
+        CHECK(whole == 32, "the pedal up and all sound off before it: %d", whole);
         CHECK(midi_out_dropped(p) == 0, "panic fits in the buffer");
     }
 }

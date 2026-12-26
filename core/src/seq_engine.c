@@ -1427,14 +1427,17 @@ static void begin(void)
     running = true;
 }
 
+/* The pedal goes up first: a synth may keep the notes it holds after "all notes off". 120 also ends what still rings. */
 static void panic(void)
 {
+    static const uint8_t cc[3] = { 64u, 120u, 123u };
     flush_note_offs();
     for (uint8_t k = 0; k < 128u; k++) release_key(k);
     route_forget();
     for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) {
-        for (uint8_t ch = 0; ch < 16u; ch++) midi_out_put3(p, (uint8_t)(0xB0u | ch), 123u, 0u);
+        for (uint8_t ch = 0; ch < 16u; ch++) for (uint8_t i = 0; i < 3u; i++) midi_out_put3(p, (uint8_t)(0xB0u | ch), cc[i], 0u);
     }
+    moved_on[PEDAL] = 0u;
 }
 
 uint32_t seq_engine_tick(void)
