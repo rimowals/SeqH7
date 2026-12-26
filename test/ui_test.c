@@ -2953,6 +2953,95 @@ static void test_names(void)
     card_state = STORAGE_NO_CARD; poll(300);
 }
 
+/* ---- PARTS / MIXER ---- */
+
+static void ctl(int action, int index, int value) { ctl_cmd_t k = { (ctl_action_t)action, (int16_t)value, (uint8_t)index }; app_command(&k); run(30); }
+
+static void test_mixer(void)
+{
+    int arg;
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_MIDI);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    tap(400, 450); tap(750, 184); poll(10);
+    CHECK(ui_hit(48, 200, &arg) == UI_MIX && arg == 0, "MIXER is open");
+    CHECK(ui_hit(664 + 40, 200, &arg) == UI_MIX && arg == 7 && ui_hit(136, 370, &arg) == UI_MIX_MUTE && arg == 1, "columns");
+#define MIXP(p) (&edit_song()->parts[p])
+    check_screen("mixer"); resync();
+
+    /* a finger: from the volume it has, one undo step */
+    seq_part_t v = *MIXP(2);
+    v.volume = 101u; v.pan = 65u; v.reverb = 0u; v.chorus = 0u;
+    CHECK(edit_set_part(2, &v, "x"), "set"); app_edited(); poll(10);
+    down(0, 224, 200); down(0, 224, 190); down(0, 224, 214); poll(30);
+    CHECK(MIXP(2)->volume < 101u && MIXP(2)->volume > 70u, "dragged down: %u", MIXP(2)->volume);
+    down(0, 224, 420); poll(30); CHECK(MIXP(2)->volume == 1u, "the lowest: %u", MIXP(2)->volume);
+    down(0, 224, 0); poll(30); CHECK(MIXP(2)->volume == 128u, "the highest: %u", MIXP(2)->volume);
+    up(); poll(30); check_screen("mixer_drag"); resync();
+    tap(570, 450); CHECK(MIXP(2)->volume == 101u, "one UNDO: %u", MIXP(2)->volume);
+    /* two fingers */
+    seq_part_t w = *MIXP(3); w.volume = 101u; CHECK(edit_set_part(3, &w, "x"), "set"); app_edited(); poll(10);
+    down(0, 224, 200); down(1, 312, 200); down(0, 224, 210); down(1, 312, 190); down(0, 224, 230); down(1, 312, 180); up(); poll(50);
+    CHECK(MIXP(2)->volume < 101u && MIXP(3)->volume > 101u, "two faders: %u %u", MIXP(2)->volume, MIXP(3)->volume);
+
+    /* faders of the controller wait until they pass the volume */
+    v = *MIXP(2); v.volume = 81u; CHECK(edit_set_part(2, &v, "x"), "set"); app_edited(); poll(10);
+    ctl(CTL_FADER, 2, 20); CHECK(MIXP(2)->volume == 81u, "far away: %u", MIXP(2)->volume);
+    check_screen("mixer_catch"); resync();
+    ctl(CTL_FADER, 2, 60); CHECK(MIXP(2)->volume == 81u, "not yet");
+    ctl(CTL_FADER, 2, 90); CHECK(MIXP(2)->volume == 91u, "caught: %u", MIXP(2)->volume);
+    ctl(CTL_FADER, 2, 10); CHECK(MIXP(2)->volume == 11u, "follows: %u", MIXP(2)->volume);
+    tap(570, 450); CHECK(MIXP(2)->volume == 81u, "UNDO: %u", MIXP(2)->volume);
+    ctl(CTL_FADER, 2, 11); CHECK(MIXP(2)->volume == 81u, "waits again: %u", MIXP(2)->volume);
+    ctl(CTL_PART_BANK_SET, 0, 1); ctl(CTL_FADER, 2, 127); ctl(CTL_PART_BANK_SET, 0, 0);
+    ctl(CTL_FADER, 2, 126); CHECK(MIXP(2)->volume == 81u, "another bank between: %u", MIXP(2)->volume);
+
+    /* knobs: pan, then reverb, chorus */
+    ctl(CTL_KNOB, 2, 5); CHECK(MIXP(2)->pan == 70u, "pan: %u", MIXP(2)->pan);
+    tap(750, 326); ctl(CTL_KNOB, 2, 1); CHECK(MIXP(2)->reverb == 41u, "reverb: %u", MIXP(2)->reverb);
+    check_screen("mixer_reverb"); resync();
+    tap(750, 326); ctl(CTL_KNOB, 2, 1); ctl(CTL_KNOB, 2, 3); CHECK(MIXP(2)->chorus == 24u, "chorus: %u", MIXP(2)->chorus);
+
+    /* the upper row by touch, its list */
+    down(0, 224, 80); down(0, 256, 80); up(); poll(10); CHECK(MIXP(2)->chorus > 24u, "the field: %u", MIXP(2)->chorus);
+    hold(224, 80, 700); up(); poll(10); check_screen("mixer_list"); resync();
+    tap(170, 200); CHECK(MIXP(2)->chorus == 101u, "from the list: %u", MIXP(2)->chorus);
+    hold(224, 80, 700); up(); poll(10);
+    tap(750, 450); poll(10); CHECK(ui_hit(48, 200, &arg) == UI_MIX, "BACK closes the list only");
+
+    /* choose, mute, RESET */
+    tap(224, 250); CHECK(!seq_engine_muted(2), "not muted");
+    tap(224, 370); CHECK(seq_engine_muted(2), "MUTE"); tap(224, 370); CHECK(!seq_engine_muted(2), "again");
+    tap(750, 374); CHECK(MIXP(2)->volume == 101u && MIXP(2)->pan == 65u && MIXP(2)->reverb == 41u && MIXP(2)->chorus == 21u, "RESET: %s", app_message());
+    tap(570, 450); CHECK(MIXP(2)->volume == 81u && MIXP(2)->pan == 70u, "UNDO of RESET");
+
+    /* keys */
+    tap(224, 250);
+    cmd(CTL_UP, 100); CHECK(MIXP(2)->volume == 82u, "Up: %u", MIXP(2)->volume);
+    cmd(CTL_DOWN, -1000); CHECK(MIXP(2)->volume == 72u, "Shift+Down: %u", MIXP(2)->volume);
+    cmd(CTL_PARAM, 1); cmd(CTL_VALUE_DELTA, 100); CHECK(MIXP(2)->pan == 71u, "+ on PAN: %u", MIXP(2)->pan);
+    cmd(CTL_RIGHT, 1); cmd(CTL_VALUE_DELTA, -100); CHECK(MIXP(2)->pan == 71u, "the next part");
+    /* an empty place does nothing */
+    int parts = edit_song()->part_count;
+    if (parts % 8) {
+        ctl(CTL_PART_BANK_SET, 0, parts / 8);
+        int c = parts % 8;
+        tap(48 + 88 * c, 250); down(0, 48 + 88 * c, 200); down(0, 48 + 88 * c, 260); up(); tap(750, 374); tap(48 + 88 * c, 370); poll(30);
+        check_screen("mixer_empty"); resync();
+        ctl(CTL_PART_BANK_SET, 0, 0);
+    }
+    CHECK(edit_song()->part_count == parts, "no new part");
+
+    /* PLAY: faders and knobs work there too */
+    tap(48, 450);
+    int pan = MIXP(2)->pan;
+    ctl(CTL_KNOB, 2, -3); CHECK(MIXP(2)->pan == pan - 3, "PLAY pan: %u", MIXP(2)->pan);
+    ctl(CTL_FADER, 2, 0); ctl(CTL_FADER, 2, 127); CHECK(MIXP(2)->volume == 128u, "PLAY volume: %u", MIXP(2)->volume);
+    check_screen("play_faders"); resync();
+#undef MIXP
+    app_usb_status(0);
+}
+
 /* ---- FILES / IMPORT ---- */
 
 static uint8_t midi_bytes[8192];
@@ -3144,6 +3233,7 @@ int main(int argc, char **argv)
     test_usb_out();
     test_devices_screen();
     test_names();
+    test_mixer();
     test_import();
     test_splash();
     test_info_screen();

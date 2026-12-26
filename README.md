@@ -413,10 +413,28 @@ na tym samym wyjściu i kanale. Wszystko można zmieniać podczas grania, trwaj�
     Wartości idą do instrumentu od razu po zmianie, po otwarciu projektu i po **SEND INIT**.
   - TRANSP. −48…+48 półtonów; nuty spoza zakresu MIDI nie grają. Przesuwa wszystkie nuty partii, więc przy perkusji zostaw 0.
   - MUTE: dotknięcie włącza i wyłącza (jak na PLAY, UNDO go nie dotyczy).
-- INPUT, MIXER i PLAY FX: „Coming soon”.
+- INPUT i PLAY FX: „Coming soon”.
 
 **Wpisywanie nazwy:** litery na ekranie, enkoderem (obrót wybiera, naciśnięcie wpisuje) albo z klawiatury USB. Podświetlona
 stara nazwa znika przy pierwszej literze. OK / Enter zatwierdza, CANCEL / BACK / Esc zostawia starą.
+
+### Ekran MIXER (PARTS → MIXER)
+
+Osiem partii banku obok siebie. Bank zmienia pole PARTS w rogu, przesunięcie palcem w bok albo przycisk banku kontrolera.
+
+- **Suwak** to VOLUME (CC 7). Przeciągaj kolumnę w górę lub w dół z dowolnego miejsca: wartość rusza od obecnej, bez skoku.
+  Można kilkoma palcami naraz. Pusty suwak i „—” = głośność nie jest wysyłana; pierwszy ruch zaczyna od 100.
+  Pasek obok suwaka to aktywność MIDI partii.
+- **Górny rząd** to parametr pokręteł: PAN, REVERB albo CHORUS. Zmienia go przycisk pod PLAY FX. Pole przeciąga się,
+  a przytrzymanie otwiera listę (także „not sent”).
+- **MUTE** działa od razu, jak na PLAY. **RESET** ustawia wybranej partii VOLUME 100, PAN środek, REVERB 40 i CHORUS 20,
+  ale tylko tam, gdzie coś jest wysyłane. UNDO cofa RESET i cały ruch suwaka jednym krokiem.
+- **Suwaki 1–8 kontrolera** to głośność, **pokrętła 1–8** górny rząd. Suwak trzeba „złapać”: głośność rusza dopiero,
+  gdy suwak minie jej obecną wartość. Błękitny trójkąt pokazuje, gdzie stoi prawdziwy suwak, a pasek na dole podpowiada kierunek.
+- Suwaki działają jako głośność także na pozostałych ekranach poza PATTERN, a na PLAY pokrętła to pan.
+- Klawiatura: ← → partia, ↑ ↓ głośność (Shift ×10), `[` `]` parametr, `+` `−` zmiana, Enter lista, Delete RESET.
+  Enkoder: naciśnij kolumnę lub pole i kręć.
+- Nie ma jeszcze EXPRESSION ani dowolnego CC.
 
 ### Ekran INIT (PARTS → INIT)
 
@@ -779,6 +797,9 @@ Wbudowana mapa działa tylko na płytce.
 | SECTIONS: pola NAME–HOTKEY | pokrętła 1–8 | pokrętła 1–8 |
 | PARTS: pola NAME–INPUT | pokrętła 1–8 | pokrętła 1–8 |
 | PATTERN: rząd pól | pokrętła 1–8 | pokrętła 1–8 |
+| MIXER: PAN, REVERB albo CHORUS partii banku | pokrętła 1–8 | pokrętła 1–8 |
+| PLAY: pan partii banku | pokrętła 1–8 | pokrętła 1–8 |
+| głośność partii banku (poza PATTERN) | suwaki 1–8 | suwaki 1–8 |
 | PATTERN: dynamika 8 kroków | suwaki 1–8 | suwaki 1–8 |
 
 Pokrętła działają różnicą położenia, więc pierwszy ruch po podłączeniu tylko ustala punkt odniesienia.
