@@ -228,6 +228,9 @@ static void MX_XSPI1_Init(void)
   XSPIM_CfgTypeDef sXspiManagerCfg = {0};
 
   /* USER CODE BEGIN XSPI1_Init 1 */
+  /* The PSRAM (APS256XXN) refreshes itself only while nCS is high; it may be low for 4 us at most (tCEM, standard
+   * temperature). Refresh = 196 lets it go after 2 us at 100 MHz, like the BSP of ST. 0 = no limit: LTDC reads up to
+   * 8 KB in one go. Set in SeqH7.ioc too; to be counted again when the clock of the PSRAM changes. */
 
   /* USER CODE END XSPI1_Init 1 */
   /* XSPI1 parameter configuration*/
@@ -244,7 +247,7 @@ static void MX_XSPI1_Init(void)
   hxspi1.Init.SampleShifting = HAL_XSPI_SAMPLE_SHIFT_NONE;
   hxspi1.Init.ChipSelectBoundary = HAL_XSPI_BONDARYOF_8KB;
   hxspi1.Init.MaxTran = 0;
-  hxspi1.Init.Refresh = 0;
+  hxspi1.Init.Refresh = 196;
   hxspi1.Init.MemorySelect = HAL_XSPI_CSSEL_NCS1;
   if (HAL_XSPI_Init(&hxspi1) != HAL_OK)
   {
