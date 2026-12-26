@@ -192,8 +192,10 @@ w kolejce na pętlę główną (`app/usb_in.c`).
 
 Napisy na ekranie są po angielsku. Górna belka: start/stop, pozycja, tempo, utwór, tryb zmiany (SWITCH: BAR = na
 takcie, END = na końcu sekcji), metronom (CLICK), urządzenia. Pod nią: co gra, co nastąpi i za ile (miary, powyżej 8
-miar takty) i FILL; dalej 8 sekcji banku i wszystkie 32 partie: nazwa, aktywność MIDI, pasek pętli (tyle pól, ile taktów
+miar takty) i FILL; dalej 16 sekcji i 16 partii, każde w dwóch rzędach po 8: nazwa, aktywność MIDI, pasek pętli (tyle pól, ile taktów
 ma pattern). Kolory: zielony = gra, bursztynowy = czeka, fioletowy = fill, błękitny = wybór i bank kontrolera.
+Klawisze F1–F8, 1–8 i kontroler działają na rząd z błękitnym polem po prawej (SECTIONS 1–8, partie 1–8). Dotknięcie drugiego pola
+przełącza je na drugi rząd, a dotknięcie błękitnego pokazuje następne 16: sekcje od 17 albo partie 17–32.
 Każda akcja daje komunikat na 2 s. Fill nie ma numeru w rzędzie sekcji; litera F oznacza sekcję, która ma fill.
 UNDO i MENU działają na każdym ekranie; miejsca z napisem „Coming soon” przyjdą w następnych etapach.
 
@@ -698,8 +700,8 @@ Zmiany tempa i brzmienia trafiają na najbliższą miarę taktu. SysEx i teksty 
 Style (`.sty`, także `.prs`, `.sst`, `.pcs`, `.bcs`, `.fps`; formaty SFF1 i SFF2) kopiuje się do folderu `/seqh7/ymstyle`. Ekran jest ten sam co dla
 pliku MIDI, tylko SPLIT nie działa, bo podział jest w stylu.
 
-- **Sekcje**: Main, Intro, Ending i Fill In. „Fill In AA” staje się fillem sekcji „Main A” itd.; pozostałe filly (np. „Fill In BA”)
-  są osobnymi sekcjami. Intro przechodzi samo do Main o tej samej literze, Ending zatrzymuje sekwencer. CHAIN jest pusty, PLAY na ekranie PLAY albo SECTIONS gra „Main A”.
+- **Sekcje** w kolejności: Intro, Main, Ending, Fill In. „Fill In AA” staje się fillem sekcji „Main A” itd.; pozostałe filly (np. „Fill In BA”)
+  są osobnymi sekcjami. Intro przechodzi samo do Main o tej samej literze, Ending zatrzymuje sekwencer. CHAIN jest pusty, PLAY na ekranie PLAY albo SECTIONS zaczyna od pierwszej sekcji, czyli od „Intro A”, a gdy styl nie ma intro, od „Main A”.
 - **Partie**: po jednej na kanał stylu, z nazwą tego, co grają (Rhythm 1, Rhythm 2, Bass, Chord 1, Chord 2, Pad, Phrase 1, Phrase 2).
   Styl może mieć osobne wersje partii dla różnych akordów: są to wtedy osobne partie i każda odzywa się tylko pod swoimi akordami.
 - **Reguły harmonii** pochodzą z bloku CASM: akord źródłowy, sposób zmiany nut, najwyższy akord, zakres klawiszy i co robić z nutą, która
@@ -729,10 +731,10 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | CLICK | metronom wł./wył. | następne wyjścia (MIDI + słuchawki → MIDI → słuchawki) |
 | NEXT | anuluj żądanie sekcji | – |
 | FILL | fill bieżącej sekcji | – |
-| sekcja 1–8 | żądanie sekcji | przy zatrzymanym: ta sekcja na ekranie SECTIONS |
-| SECTIONS 1–8… | następny bank sekcji | poprzedni bank |
+| sekcja 1–16 | żądanie sekcji | przy zatrzymanym: ta sekcja na ekranie SECTIONS |
+| SECTIONS 1–8, 9–16… | rząd sekcji dla klawiszy i kontrolera; błękitne: następne 16 | poprzednie 16 |
 | partia 1–32 | mute | przy zatrzymanym: ta partia na ekranie PARTS |
-| 1–8, 9–16, 17–24, 25–32 | bank partii dla klawiszy i kontrolera | – |
+| 1–8, 9–16… | rząd partii dla klawiszy i kontrolera; błękitne: partie 17–32 i z powrotem | – |
 | utwór, zakładka SYSTEM | ekran FILES | – |
 | plik na liście | wybór, drugie dotknięcie = OPEN | – |
 | SECTIONS: pattern, nazwa sekcji | wybór, drugie dotknięcie = otwarcie | menu |

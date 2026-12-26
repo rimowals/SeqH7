@@ -401,8 +401,11 @@ smf_err_t sty_build(smf_t *s, const sty_t *y, const sty_options_t *o, project_po
     }
     if (g->part_count == 0u) return SMF_NO_PARTS;
 
-    for (uint8_t i = 0; i < y->section_count; i++) {
+    /* in the order they are played: Intro, Main, Ending, then the fills */
+    static const uint8_t order[4] = { STY_INTRO, STY_MAIN, STY_ENDING, STY_FILL };
+    for (uint8_t n_kind = 0; n_kind < 4u; n_kind++) for (uint8_t i = 0; i < y->section_count; i++) {
         const sty_section_t *q = &y->section[i];
+        if (q->kind != order[n_kind]) continue;
         uint32_t bars = (q->to - q->from + bar / 2u) / bar;
         seq_section_t *sec = &pool->sections[g->section_count];
         if (bars == 0u) bars = 1u;
@@ -434,8 +437,8 @@ smf_err_t sty_build(smf_t *s, const sty_t *y, const sty_options_t *o, project_po
     /* "Fill In BB" comes before "Main B" */
     for (uint8_t i = 0; i < g->section_count; i++) for (uint8_t k = 0; k < g->section_count; k++) {
         const char *f = pool->section_name[k];
-        char main_letter = y->section[i].name[5];
-        if (y->section[i].kind == STY_MAIN && y->section[k].kind == STY_FILL && f[8] == main_letter && f[9] == main_letter && f[10] == 0) pool->sections[i].fill = k;
+        char main_letter = pool->section_name[i][5];
+        if (pool->sections[i].kind == SEQ_TYPE_SECTION && !pool->sections[i].is_fill && pool->sections[k].is_fill && f[8] == main_letter && f[9] == main_letter && f[10] == 0) pool->sections[i].fill = k;
     }
     uint32_t us = s->tempo_count ? s->tempo[0].us : 500000u, t = us ? (uint32_t)((6000000000ull + us / 2u) / us) : 12000u;
     set->tempo_x100 = (uint16_t)(t < SEQ_TEMPO_MIN_X100 ? SEQ_TEMPO_MIN_X100 : t > SEQ_TEMPO_MAX_X100 ? SEQ_TEMPO_MAX_X100 : t);

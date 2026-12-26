@@ -169,9 +169,9 @@ static void test_style(void)
     const seq_song_t *g = &pool.song;
     uint8_t where;
     CHECK(seq_song_validate(g, &where) == SEQ_OK, "valid: %s %u", seq_err_name(seq_song_validate(g, &where)), where);
-    CHECK(g->part_count == 6 && g->section_count == 4 && g->sections[0].bars == 6 && g->sections[2].bars == 1, "%u parts, %u sections, %u bars", g->part_count, g->section_count, g->sections[0].bars);
-    CHECK(g->sections[0].fill == 3 && g->sections[1].fill == SEQ_NONE && g->sections[3].is_fill && !g->sections[2].is_fill, "fills");
-    CHECK(g->sections[2].kind == SEQ_TYPE_INTRO && g->sections[2].next == SEQ_NONE && seq_section_next(g, 2) == 0 && g->sections[0].kind == SEQ_TYPE_SECTION && g->sections[3].kind == SEQ_TYPE_SECTION, "the intro leads to Main A");
+    CHECK(g->part_count == 6 && g->section_count == 4 && g->sections[1].bars == 6 && g->sections[0].bars == 1, "%u parts, %u sections, %u bars", g->part_count, g->section_count, g->sections[1].bars);
+    CHECK(g->sections[1].fill == 3 && g->sections[2].fill == SEQ_NONE && g->sections[3].is_fill && !g->sections[0].is_fill, "fills");
+    CHECK(g->sections[0].kind == SEQ_TYPE_INTRO && g->sections[0].next == SEQ_NONE && seq_section_next(g, 0) == 1 && g->sections[1].kind == SEQ_TYPE_SECTION && g->sections[3].kind == SEQ_TYPE_SECTION, "the intro leads to Main A");
 
     int bass = part_named(g, "Bass"), chord = part_named(g, "Chord 1"), maj = part_named(g, "Lead Maj"), min = part_named(g, "Lead Min"), r1 = part_named(g, "Rhythm 1"), r2 = part_named(g, "Rhythm 2");
     CHECK(bass == 2 && chord == 3 && maj == 4 && min == 5 && r1 == 0 && r2 == 1, "%d %d %d %d %d %d", r1, r2, bass, chord, maj, min);
@@ -180,24 +180,24 @@ static void test_style(void)
     CHECK(k->channel == 10 && k->volume == 91 && k->program == 33 && k->sound == (SEQ_SOUND_PROGRAM | SEQ_SOUND_MSB) && k->msb == 0, "bass: %u %u %u", k->channel, k->volume, k->program);
     CHECK(k->harm.rule == HARM_BASS && k->harm.high_root == 4 && k->harm.low == 28 && k->harm.high == 54, "its rule: %u %u", k->harm.rule, k->harm.high_root);
     CHECK(g->parts[r1].channel == 9 && g->parts[r2].channel == 9 && g->parts[r1].harm.rule == HARM_OFF, "drums");
-    CHECK(g->parts[chord].harm.rule == HARM_CHORD && g->sections[2].rule[chord] == 1 && g->rules[0].rule == HARM_OFF, "the intro has a rule of its own");
+    CHECK(g->parts[chord].harm.rule == HARM_CHORD && g->sections[0].rule[chord] == 1 && g->rules[0].rule == HARM_OFF, "the intro has a rule of its own");
     CHECK(g->parts[maj].harm.skip == MINOR && g->parts[min].harm.skip == (uint32_t)~MINOR && g->parts[min].harm.from_type == CHORD_MIN + 1 && g->parts[maj].harm.held == HARM_HELD_STOP, "variants");
-    const seq_clip_t *c = g->sections[2].pattern[chord];
+    const seq_clip_t *c = g->sections[0].pattern[chord];
     CHECK(c->events[0].status == 0xB0 && c->events[0].d1 == 11 && c->events[0].d2 == 50, "expression of the intro");
-    c = g->sections[1].pattern[chord];
+    c = g->sections[2].pattern[chord];
     CHECK(c->events[0].d1 == 11 && c->events[0].d2 == 127, "and back in Main B");
 
     /* everything plays at another bar: 1 drums, 2 drums, 3 bass, 4 chord, 5 and 6 variants. No chord yet: over C major */
     const seq_chord_t am = { 9, CHORD_MIN7, CHORD_NO_BASS }, fc = { 5, CHORD_MAJ, 0 };
-    over(g, 0, NULL, "10:60 10:36 11:36 12:60 12:64 12:67 12:71 15:76 ", 6 * 1920 - 1);
-    over(g, 0, &am, "10:60 10:36 11:33 12:60 12:64 12:67 12:69 15:84 ", 6 * 1920 - 1);
-    over(g, 0, &fc, "10:60 10:36 11:36 12:60 12:65 12:69 15:81 ", 6 * 1920 - 1);
-    over(g, 2, &am, "12:60 12:64 12:67 ", 1900);
+    over(g, 1, NULL, "10:60 10:36 11:36 12:60 12:64 12:67 12:71 15:76 ", 6 * 1920 - 1);
+    over(g, 1, &am, "10:60 10:36 11:33 12:60 12:64 12:67 12:69 15:84 ", 6 * 1920 - 1);
+    over(g, 1, &fc, "10:60 10:36 11:36 12:60 12:65 12:69 15:81 ", 6 * 1920 - 1);
+    over(g, 0, &am, "12:60 12:64 12:67 ", 1900);
 
     static uint8_t buf[PROJECT_MAX_FILE];
     size_t n = project_write(g, &set, buf, sizeof buf);
     CHECK(n && project_read(buf, n, &again, &got) == PROJECT_OK, "saved");
-    over(&again.song, 0, &am, "10:60 10:36 11:33 12:60 12:64 12:67 12:69 15:84 ", 6 * 1920 - 1);
+    over(&again.song, 1, &am, "10:60 10:36 11:33 12:60 12:64 12:67 12:69 15:84 ", 6 * 1920 - 1);
 
     sty_options_t o = { 0xFFFFFFFFu, STY_YAMAHA, 0 };
     CHECK(sty_build(&smf, &sty, &o, &pool, &set) == SMF_OK && g->parts[bass].lsb == 112 && g->parts[r1].channel == 8 && g->parts[r2].msb == 127, "as in the file");
@@ -236,6 +236,12 @@ static void real(const char *path)
     const seq_song_t *g = &pool.song;
     printf("%s: SFF%u%s, %u/%u, %.2f, %u parts, %u sections, %u rules%s\n", name, sty.format, sty.casm ? "" : " without CASM", g->meter_num, g->meter_den, set.tempo_x100 / 100.0, g->part_count, g->section_count, g->rule_count, smf.cut ? ", cut" : "");
     CHECK(seq_song_validate(g, &where) == SEQ_OK, "%s %u", seq_err_name(seq_song_validate(g, &where)), where);
+    for (int i = 0, was = 0; i < g->section_count; i++) {
+        const seq_section_t *x = &g->sections[i];
+        int rank = x->is_fill ? 3 : x->kind == SEQ_TYPE_INTRO ? 0 : x->kind == SEQ_TYPE_ENDING ? 2 : 1;
+        CHECK(rank >= was, "%s: Intro, Main, Ending, Fill In", x->name); was = rank;
+        if (x->fill != SEQ_NONE) { const char *fn = g->sections[x->fill].name; CHECK(rank == 1 && !strncmp(fn, "Fill In ", 8) && fn[8] == x->name[5] && fn[9] == x->name[5], "%s has %s", x->name, fn); }
+    }
     static const char *const rule[HARM_RULES] = { "off", "root", "melody", "chord", "bass", "mel", "harm", "nat", "dor", "arp" };
     for (int p = 0; p < g->part_count; p++) printf("   %-10s ch%-2u %-6s prog %3u snd %u msb %u", g->parts[p].name, g->parts[p].channel + 1u, rule[g->parts[p].harm.rule], g->parts[p].program + 1u, g->parts[p].sound, g->parts[p].msb), printf(p % 2 || p == g->part_count - 1 ? "\n" : " |");
     printf("   ");

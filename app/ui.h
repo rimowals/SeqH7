@@ -14,6 +14,7 @@
 
 #define UI_LEVEL_MAX 76u            /* part activity bar, pixels */
 #define UI_PART_H 36                /* PLAY: a row of parts */
+#define UI_PLAY_ITEMS 16            /* PLAY: sections and parts at once, two banks of each */
 #define UI_MIX_TRACK 152            /* MIXER: way of a fader, pixels */
 
 #define UI_FILE_ROWS 6              /* files on one page */
