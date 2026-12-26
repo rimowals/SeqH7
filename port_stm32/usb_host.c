@@ -4,8 +4,9 @@
  * What it does:
  *   1. Supplies 5 V VBUS on CN18. The board switches VBUS with a TCPP03
  *      protection chip (I2C1 PB6/PB9, address 0x34, enable PM9). We put it
- *      in normal mode and close the "provider" gate. No USB Power Delivery
- *      stack: a hub or a device on a C-to-A adapter only needs VBUS.
+ *      in normal mode and close the "provider" gate. The CC lines (UCPD1) say
+ *      "I am a host" as USB-C wants it: a dock starts only then. No USB Power
+ *      Delivery stack: 5 V only, no agreement about who feeds whom.
  *   2. Clocks the internal HS PHY from the 24 MHz HSE (Boot runs on HSI).
  *   3. Runs TinyUSB as host: hub, USB-MIDI and HID keyboard.
  *   4. Turns keys and MIDI CCs into sequencer commands (core/ctl_map.c).
@@ -73,7 +74,73 @@ static bool vbus_arm(void)
     return tcpp_read(TCPP_REG_ACK, &ack) && (ack & TCPP_GDP_CLOSED) != 0u;
 }
 
-static bool vbus_on(void)
+/* What the USB-C connector does. Not static: read with the debugger when a dock is silent. */
+typedef enum { C_EMPTY, C_WAIT, C_ON, C_FED } usbc_state_t;
+volatile struct {
+    uint8_t  state;                       /* usbc_state_t */
+    uint8_t  cc1, cc2;                    /* 0 = Ra (cable), 1 = Rd (a device), 2 = open */
+    uint8_t  attached;                    /* a device was seen on CC */
+    uint8_t  flags;                       /* of the TCPP03, before our 5 V */
+    uint8_t  detached;                    /* how often it went away */
+    uint32_t since;
+} usbc;
+
+#define TCPP_DISCHARGE      0x40u
+#define TCPP_FLAG_VBUS_OK   0x20u
+#define EMPTY_MS     300u                 /* VBUS off and discharged: a dock starts anew */
+#define ATTACH_MS    120u                 /* USB-C: 100..200 ms the same on CC */
+#define DETACH_MS    300u
+#define NO_CC_MS     1500u                /* an adapter without the resistor on CC: 5 V as ever */
+#define FED_MS       3000u                /* the dock feeds the connector, but no device shows up */
+
+/* CC1 = PM0, CC2 = PM1: pull-ups of a source with the default USB current (as in the USBPD library of ST) */
+static void cc_init(void)
+{
+    GPIO_InitTypeDef g = {0};
+    __HAL_RCC_GPIOM_CLK_ENABLE();
+    g.Pin = GPIO_PIN_0 | GPIO_PIN_1;
+    g.Mode = GPIO_MODE_ANALOG;
+    g.Pull = GPIO_NOPULL;
+    HAL_GPIO_Init(GPIOM, &g);
+    __HAL_RCC_UCPD1_CLK_ENABLE();
+    UCPD1->CFG1 = 0x0Du | (0x10u << UCPD_CFG1_IFRGAP_Pos) | (7u << UCPD_CFG1_TRANSWIN_Pos) | UCPD_CFG1_PSC_UCPDCLK_0;
+    if (HAL_GetDEVID() == 0x485u && (HAL_GetREVID() == 0x1000u || HAL_GetREVID() == 0x1001u)) {
+        const uint32_t t = *(const volatile uint32_t *)0x52002834u;             /* factory trimming */
+        UCPD1->CFG3 = ((t >> 4 & 0xFu) << UCPD_CFG3_TRIM_CC1_RP_Pos) | ((t >> 20 & 0xFu) << UCPD_CFG3_TRIM_CC2_RP_Pos) |
+                      ((t & 0xFu) << UCPD_CFG3_TRIM_CC1_RD_Pos) | ((t >> 16 & 0xFu) << UCPD_CFG3_TRIM_CC2_RD_Pos);
+    }
+    UCPD1->CFG1 |= UCPD_CFG1_UCPDEN;
+    UCPD1->CR = UCPD_CR_ANASUBMODE_0;                       /* source, default current */
+    UCPD1->CR = UCPD_CR_ANASUBMODE_0 | UCPD_CR_CCENABLE;    /* on both lines */
+    HAL_PWREx_DisableUCPDDeadBattery();                     /* else we look like a device that wants power */
+}
+
+static bool cc_device(void)
+{
+    uint32_t sr = UCPD1->SR;
+    usbc.cc1 = (uint8_t)((sr & UCPD_SR_TYPEC_VSTATE_CC1) >> UCPD_SR_TYPEC_VSTATE_CC1_Pos);
+    usbc.cc2 = (uint8_t)((sr & UCPD_SR_TYPEC_VSTATE_CC2) >> UCPD_SR_TYPEC_VSTATE_CC2_Pos);
+    return usbc.cc1 == 1u || usbc.cc2 == 1u;
+}
+
+static void usbc_go(usbc_state_t s)
+{
+    usbc.state = (uint8_t)s;
+    usbc.since = HAL_GetTick();
+}
+
+static bool vbus_off(void)
+{
+    usbc_go(C_EMPTY);
+    return tcpp_write(TCPP_REG_CTRL, TCPP_MODE_NORMAL | TCPP_GDC_OPEN | TCPP_DISCHARGE);
+}
+
+static bool port_connected(void)          /* something pulls up D+ */
+{
+    return (*(const volatile uint32_t *)(USB_OTG_HS_PERIPH_BASE + 0x440u) & 1u) != 0u;
+}
+
+static void vbus_init(void)
 {
     GPIO_InitTypeDef g = {0};
     __HAL_RCC_GPIOM_CLK_ENABLE();
@@ -90,7 +157,8 @@ static bool vbus_on(void)
     HAL_Delay(5);
 
     i2c1_init();
-    return vbus_arm();
+    (void)vbus_off();
+    cc_init();
 }
 
 /* ---- clocks and power of the HS PHY ------------------------------------- */
@@ -196,7 +264,7 @@ static void publish(void)
 
 bool usb_host_init(void)
 {
-    vbus_ok = vbus_on();
+    vbus_init();                              /* vbus_watch() switches the 5 V on */
     bool clk = phy_clock_init();
     publish();
     if (!clk) {
@@ -209,14 +277,63 @@ bool usb_host_init(void)
     const tusb_rhport_init_t rh = { .role = TUSB_ROLE_HOST, .speed = TUSB_SPEED_HIGH };
     tusb_init(BOARD_TUH_RHPORT, &rh);
     started = true;
-    return vbus_ok;
+    return true;
 }
 
-/* Watch the TCPP03: re-arm after a fault, keep the red square honest. */
+/* 5 V on and off with what is on the CC lines. Then watch the TCPP03: re-arm
+ * after a fault, keep the red square honest. */
 static void vbus_watch(void)
 {
-    static uint32_t last;
+    static uint32_t last, same_since;
+    static bool device;
     uint32_t now = HAL_GetTick();
+    bool d = cc_device();
+    if (d != device) { device = d; same_since = now; }
+    uint32_t same = now - same_since, here = now - usbc.since;
+
+    switch ((usbc_state_t)usbc.state) {
+    case C_EMPTY:
+        vbus_ok = false;
+        if (here < EMPTY_MS) return;
+        (void)tcpp_write(TCPP_REG_CTRL, TCPP_MODE_NORMAL | TCPP_GDC_OPEN);       /* the discharge ends */
+        usbc.attached = 0u;
+        usbc_go(C_WAIT);
+        return;
+    case C_WAIT:
+        if (!(device && same >= ATTACH_MS && here >= ATTACH_MS) && here < NO_CC_MS) return;
+        usbc.attached = device;
+        uint8_t flags = 0u;
+        (void)tcpp_read(TCPP_REG_FLAG, &flags);             /* reading clears old ones */
+        (void)tcpp_read(TCPP_REG_FLAG, &flags);
+        usbc.flags = flags;
+        if ((flags & TCPP_FLAG_VBUS_OK) != 0u) {            /* 5 V from outside: not two supplies on one wire */
+            vbus_ok = true;
+            usbc_go(C_FED);
+            return;
+        }
+        vbus_ok = vbus_arm();
+        usbc_go(C_ON);
+        return;
+    case C_FED:
+        if (here < FED_MS || port_connected()) {
+            uint8_t f = 0u;
+            if ((now - last) < VBUS_CHECK_MS) return;
+            last = now;
+            if (tcpp_read(TCPP_REG_FLAG, &f) && (f & TCPP_FLAG_VBUS_OK) == 0u) usbc_go(C_WAIT);     /* it stopped */
+            return;
+        }
+        vbus_ok = vbus_arm();
+        usbc_go(C_ON);
+        return;
+    case C_ON:
+        if (device) usbc.attached = 1u;
+        if (usbc.attached != 0u && !device && same >= DETACH_MS && !port_connected()) {
+            usbc.detached++;
+            (void)vbus_off();
+            return;
+        }
+        break;
+    }
     if ((now - last) < VBUS_CHECK_MS) return;
     last = now;
 
