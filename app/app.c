@@ -1652,7 +1652,7 @@ static void on_tap(ui_target_t target, int arg)
     case UI_MIX:          mixer_focus(true); parts_select((uint8_t)(part_bank * 8 + arg)); break;
     case UI_MIX_MUTE:     mute_part((uint8_t)(part_bank * 8 + arg)); break;       /* the encoder */
     case UI_MIX_OP:       if (arg == 0) mixer_next_knobs(); else { parts_model(&model); mixer_defaults(model.part); } break;
-    case UI_PARAM:        if (on_mixer()) { parts_select((uint8_t)(part_bank * 8 + arg)); mixer_focus(false); } else if (on_parts()) { if (part_field(arg) == UI_PP_NAME) parts_rename(); else parts_param(part_field(arg)); } else if (on_devices()) devices_param(arg); else if (on_import()) import_param(arg); else if (on_pattern()) pattern_param(arg); else if (on_tracks()) tracks_param(arg); else if (on_control()) control_param(arg); else if (on_song()) song_param(arg); else if (arg == UI_P_NAME) sections_rename(); else sections_param(arg); break;
+    case UI_PARAM:        if (on_mixer()) { parts_select((uint8_t)(part_bank * 8 + arg)); mixer_focus(false); } else if (on_parts()) { if (part_field(arg) == UI_PP_NAME) parts_rename(); else parts_param(part_field(arg)); } else if (on_devices()) devices_tap_param(arg); else if (on_import()) import_param(arg); else if (on_pattern()) pattern_param(arg); else if (on_tracks()) tracks_param(arg); else if (on_control()) control_param(arg); else if (on_song()) song_param(arg); else if (arg == UI_P_NAME) sections_rename(); else sections_param(arg); break;
     case UI_PATTERN_VIEW: pattern_view(arg); break;
     case UI_RULER:        pattern_page(arg < UI_ROLL_COLUMNS / 2 ? -1 : 1); break;
     case UI_ROLL:

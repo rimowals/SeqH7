@@ -393,6 +393,8 @@ bool devices_ready(uint8_t i)
 
 bool devices_is_output(uint8_t i) { return i < INSTS && direct[i] != 0u; }
 
+bool devices_clock(uint8_t i) { return devices_is_output(i) && outs[direct[i] - 1].clock; }
+
 bool devices_part_channel(uint8_t i)
 {
     for (int z = 0; i < INSTS && z < inst[i].zones; z++) if (inst[i].zone[z].channel == ROUTE_CH_PART) return true;
@@ -489,8 +491,19 @@ void devices_tap(int cell)
     else                      go(devices_at(devices_first() + cell));
 }
 
+static void set_clock(bool on);
+
+void devices_tap_param(int p)
+{
+    if (p != DEV_P_CLOCK) { devices_param(p); return; }
+    param = p;
+    if (now() == NULL) devices_param(p);        /* says what is missing */
+    else               set_clock(now()->out >= OUTS || !outs[now()->out].clock);
+}
+
 void devices_tap_zone(int k)
 {
+    if (direct[sel] && k == 1) { zone = 0; devices_tap_param(DEV_P_CLOCK); return; }
     if (k < inst[sel].zones) { zone = k; if (param == DEV_P_INSTRUMENT) param = DEV_P_OUTPUT; }
     else if (k == inst[sel].zones) (void)devices_do(DEV_ADD_ZONE);
 }

@@ -749,8 +749,11 @@ Partie nie grają wprost na portach, tylko na **instrumentach**. Dzięki temu pr
 - MENU: nowy, kopia, usuń, zmień nazwę, dodaj i usuń strefę. Instrumentu, na którym gra partia, nie da się usunąć.
   Tak samo usuwa się urządzenie, którego już nie będzie: musi być odłączone i nie może go używać partia ani strefa. Podłączone
   ponownie wróci jako nowe. UNDO nie dotyczy tego ekranu.
-- CLOCK: MIDI Clock, Start i Stop dla całego wyjścia. Włączony tylko na OUT-A, bo Start uruchomiłby własny pattern automatu
-  perkusyjnego.
+- **CLOCK:** MIDI Clock, Start i Stop dla całego wyjścia, każde włącza się osobno. Wybierz wyjście i dotknij **MIDI CLOCK**
+  pod nim (w instrumencie własnym: pole CLOCK, dotyczy wyjścia wybranej strefy). Wyjścia z zegarem mają na liście „output + clock”.
+  Na początku włączony jest tylko OUT-A, bo Start uruchomiłby własny pattern automatu perkusyjnego. Włączony w trakcie grania
+  (albo urządzenie podłączone w trakcie) dostaje Start na początku następnego taktu, wyłączony od razu Stop. Zegar idzie tylko
+  podczas grania. Ustawienie zapisuje się w `devices.txt`.
 - **Rozpoznawanie:** po producencie, modelu, numerze seryjnym i numerze portu. Dwa takie same urządzenia bez numeru
   seryjnego rozróżnia gniazdo w hubie. Nieobecne wyjście jest czerwone, a jego partie milczą. Po podłączeniu w trakcie grania
   gra dalej i dostaje INIT swoich partii.

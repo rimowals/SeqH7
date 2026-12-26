@@ -2864,6 +2864,12 @@ static void test_devices_screen(void)
     plug(0, 0x700, "Old Synth", "", 9, 1);
     int old = instrument("Old Synth"), n_before = devices_count();
     tap(750, 20); devices_choose(DEV_P_INSTRUMENT, devices_row((uint8_t)old)); devices_choose(DEV_P_CLOCK, 1);
+    /* the clock: the button under an output, and the field */
+    CHECK(devices_clock((uint8_t)old), "clock is on"); run(5); poll(10);
+    tap(400, 180); SAYS("Old Synth: no MIDI clock"); CHECK(!devices_clock((uint8_t)old), "off"); check_screen("clock_off"); resync();
+    tap(400, 180); SAYS("Old Synth: gets MIDI clock, Start and Stop"); CHECK(devices_clock((uint8_t)old), "on"); check_screen("clock_on"); resync();
+    tap(660, 80); CHECK(!devices_clock((uint8_t)old), "the field: off"); tap(660, 80); CHECK(devices_clock((uint8_t)old) && devices_param_now() == DEV_P_CLOCK, "on");
+    CHECK(devices_count() == n_before, "nothing new");
     CHECK(!devices_may_delete(), "plugged in"); SAYS("Old Synth is plugged in: unplug it first");
     devices_detach(0);
     parts_select(0); parts_choose(UI_PP_PORT, devices_row((uint8_t)old)); run(5);
