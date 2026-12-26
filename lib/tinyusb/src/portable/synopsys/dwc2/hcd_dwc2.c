@@ -80,6 +80,7 @@ typedef struct {
     uint32_t next_pid        : 2; // PID for next transfer
     uint32_t next_do_ping    : 1; // Do PING for next transfer if possible (highspeed OUT)
     uint32_t closing         : 1; // endpoint is closing
+    uint32_t stalled         : 1; // SeqH7: waits for hcd_dwc2_resume()
     // uint32_t : 8;
   };
 
@@ -104,7 +105,8 @@ typedef struct {
   uint16_t xferred_bytes;  // bytes that accumulate transferred though USB bus for the whole hcd_edpt_xfer(), which can
                            // be composed of multiple channel_xfer_start() (retry with NAK/NYET)
   uint16_t fifo_bytes;     // bytes written/read from/to FIFO (may not be transferred on USB bus).
-  uint8_t  halted_nak;     // SeqH7: 1: slave mode, IN channel is being halted because of a NAK
+  uint8_t  pause;          // SeqH7: 1: slave mode, bulk channel is being halted, the endpoint goes on after a pause
+  uint16_t nyet_count;     // SeqH7: complete-splits of a bulk endpoint answered NYET in a row
   uint8_t  retry_disabled; // 1: channel was disabled to throttle a split retry (NAK in / XactErr out); re-arm on its halt
 } hcd_xfer_t;
 
@@ -113,11 +115,15 @@ typedef struct {
   hcd_endpoint_t edpt[CFG_TUH_DWC2_ENDPOINT_MAX];
 } hcd_data_t;
 
-// SeqH7: micro-frames before a bulk IN endpoint that answered NAK is asked again (slave mode).
-// 0 = at once, as in the original: 2 or more interrupts every few us for each idle endpoint.
-#ifndef CFG_TUH_DWC2_BULK_IN_NAK_UFRAMES
-  #define CFG_TUH_DWC2_BULK_IN_NAK_UFRAMES 0
+// SeqH7: micro-frames before a bulk endpoint that answered NAK (IN also after an error) is asked again (slave mode).
+// 0 = at once, as in the original: 2 or more interrupts every few us for each such endpoint.
+#ifndef CFG_TUH_DWC2_BULK_NAK_UFRAMES
+  #define CFG_TUH_DWC2_BULK_NAK_UFRAMES 0
 #endif
+#define SEQH7_NYET_MAX 1000u  // a few ms: the hub does not know the transaction any more, start it anew
+
+// SeqH7: for messages about devices that do not answer: OUT NAK, errors, transactions lost in a hub, OUT given up, STALL
+volatile uint32_t hcd_dwc2_counts[5];
 
 static hcd_data_t _hcd_data;
 static tuh_configure_dwc2_t _tuh_cfg = {.use_hs_phy = TUH_OPT_HIGH_SPEED};
@@ -804,6 +810,55 @@ bool hcd_edpt_clear_stall(uint8_t rhport, uint8_t dev_addr, uint8_t ep_addr) {
 // HCD Event Handler
 //--------------------------------------------------------------------
 
+// SeqH7: bulk endpoint, not control
+TU_ATTR_ALWAYS_INLINE static inline bool may_pause(const hcd_endpoint_t* edpt) {
+  return CFG_TUH_DWC2_BULK_NAK_UFRAMES > 0 && edpt->hcchar_bm.ep_num != 0 && !channel_is_periodic(edpt->hcchar);
+}
+
+// SeqH7: free the halted channel, handle_sof_irq() starts the transfer again as for periodic endpoints.
+// next_pid, buffer and buflen of the endpoint must be up to date.
+static void channel_pause(dwc2_regs_t* dwc2, uint8_t ch_id) {
+  hcd_endpoint_t* edpt = &_hcd_data.edpt[_hcd_data.xfer[ch_id].ep_id];
+  edpt->uframe_countdown = edpt->stalled ? 0 : CFG_TUH_DWC2_BULK_NAK_UFRAMES;
+  if (0 == (dwc2->gintmsk & GINTMSK_SOFM)) {
+    dwc2->gintsts = GINTSTS_SOF;
+    dwc2->gintmsk |= GINTMSK_SOFM;
+  }
+  channel_dealloc(dwc2, ch_id);
+}
+
+// SeqH7: a bulk endpoint that answered STALL keeps its transfer and waits. The application asks for it here, sends
+// CLEAR_FEATURE(ENDPOINT_HALT) and calls hcd_dwc2_resume(). *ep_id: where to look on, 0 the first time.
+bool hcd_dwc2_stalled(uint8_t* ep_id, uint8_t* dev_addr, uint8_t* ep_addr) {
+  for (uint32_t n = 0; n < CFG_TUH_DWC2_ENDPOINT_MAX; n++) {
+    *ep_id = (uint8_t) ((*ep_id + 1u) % CFG_TUH_DWC2_ENDPOINT_MAX);
+    const hcd_endpoint_t* edpt = &_hcd_data.edpt[*ep_id];
+    if (edpt->hcchar_bm.enable && edpt->closing == 0 && edpt->stalled) {
+      *dev_addr = edpt->hcchar_bm.dev_addr;
+      *ep_addr = tu_edpt_addr(edpt->hcchar_bm.ep_num, edpt->hcchar_bm.ep_dir);
+      return true;
+    }
+  }
+  return false;
+}
+
+void hcd_dwc2_resume(uint8_t rhport, uint8_t dev_addr, uint8_t ep_addr) {
+  dwc2_regs_t* dwc2 = DWC2_REG(rhport);
+  hcd_int_disable(rhport);
+  const uint8_t ep_id = edpt_find_opened(dev_addr, tu_edpt_number(ep_addr), tu_edpt_dir(ep_addr));
+  if (ep_id < CFG_TUH_DWC2_ENDPOINT_MAX && _hcd_data.edpt[ep_id].stalled) {
+    hcd_endpoint_t* edpt = &_hcd_data.edpt[ep_id];
+    edpt->next_pid = HCTSIZ_PID_DATA0;
+    edpt->stalled = 0;
+    edpt->uframe_countdown = 1;
+    if (0 == (dwc2->gintmsk & GINTMSK_SOFM)) {
+      dwc2->gintsts = GINTSTS_SOF;
+      dwc2->gintmsk |= GINTMSK_SOFM;
+    }
+  }
+  hcd_int_enable(rhport);
+}
+
 // retry an IN transfer, channel must be halted
 static void channel_xfer_in_retry(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t hcint) {
   hcd_xfer_t* xfer = &_hcd_data.xfer[ch_id];
@@ -847,19 +902,14 @@ static void channel_xfer_in_retry(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t hci
       // already halted, de-allocate channel (called from DMA isr)
       channel_dealloc(dwc2, ch_id);
     }
-  } else if (CFG_TUH_DWC2_BULK_IN_NAK_UFRAMES > 0 && xfer->halted_nak && hcchar.ep_num != 0 && xfer->xferred_bytes == 0) {
-    // SeqH7: nothing to read: free the channel, handle_sof_irq() starts it again as for periodic endpoints
+  } else if (xfer->pause && xfer->xferred_bytes == 0) {
+    // SeqH7: nothing to read
     const dwc2_channel_tsize_t hctsiz = {.value = channel->hctsiz};
     edpt->next_pid = hctsiz.pid;
-    edpt->uframe_countdown = CFG_TUH_DWC2_BULK_IN_NAK_UFRAMES;
-    if (0 == (dwc2->gintmsk & GINTMSK_SOFM)) {
-      dwc2->gintsts = GINTSTS_SOF;
-      dwc2->gintmsk |= GINTMSK_SOFM;
-    }
-    channel_dealloc(dwc2, ch_id);
+    channel_pause(dwc2, ch_id);
   } else {
     // for control/bulk: retry immediately
-    xfer->halted_nak = 0;
+    xfer->pause = 0;
     channel_send_in_token(dwc2, channel);
   }
 }
@@ -931,7 +981,8 @@ static bool handle_txfifo_empty(dwc2_regs_t* dwc2, bool is_periodic) {
     dwc2_channel_t* channel = &dwc2->channel[ch_id];
     const dwc2_channel_char_t hcchar = {.value = channel->hcchar};
     // skip writing to FIFO if channel is expecting halted.
-    if (0 == (channel->hcintmsk & HCINT_HALTED) && (hcchar.ep_dir == TUSB_DIR_OUT)) {
+    // SeqH7: nor for a channel that is free: what a failed or paused transfer left there blocks the FIFO
+    if (_hcd_data.xfer[ch_id].allocated && 0 == (channel->hcintmsk & HCINT_HALTED) && (hcchar.ep_dir == TUSB_DIR_OUT)) {
       hcd_xfer_t *xfer = &_hcd_data.xfer[ch_id];
       TU_ASSERT(xfer->ep_id < CFG_TUH_DWC2_ENDPOINT_MAX);
       hcd_endpoint_t* edpt = &_hcd_data.edpt[xfer->ep_id];
@@ -988,13 +1039,19 @@ static bool handle_channel_in_slave(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t h
 
     channel_disable(dwc2, channel);
   } else if (hcint & (HCINT_XACT_ERR | HCINT_BABBLE_ERR | HCINT_STALL)) {
-    if (hcint & HCINT_STALL) {
+    if ((hcint & HCINT_STALL) && may_pause(edpt) && xfer->xferred_bytes == 0) {
+      hcd_dwc2_counts[4]++;
+      edpt->stalled = 1;
+      xfer->pause = 1;
+    } else if (hcint & HCINT_STALL) {
       xfer->result = XFER_RESULT_STALLED;
     } else if (hcint & HCINT_BABBLE_ERR) {
       xfer->result = XFER_RESULT_FAILED;
     } else if (hcint & HCINT_XACT_ERR) {
       xfer->err_count++;
       channel->hcintmsk |= HCINT_ACK;
+      hcd_dwc2_counts[1]++;
+      xfer->pause = may_pause(edpt);  // SeqH7: and then from the start-split, not from here
     } else {
       // nothing to do
     }
@@ -1005,6 +1062,10 @@ static bool handle_channel_in_slave(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t h
     hcsplt.split_compl = 1;
     channel->hcsplt = hcsplt.value;
     xfer->halted_nyet = 1;
+    if (may_pause(edpt) && ++xfer->nyet_count > SEQH7_NYET_MAX) {
+      hcd_dwc2_counts[2]++;
+      xfer->pause = 1;
+    }
     channel_disable(dwc2, channel);
   } else if (hcint & HCINT_NAK) {
     // NAK received, disable channel to flush all posted request and try again
@@ -1013,7 +1074,7 @@ static bool handle_channel_in_slave(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t h
       channel->hcsplt = hcsplt.value;
     }
 
-    xfer->halted_nak = 1;
+    xfer->pause = may_pause(edpt);
     channel_disable(dwc2, channel);
   } else if (hcint & HCINT_ACK) {
     xfer->err_count = 0;
@@ -1079,16 +1140,28 @@ static bool handle_channel_out_slave(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t 
       edpt->next_do_ping = 1;
     }
   } else if (hcint & HCINT_STALL) {
-    xfer->result = XFER_RESULT_STALLED;
+    if (may_pause(edpt)) {
+      hcd_dwc2_counts[4]++;
+      edpt->stalled = 1;
+      xfer->pause = 1;
+      channel_xfer_out_wrapup(dwc2, ch_id);
+    } else {
+      xfer->result = XFER_RESULT_STALLED;
+    }
     channel_disable(dwc2, channel);
   } else if (hcint & HCINT_NYET) {
-    xfer->err_count = 0;
-    if (hcsplt.split_en == 1u) {
+    if (hcsplt.split_en == 1u && may_pause(edpt) && ++xfer->nyet_count > SEQH7_NYET_MAX) {
+      hcd_dwc2_counts[2]++;
+      xfer->pause = 1;
+      channel_xfer_out_wrapup(dwc2, ch_id);
+      channel_disable(dwc2, channel);
+    } else if (hcsplt.split_en == 1u) {
       // retry complete split
       hcsplt.split_compl = 1;
       channel->hcsplt = hcsplt.value;
       channel->hcchar |= HCCHAR_CHENA;
     } else {
+      xfer->err_count = 0;
       edpt->next_do_ping = 1;
       channel_xfer_out_wrapup(dwc2, ch_id);
       channel_disable(dwc2, channel);
@@ -1100,7 +1173,10 @@ static bool handle_channel_out_slave(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t 
     if (hcint & HCINT_XACT_ERR) {
       xfer->err_count++;
       channel->hcintmsk |= HCINT_ACK;
+      hcd_dwc2_counts[1]++;
     } else {
+      hcd_dwc2_counts[0]++;
+      xfer->pause = may_pause(edpt);
       // NAK disable channel to flush all posted request and try again
       edpt->next_do_ping = 1;
       xfer->err_count = 0;
@@ -1112,14 +1188,20 @@ static bool handle_channel_out_slave(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t 
     } else if (xfer->err_count == HCD_XFER_ERROR_MAX) {
       xfer->result = XFER_RESULT_FAILED;
       is_done      = true;
+      hcd_dwc2_counts[3]++;
     } else if (xfer->closing == 1) {
       is_done = true;
+    } else if (xfer->pause) {
+      channel_pause(dwc2, ch_id);
     } else {
       // Got here due to NAK or NYET
       TU_ASSERT(channel_xfer_start(dwc2, ch_id));
     }
   } else if (hcint & HCINT_ACK) {
-    xfer->err_count = 0;
+    // SeqH7: the ACK of a start-split comes from the hub: with it a device that is gone never used up its 3 errors
+    if (hcsplt.split_en == 0u || hcsplt.split_compl == 1u) {
+      xfer->err_count = 0;
+    }
     channel->hcintmsk &= ~HCINT_ACK;
     if (hcsplt.split_en == 1u) {
       if (hcsplt.split_compl == 0) {

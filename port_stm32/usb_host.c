@@ -23,6 +23,7 @@
 #include "ctl_map.h"
 #include "seq_engine.h"
 #include "app.h"
+#include "app_priv.h"
 #include "usb_in.h"
 #include "usb_out.h"
 #include "board.h"
@@ -165,6 +166,15 @@ static tx_t tx[SEQ_MIDI_PORTS];
 #define TX_STUCK_MS 500u                /* a device that takes nothing for so long loses what waits */
 static volatile bool started;                 /* tusb_init() is done */
 
+/* our additions to lib/tinyusb, see VERSION.txt there */
+extern volatile uint32_t hcd_dwc2_counts[5];
+bool hcd_dwc2_stalled(uint8_t *ep_id, uint8_t *dev_addr, uint8_t *ep_addr);
+void hcd_dwc2_resume(uint8_t rhport, uint8_t dev_addr, uint8_t ep_addr);
+
+static volatile int8_t   stuck = -1;          /* a device that takes nothing, for the main loop */
+static volatile uint32_t received[CFG_TUH_MIDI];
+#define FLOOD 1500u                           /* messages in a second: more than any player, a MIDI cable brings 1000 */
+
 _Static_assert(CFG_TUH_MIDI <= USB_IN_DEVICES, "usb_in.h");
 
 /* Main loop only. */
@@ -220,9 +230,36 @@ static void vbus_watch(void)
     vbus_ok = closed;
 }
 
+/* What is wrong with a device goes to the screen: NAK = no room, ERR = no answer, HUB = lost in the hub, STALL = refused. */
+static void report(void)
+{
+    static uint32_t last, said, before[CFG_TUH_MIDI];
+    static bool quiet = true;
+    uint32_t now = HAL_GetTick();
+    if ((uint32_t)(now - last) < 1000u) return;
+    last = now;
+    int idx = stuck;
+    stuck = -1;
+    int flood = -1;
+    uint32_t most = 0u;
+    for (int i = 0; i < CFG_TUH_MIDI; i++) {
+        uint32_t n = received[i] - before[i];
+        before[i] += n;
+        if (n > FLOOD && n > most) { flood = i; most = n; }
+    }
+    if (idx < 0 && flood < 0) return;
+    if (!quiet && (uint32_t)(now - said) < 5000u) return;
+    quiet = false;
+    said = now;
+    if (idx >= 0) app_say("%s takes no MIDI: NAK %lu ERR %lu HUB %lu STALL %lu", midi_dev[idx].info.name, (unsigned long)hcd_dwc2_counts[0],
+                          (unsigned long)hcd_dwc2_counts[1], (unsigned long)hcd_dwc2_counts[2], (unsigned long)hcd_dwc2_counts[4]);
+    else          app_say("%s sends %lu messages a second", midi_dev[flood].info.name, (unsigned long)most);
+}
+
 void usb_host_task(void)
 {
     vbus_watch();
+    report();
     publish();
     usb_in_poll();
 }
@@ -270,6 +307,7 @@ static void send(uint8_t p)
             some = true;
         }
         if (!gone && t->full && (uint32_t)(HAL_GetTick() - t->moved_at) < TX_STUCK_MS) break;     /* goes on in a ms */
+        if (!gone && t->full) stuck = (int8_t)idx;
         if (gone || t->full) memset(&t->made, 0, sizeof t->made);
         t->full = false;
         t->pos = 0u;
@@ -281,15 +319,44 @@ static void send(uint8_t p)
     if (some) (void)tuh_midi_write_flush((uint8_t)t->idx);
 }
 
+/* An endpoint that answered STALL is silent until the device is told to go on. */
+static volatile bool    clearing;
+static uint8_t          stall_at;
+
+static void stall_cleared(tuh_xfer_t *x)
+{
+    if (x->result == XFER_RESULT_SUCCESS) hcd_dwc2_resume(BOARD_TUH_RHPORT, x->daddr, (uint8_t)x->user_data);
+    clearing = false;                           /* else again in a while */
+}
+
+static void clear_stall(void)
+{
+    static uint32_t last;
+    uint8_t daddr, ep;
+    uint32_t now = HAL_GetTick();
+    if ((uint32_t)(now - last) < (clearing ? 3000u : 20u)) return;     /* unplugged meanwhile: no answer comes */
+    last = now;
+    if (!hcd_dwc2_stalled(&stall_at, &daddr, &ep)) return;
+    const tusb_control_request_t r = {
+        .bmRequestType_bit = { .recipient = TUSB_REQ_RCPT_ENDPOINT, .type = TUSB_REQ_TYPE_STANDARD, .direction = TUSB_DIR_OUT },
+        .bRequest = TUSB_REQ_CLEAR_FEATURE, .wValue = TUSB_REQ_FEATURE_EDPT_HALT, .wIndex = ep, .wLength = 0
+    };
+    tuh_xfer_t x = { .daddr = daddr, .ep_addr = 0, .setup = &r, .buffer = NULL, .complete_cb = stall_cleared, .user_data = ep };
+    clearing = true;
+    if (!tuh_control_xfer(&x)) clearing = false;
+}
+
 void usb_host_tick(void)
 {
+    static uint8_t ms;
     wake();
+    if (started && ++ms % 32u == 0u) SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;       /* clear_stall() */
     for (uint8_t p = 2; p < SEQ_MIDI_PORTS; p++) if (started && tx[p].len != 0u) SCB->ICSR = SCB_ICSR_PENDSVSET_Msk;
 }
 
 void usb_host_pendsv(void)
 {
-    if (started) tuh_task();
+    if (started) { tuh_task(); clear_stall(); }
     for (uint8_t p = 2; p < SEQ_MIDI_PORTS; p++) send(p);
 }
 
@@ -466,6 +533,7 @@ void tuh_midi_rx_cb(uint8_t idx, uint32_t xferred_bytes)
     uint8_t pkt[64];
     uint32_t n;
     while ((n = tuh_midi_packet_read_n(idx, pkt, sizeof pkt)) > 0u) {
+        received[idx] += n / 4u;
         for (uint32_t i = 0; midi_dev[idx].ready && i + 4u <= n; i += 4u) usb_in_packet(idx, &midi_dev[idx].in, &pkt[i], HAL_GetTick());
     }
 }
