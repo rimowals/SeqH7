@@ -809,7 +809,7 @@ Jeśli MIDI shield ma własne przyciski na D2–D4, przycisk na D4 działa też 
 | Klawisz | Funkcja |
 |---|---|
 | Spacja | start / stop |
-| Ctrl+Spacja | wszystkie nuty off (PANIC) |
+| Ctrl+Spacja | PANIC: na każdym kanale puszcza pedał sustain (CC 64), ucina dźwięk (CC 120) i wyłącza nuty (CC 123) |
 | F1–F8 | sekcja 1–8 w banku |
 | F9 / F10 | poprzedni / następny bank sekcji (puste są pomijane) |
 | F11 | fill bieżącej sekcji |
