@@ -183,6 +183,15 @@ uint16_t *board_fb(void)       { return lcd_ok ? lcd_back_buffer() : 0; }
 void      board_fb_flush(void) { if (lcd_ok) lcd_present(); }
 int       board_touch(board_touch_t t[BOARD_TOUCH_MAX]) { return lcd_ok ? gt911_touches(t) : -1; }
 
+void board_info(board_info_t *i)
+{
+    i->board = "STM32H7S78-DK";
+    i->cpu = "STM32H7S7";
+    i->cpu_mhz = (uint16_t)(SystemCoreClock / 1000000u);
+    i->usb_devices = usb_host_devices();
+    i->usb_mv = usb_host_mv();
+}
+
 /* ---- platform functions required by the core ------------------------------ */
 
 void seq_port_midi_tx(uint8_t port, const uint8_t *data, uint16_t len)
@@ -260,6 +269,7 @@ void seq_app_init(void)
     board_gpio_init();
     encoder_init();
     lcd_ok = lcd_init();                     /* 800x480 RGB565, frame buffers in PSRAM */
+    app_splash();                            /* before the card is read: that takes a while */
     app_init();                              /* same call as in the simulator */
     usb_host_init();                         /* CN18: hub, MIDI controller, keyboard */
     app_audio_status(audio_init());          /* metronome click on the headphone jack */

@@ -16,6 +16,10 @@
 void     app_init(void);
 void     app_init_song(const seq_song_t *song);   /* the same with another song (tests, simulator) */
 
+/* Show the picture with the version, before app_init(), which reads the card. app_poll()
+ * ends it after 2.5 s; a finger, the encoder or a command ends it sooner. The music does not wait for it. */
+void     app_splash(void);
+
 /* Call often from the main loop (>= every 10 ms): button, LEDs, display. */
 void     app_poll(void);
 

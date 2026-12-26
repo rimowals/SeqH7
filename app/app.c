@@ -31,6 +31,7 @@
 #include "encoder.h"
 #include "song_edit.h"
 #include "app_priv.h"
+#include "splash.h"
 #include <stdio.h>
 #include <string.h>
 #include <stdarg.h>
@@ -41,6 +42,7 @@
 #define ACT_PERIOD_MS 50u         /* MIDI activity: at most 20 times a second */
 #define MESSAGE_MS    2000u
 #define NOTICE_MS     5000u
+#define SPLASH_MS     2500u
 #define CARD_MS       250u        /* how often the card slot is looked at */
 #define PART_BANKS    (SEQ_MAX_PARTS / CTL_BANK_SIZE)
 
@@ -50,6 +52,11 @@ static uint8_t      section_bank, part_bank;
 
 static bool         btn_raw_last, btn_stable;
 static uint32_t     btn_changed_ms;
+
+static bool         splash, splash_drawn;           /* the picture at start */
+static bool         splash_touch, splash_press;     /* what ended it is still held, and does nothing else */
+static uint32_t     splash_at;
+static uint32_t     memory_kb;                      /* external memory in use */
 
 static char         message[96];
 static uint32_t     message_at;
@@ -972,7 +979,7 @@ static void back(void)
     else if (menu_open)     menu_open = false;
     else if (typing_on())   typing_cancel();
     else if (screen == UI_SCREEN_MAPPING && mapping_learning()) mapping_learn(false);
-    else                    show_tab(screen == UI_SCREEN_SECTION ? 1 : screen == UI_SCREEN_INIT ? 4 : screen == UI_SCREEN_MAPPING || on_devices() ? 5 : screen == UI_SCREEN_TRACKS || screen == UI_SCREEN_CONTROL ? 3 : 0);
+    else                    show_tab(screen == UI_SCREEN_SECTION ? 1 : screen == UI_SCREEN_INIT ? 4 : screen == UI_SCREEN_MAPPING || screen == UI_SCREEN_INFO || on_devices() ? 5 : screen == UI_SCREEN_TRACKS || screen == UI_SCREEN_CONTROL ? 3 : 0);
 }
 
 static void open_layer(void)
@@ -1236,6 +1243,7 @@ static void key(const struct ctl_cmd *cmd)
     if (on_control())  { control_key(cmd); return; }
     if (on_devices())  { device_key(cmd); return; }
     if (screen == UI_SCREEN_MAPPING) { map_key(cmd); return; }
+    if (screen == UI_SCREEN_INFO) return;
     bool play = screen == UI_SCREEN_PLAY;
     switch (cmd->action) {
     case CTL_VALUE_DELTA: nudge_tempo(cmd->value); break;
@@ -1250,6 +1258,30 @@ static void key(const struct ctl_cmd *cmd)
     case CTL_DELETE: if (play) cancel_request(); else ask_delete(); break;
     default:         break;
     }
+}
+
+static void splash_show(void)
+{
+    uint16_t *fb = splash_drawn ? 0 : board_fb();
+    if (fb == 0) return;
+    splash_draw(fb);
+    board_fb_flush();
+    splash_drawn = true;
+}
+
+void app_splash(void)
+{
+    splash = true;
+    splash_drawn = false;
+    splash_at = board_millis();
+    splash_show();
+}
+
+static void splash_end(void)
+{
+    splash = false;
+    message_at = notice_at = board_millis();            /* what was said meanwhile was not seen */
+    ui_invalidate();
 }
 
 /* While a name is typed: what would change the song or the screen under it. */
@@ -1273,6 +1305,10 @@ void app_key(uint8_t usage, uint8_t modifiers)
 
 void app_command(const struct ctl_cmd *cmd)
 {
+    if (splash) {
+        splash_end();
+        if (waits_for_name(cmd->action)) return;        /* it was not meant for a screen that was not seen */
+    }
     if (typing_on() && waits_for_name(cmd->action)) return;
     switch (cmd->action) {
     case CTL_START_STOP:    transport(!seq_engine_running()); break;
@@ -1382,7 +1418,7 @@ static void on_tap(ui_target_t target, int arg)
     case UI_FILE_ACTION:  file_action(arg); break;
     case UI_MAP:          if (arg == mapping_selected()) map_action(0); else mapping_select(arg); break;
     case UI_MAP_ACTION:   map_action(arg); break;
-    case UI_VIEW:         if (arg == 0) show_tab(5); else if (arg == 3) screen = UI_SCREEN_MAPPING; else if (arg == 4) screen = UI_SCREEN_DEVICES; else say("%s: Coming soon", ui_view_name[arg]); break;
+    case UI_VIEW:         if (arg == 0) show_tab(5); else if (arg == 3) screen = UI_SCREEN_MAPPING; else if (arg == 4) screen = UI_SCREEN_DEVICES; else if (arg == 5) screen = UI_SCREEN_INFO; else say("%s: Coming soon", ui_view_name[arg]); break;
     case UI_CONFIRM:      answer(arg == 1); break;
     case UI_CHAIN_STEP:   song_tap(arg); break;
     case UI_SONG_VIEW:
@@ -1780,6 +1816,12 @@ static void draw(uint32_t now)
 {
     if ((uint32_t)(now - ui_at) < UI_PERIOD_MS) return;
     ui_at = now;
+    if (splash) {
+        splash_show();
+        if ((uint32_t)(now - splash_at) < SPLASH_MS) return;
+        splash_end();
+        now = board_millis();
+    }
     if (message[0] && (uint32_t)(now - message_at) >= MESSAGE_MS) message[0] = 0;
     if (notice && (uint32_t)(now - notice_at) >= NOTICE_MS) notice = 0;
 
@@ -1805,6 +1847,10 @@ static void draw(uint32_t now)
     model.unsaved = unsaved;
     model.card = card;
     model.free_mb = free_mb;
+    model.memory_kb = memory_kb;
+    model.seconds = now / 1000u;
+    model.dropped = 0u;
+    for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) model.dropped += midi_out_dropped(p);
     model.file = file_sel;
     model.song = song;
     seq_engine_status(&model.st);
@@ -1875,7 +1921,9 @@ static void setup(const seq_song_t *s)
 static void setup_card(void)
 {
     size_t n = projects_memory_size(), lists = sounds_memory_size();
-    uint8_t *mem = board_memory((uint32_t)(n + lists + edit_memory_size() + pattern_memory_size()));
+    uint32_t all = (uint32_t)(n + lists + edit_memory_size() + pattern_memory_size());
+    uint8_t *mem = board_memory(all);
+    memory_kb = mem ? all / 1024u : 0u;
     projects_init(mem);
     devices_init();
     size_t edits = edit_memory_size();
@@ -1958,7 +2006,10 @@ void app_poll(void)
         btn_changed_ms = now;
     } else if (raw != btn_stable && (uint32_t)(now - btn_changed_ms) >= DEBOUNCE_MS) {
         btn_stable = raw;
-        if (raw) transport(!seq_engine_running());
+        if (raw) {
+            if (splash) splash_end();
+            transport(!seq_engine_running());
+        }
     }
     if (ctl_midi_hold(now, &cmd)) app_command(&cmd);
 
@@ -1966,10 +2017,19 @@ void app_poll(void)
     int n = board_touch(fingers);
     if (n < 0) touch_reset();                   /* a panel that stops answering is not a tap */
     touch_panel = n >= 0;
+    if (splash && n > 0) { splash_end(); splash_touch = true; }
+    if (n <= 0)            splash_touch = false;
+    if (splash_touch)      n = 0;
     touch_update(fingers, n > 0 ? n : 0, now, on_touch);
 
     bool pressed = false;
     int detents = board_encoder(&pressed);
+    if (splash && (detents != 0 || pressed)) { splash_end(); splash_press = true; }
+    if (splash_press) {
+        splash_press = pressed;
+        detents = 0;
+        pressed = false;
+    }
     encoder_poll(now, detents, pressed);
 
     uint8_t sec, part;

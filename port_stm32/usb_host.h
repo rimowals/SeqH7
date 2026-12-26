@@ -17,6 +17,10 @@ void usb_host_task(void);
 /* seq_port_midi_tx() for the outputs from 2 on. */
 void usb_host_midi_tx(uint8_t port, const uint8_t *data, uint16_t len);
 
+/* Devices recognized now, without hubs; the 5 V of CN18 in mV, 0 = not measured. */
+uint8_t  usb_host_devices(void);
+uint16_t usb_host_mv(void);
+
 /* From SysTick_Handler and PendSV_Handler (stm32h7rsxx_it.c). */
 void usb_host_tick(void);
 void usb_host_pendsv(void);

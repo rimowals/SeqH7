@@ -35,6 +35,9 @@ set(SHARED_SRC
     ${ROOT}/app/ins_data.c
     ${ROOT}/app/ui.c
     ${ROOT}/app/gfx.c
+    ${ROOT}/app/splash.c
+    ${ROOT}/app/splash_data.c
+    ${ROOT}/app/version.c
     ${ROOT}/app/touch.c
     ${ROOT}/app/ui_font_data.c
 )

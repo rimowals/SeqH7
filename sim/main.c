@@ -99,6 +99,14 @@ int board_encoder(bool *pressed)
     *pressed = wheel_down;
     return d;
 }
+void      board_info(board_info_t *i)
+{
+    i->board = "Windows simulator";
+    i->cpu = "PC";
+    i->cpu_mhz = 0;
+    i->usb_devices = -1;
+    i->usb_mv = 0;
+}
 uint32_t  board_millis(void)   { return (uint32_t)GetTickCount64(); }
 uint16_t *board_fb(void)       { return fb; }
 void      board_fb_flush(void) { fb_dirty = true; }
@@ -1010,6 +1018,7 @@ int WINAPI WinMain(HINSTANCE inst, HINSTANCE prev, LPSTR cmd, int show)
     bool own = p && sscanf(p + 7, "%259s", card) == 1;
     if (!strstr(cmd, "--no-card")) storage_win_root(card, !own);
 
+    app_splash();
     p = strstr(cmd, "--mock");
     if (p) app_init_song(mock_song(atoi(p + 6)));
     else   app_init();                      /* same call as in main.c on the board */
