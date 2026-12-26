@@ -13,6 +13,7 @@
 #include "gfx.h"
 #include "ui.h"
 #include "mapping.h"
+#include "usb_in.h"
 #include "ctl_map.h"
 #include "midi_out.h"
 #include "seq_engine.h"
@@ -2531,6 +2532,52 @@ static void test_mapping_screen(void)
     (void)midi(0, 0x99, 42, 100); run(3); seq_engine_status(&st); CHECK(st.pending == 2, "waits for section 3");
     (void)midi(0, 0x99, 82, 100); run(3); seq_engine_status(&st); CHECK(st.pending == SEQ_NONE, "CANCEL");
     key(0x2C, 0); run(5);
+
+    /* a USB keyboard while the main loop is busy: ticks go on, app_poll() does not come */
+    {
+        const usb_in_device_t oxy = { OXY, true, true }, korg = { 0x0944, 0x0117, false, false };
+        #define PKT(dev, d, a, b, c, e) usb_in_packet(dev, &d, (const uint8_t[4]){ a, b, c, e }, ms)
+        seq_captured_t c;
+        while (seq_engine_captured(&c)) { }
+        seq_engine_live_part(0);
+        seq_engine_request_start(); ticks(1);
+        seq_engine_status(&st);
+        uint8_t sec = st.section;
+        seq_engine_record(sec, 0, BAR, false, 0, 0); ticks(100);
+        PKT(0, oxy, 0x09, 0x90, 60, 100); ticks(1);
+        CHECK(seq_engine_key_held(60), "heard in the next tick");
+        ticks(199); PKT(0, oxy, 0x08, 0x80, 60, 0); ticks(1);
+        CHECK(!seq_engine_key_held(60), "and let go");
+        int32_t on = -1, off = -1;
+        while (seq_engine_captured(&c)) { if (c.d1 == 60) { if (c.status == 0x90) on = c.at; else off = c.at; } }
+        CHECK(on >= 0 && off - on == 200, "recorded when it was played: %d %d", (int)on, (int)off);
+        seq_engine_record_off(); ticks(1);
+
+        /* learned pads, buttons and controllers of a controller wait for the main loop */
+        seq_engine_status(&st);
+        PKT(0, oxy, 0x09, 0x99, 42, 100); ticks(1);
+        CHECK(!seq_engine_key_held(42), "a learned pad does not play");
+        seq_engine_status(&st); CHECK(st.pending == SEQ_NONE, "nothing before the main loop");
+        PKT(0, oxy, 0x09, 0x90, 62, 100); ticks(1); CHECK(!seq_engine_key_held(62), "in order after the pad");
+        PKT(1, korg, 0x09, 0x90, 64, 100); ticks(1); CHECK(seq_engine_key_held(64), "another device does not wait");
+        PKT(0, oxy, 0x08, 0x80, 62, 0);
+        usb_in_poll(); ticks(1);
+        seq_engine_status(&st); CHECK(st.pending == 2, "the pad: section 3 waits (%u)", st.pending);
+        CHECK(!seq_engine_key_held(62), "pressed and let go, not stuck");
+        PKT(0, oxy, 0x09, 0x90, 62, 100); ticks(1); CHECK(seq_engine_key_held(62), "the queue is empty: at once again");
+        PKT(0, oxy, 0x08, 0x80, 62, 0); PKT(1, korg, 0x08, 0x80, 64, 0);
+        PKT(0, oxy, 0x2B, 0xBF, 114, 127); ticks(1);        /* STOP */
+        CHECK(seq_engine_running(), "STOP waits"); usb_in_poll(); ticks(1); CHECK(!seq_engine_running(), "STOP");
+        usb_in_map(CTL_MIDI_NANOKONTROL2);
+        PKT(1, korg, 0x0B, 0xB0, 41, 127); usb_in_poll(); ticks(1); CHECK(seq_engine_running(), "PLAY of nanoKONTROL2");
+        ctl_cmd_t stop = { CTL_STOP, 0, 0 };
+        usb_in_command(&stop); usb_in_poll(); ticks(1); CHECK(!seq_engine_running(), "the USB keyboard");
+        for (int i = 0; i < 1000; i++) PKT(0, oxy, 0x09, 0x99, 41, 0);     /* too many: the rest is lost, nothing else */
+        usb_in_poll(); PKT(0, oxy, 0x09, 0x90, 62, 100); ticks(1); CHECK(seq_engine_key_held(62), "and it goes on");
+        PKT(0, oxy, 0x08, 0x80, 62, 0); run(5);
+        seq_engine_request_start(); run(3);
+        (void)midi(0, 0x99, 82, 100); key(0x2C, 0); run(5);
+    }
 
     /* the file; a bad line does no harm; read at power-up */
     poll(1200);

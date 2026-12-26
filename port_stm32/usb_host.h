@@ -13,4 +13,8 @@ bool usb_host_init(void);
 /* Call from the main loop. */
 void usb_host_task(void);
 
+/* From SysTick_Handler and PendSV_Handler (stm32h7rsxx_it.c). */
+void usb_host_tick(void);
+void usb_host_pendsv(void);
+
 #endif /* USB_HOST_H */

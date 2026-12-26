@@ -176,8 +176,8 @@ uint32_t seq_engine_period_us(void);
  * position of the tick they came in. */
 
 /* One complete channel message. Each source has its own queue: 0 = main loop
- * (USB, screen), 1 = an interrupt or thread (DIN). The channel is ignored. */
-#define SEQ_INPUTS 2u
+ * (screen), 1 = an interrupt or thread (DIN), 2 = the interrupt of USB. The channel is ignored. */
+#define SEQ_INPUTS 3u
 void     seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2);
 void     seq_engine_live_part(uint8_t part);        /* SEQ_NONE: nothing is heard */
 void     seq_engine_release_input(void);            /* note-offs for all keys held, e.g. the keyboard is gone */

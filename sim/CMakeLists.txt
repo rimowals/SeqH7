@@ -25,6 +25,7 @@ set(SHARED_SRC
     ${ROOT}/app/control.c
     ${ROOT}/app/encoder.c
     ${ROOT}/app/mapping.c
+    ${ROOT}/app/usb_in.c
     ${ROOT}/app/pattern.c
     ${ROOT}/app/sounds.c
     ${ROOT}/app/ins_data.c

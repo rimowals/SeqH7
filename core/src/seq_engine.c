@@ -971,7 +971,7 @@ void seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2)
 void     seq_engine_live_part(uint8_t part)    { live_part = part; }
 void     seq_engine_release_input(void)        { req_release = true; }
 bool     seq_engine_key_held(uint8_t note)     { return note < 128u && live[note].active; }
-uint32_t seq_engine_input_count(void)          { uint32_t n = in_count[0]; return n + in_count[1]; }
+uint32_t seq_engine_input_count(void)          { uint32_t n = 0u; for (uint8_t s = 0; s < SEQ_INPUTS; s++) n += in_count[s]; return n; }
 void     seq_engine_set_record_click(bool on)  { rec_click = on; }
 
 static void request_record(bool on, uint8_t section, uint8_t part, uint32_t length, bool replace, uint32_t from, uint32_t to, bool step)

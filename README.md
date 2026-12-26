@@ -171,6 +171,10 @@ CN17 (FS) jest tylko urządzeniem – nie do klawiatury.
 Litery w prawym górnym rogu ekranu: K = klawiatura, N = nanoKONTROL (wypełnione = podłączone), I = MIDI IN (jest klawiatura USB-MIDI albo przyszła już jakaś nuta)
 (jeszcze nie ma), S = karta SD (czerwone = karty nie da się odczytać). Odłączenie urządzenia niczego nie zatrzymuje.
 
+**Opóźnienie klawiatury USB:** TinyUSB pracuje w przerwaniu PendSV (najniższy priorytet, niżej niż zegar sekwencera), więc
+klawisz gra i zapisuje się od razu, także gdy pętla główna rysuje ekran. Nauczone pady, przyciski i klawiatura HID czekają
+w kolejce na pętlę główną (`app/usb_in.c`).
+
 ### Ekran PLAY
 
 Napisy na ekranie są po angielsku. Górna belka: start/stop, pozycja, tempo, utwór, tryb zmiany (SWITCH: BAR = na
