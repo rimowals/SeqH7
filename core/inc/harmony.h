@@ -61,6 +61,7 @@ typedef enum {
     HARM_HARM_MINOR,    /* the third and the sixth */
     HARM_NAT_MINOR,     /* the third, the sixth and the seventh */
     HARM_DORIAN,        /* the third and the seventh */
+    HARM_ARPEGGIO,      /* moved by the root, the notes of the chord become those of the other one */
     HARM_RULES
 } harm_rule_t;
 
@@ -77,9 +78,18 @@ typedef struct {
     uint8_t low;        /* the notes stay between these two, moved by octaves */
     uint8_t high;       /* 0 = 127 */
     uint8_t held;       /* harm_held_t */
+    uint8_t from_root;  /* a source chord of its own */
+    uint8_t from_type;  /* chord_type_t + 1, 0 = that of the section */
+    uint8_t skip_hi;    /* it is silent over some chords: bit per type, these are 32 and up */
+    uint16_t skip_roots;        /* and over some roots: bit 0 = C */
+    uint32_t skip;
 } seq_rule_t;
 
 bool harm_rule_ok(const seq_rule_t *r);
+bool harm_rule_same(const seq_rule_t *a, const seq_rule_t *b);
+
+/* Is it heard over this chord? */
+bool harm_plays(const seq_rule_t *r, const seq_chord_t *c);
 
 /* A note of the pattern over `from`, played over `to`. The result may be outside 0..127. */
 int harm_note(const seq_rule_t *r, const seq_chord_t *from, const seq_chord_t *to, int note);

@@ -39,7 +39,7 @@ storage_state_t storage_state(void)
         return STORAGE_NO_CARD;
     }
     WCHAR p[MAX_PATH];
-    if (!with_folder) with_folder = make_folder(folder) && make_folder(path(STORAGE_PROJECTS, p)) && make_folder(path(STORAGE_MIDI, p));
+    if (!with_folder) with_folder = make_folder(folder) && make_folder(path(STORAGE_PROJECTS, p)) && make_folder(path(STORAGE_MIDI, p)) && make_folder(path(STORAGE_STYLES, p));
     return with_folder ? STORAGE_READY : STORAGE_ERROR;
 }
 

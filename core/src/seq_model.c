@@ -173,6 +173,12 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
             goto out;
         }
     }
+    for (w = 0; w < s->rule_count; w++) {
+        if (s->rule_count > SEQ_MAX_RULES || s->rules == NULL || !harm_rule_ok(&s->rules[w])) {
+            e = SEQ_ERR_HARMONY;
+            goto out;
+        }
+    }
     if (s->section_count == 0u || s->section_count > SEQ_MAX_SECTIONS || s->sections == NULL) {
         w = 0;
         e = SEQ_ERR_SECTIONS;
@@ -196,6 +202,10 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
             }
         }
         for (uint8_t p = 0; p < s->part_count; p++) {
+            if (sec->rule[p] > s->rule_count) {
+                e = SEQ_ERR_HARMONY;
+                goto out;
+            }
             if (sec->pattern[p] && !clip_ok(s, sec->pattern[p])) {
                 e = SEQ_ERR_CLIP;
                 goto out;
@@ -246,8 +256,14 @@ out:
     return e;
 }
 
-seq_chord_t seq_section_chord(const seq_section_t *sec)
+const seq_rule_t *seq_rule_of(const seq_song_t *s, const seq_section_t *sec, uint8_t part)
 {
+    return sec->rule[part] != 0u ? &s->rules[sec->rule[part] - 1u] : &s->parts[part].harm;
+}
+
+seq_chord_t seq_source_chord(const seq_section_t *sec, const seq_rule_t *r)
+{
+    if (r->from_type != 0u) return (seq_chord_t){ r->from_root, (uint8_t)(r->from_type - 1u), CHORD_NO_BASS };
     return (seq_chord_t){ sec->chord_root, sec->chord_type != 0u ? (uint8_t)(sec->chord_type - 1u) : (uint8_t)CHORD_MAJ7, CHORD_NO_BASS };
 }
 

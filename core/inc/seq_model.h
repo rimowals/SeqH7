@@ -73,6 +73,7 @@ typedef enum {
     SEQ_HARMONY_MODES
 } seq_harmony_t;
 
+#define SEQ_MAX_RULES 128u
 typedef struct {
     const char       *name;                     /* short, for the display */
     const seq_clip_t *pattern[SEQ_MAX_PARTS];   /* NULL = part silent here */
@@ -82,6 +83,7 @@ typedef struct {
     uint8_t           harmony;                  /* seq_harmony_t */
     uint8_t           chord_root;               /* the source chord: the patterns are written over it, 0..11 */
     uint8_t           chord_type;               /* chord_type_t + 1, 0 = Maj7 */
+    uint8_t           rule[SEQ_MAX_PARTS];      /* another rule here: its number in rules[] + 1, 0 = that of the part */
 } seq_section_t;
 
 /* CHAIN: the order of the song, a section played `repeats` times (1..99) per step */
@@ -132,6 +134,8 @@ typedef struct {
     uint8_t        tempo_count;
     const seq_init_t *inits;    /* sorted by place, then part, one per place and part; may be NULL when init_count is 0 */
     uint8_t        init_count;
+    const seq_rule_t *rules;    /* those the sections use; may be NULL when rule_count is 0 */
+    uint8_t        rule_count;
 } seq_song_t;
 
 typedef enum {
@@ -154,8 +158,9 @@ uint32_t  seq_song_bar_ticks(const seq_song_t *s);
 /* Length of a section in ticks. */
 uint32_t  seq_section_ticks(const seq_song_t *s, uint8_t section);
 
-/* The source chord of a section. */
-seq_chord_t seq_section_chord(const seq_section_t *sec);
+/* The rule of a part in a section, and the chord its pattern there is written over. */
+const seq_rule_t *seq_rule_of(const seq_song_t *s, const seq_section_t *sec, uint8_t part);
+seq_chord_t seq_source_chord(const seq_section_t *sec, const seq_rule_t *r);
 
 /* Names for the display; never NULL ("" when there is none). */
 const char *seq_section_name(const seq_song_t *s, uint8_t section);

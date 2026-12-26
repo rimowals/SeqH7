@@ -361,14 +361,14 @@ static pending_off_t *play_note(uint8_t part, uint8_t port, uint8_t ch, uint8_t 
 
 static bool in_harmony(void)
 {
-    return chord_now != 0u && song->sections[cur].harmony != SEQ_HARMONY_OFF && !(rec.on && cur == rec.section);
+    return song->sections[cur].harmony != SEQ_HARMONY_OFF && !(rec.on && cur == rec.section);
 }
 
 /* A note that follows the chord. Two that became the same one are one. */
-static void play_chord_note(uint8_t p, const seq_rule_t *rule, const seq_chord_t *from, uint8_t src, uint8_t vel, uint32_t gate)
+static void play_chord_note(uint8_t p, const seq_rule_t *rule, const seq_chord_t *from, const seq_chord_t *to, uint8_t src, uint8_t vel, uint32_t gate)
 {
     const seq_part_t *part = &song->parts[p];
-    int note = harm_note(rule, from, &chord, src) + part->transpose;
+    int note = harm_note(rule, from, to, src) + part->transpose;
     uint8_t off_status = (uint8_t)(0x80u | part->channel);
     if (note < 0 || note > 127) return;
     for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) {
@@ -398,14 +398,16 @@ static void take_chord(void)
     chord = (seq_chord_t){ (uint8_t)(c >> 16 & 0xFFu), (uint8_t)(c >> 8), (uint8_t)c };
     for (uint16_t i = 0; running && i < SEQ_MAX_PENDING_OFFS; i++) {
         pending_off_t *o = &offs[i];
-        if (!o->active || !o->follows || o->part >= song->part_count || o->rule.held == HARM_HELD_STAYS) continue;
+        if (!o->active || !o->follows || o->part >= song->part_count) continue;
+        if (!harm_plays(&o->rule, &chord)) { send_note_off(o); continue; }
+        if (o->rule.rule == HARM_OFF || o->rule.held == HARM_HELD_STAYS) continue;
         if (o->rule.held == HARM_HELD_STOP) { send_note_off(o); continue; }
         if (o->due - pos < SEQ_PPQN / 16u) continue;            /* it is over anyway */
         if (harm_note(&o->rule, &o->from, &chord, o->src) + song->parts[o->part].transpose == o->note) continue;
         again[n++] = *o;
         send_note_off(o);                                       /* all of them before the first new one */
     }
-    for (uint16_t i = 0; i < n; i++) play_chord_note(again[i].part, &again[i].rule, &again[i].from, again[i].src, again[i].vel, again[i].due - pos);
+    for (uint16_t i = 0; i < n; i++) play_chord_note(again[i].part, &again[i].rule, &again[i].from, &chord, again[i].src, again[i].vel, again[i].due - pos);
 }
 
 /* ---- sections --------------------------------------------------------------- */
@@ -613,12 +615,13 @@ static void emit(const seq_part_t *part, uint8_t p, const seq_event_t *e)
         return;                             /* system messages: later (SysEx needs a data pointer) */
     }
     uint8_t ch = part->channel;
-    if (hi == 0x90u && e->d2 != 0u && part->harm.rule != HARM_OFF && in_harmony()) {
-        seq_rule_t rule = part->harm;
+    if (hi == 0x90u && e->d2 != 0u && in_harmony()) {
+        static const seq_chord_t c_major = { 0u, CHORD_MAJ, CHORD_NO_BASS };     /* before the first chord: who plays over this one */
         const seq_section_t *sec = &song->sections[cur];
-        const seq_chord_t from = seq_section_chord(sec);
-        if (sec->harmony == SEQ_HARMONY_ROOT) rule.rule = HARM_ROOT;
-        if (!mute[p]) play_chord_note(p, &rule, &from, e->d1, e->d2, e->gate);
+        seq_rule_t rule = *seq_rule_of(song, sec, p);
+        const seq_chord_t from = seq_source_chord(sec, &rule);
+        if (sec->harmony == SEQ_HARMONY_ROOT && rule.rule != HARM_OFF) rule.rule = HARM_ROOT;
+        if (!mute[p] && harm_plays(&rule, chord_now ? &chord : &c_major)) play_chord_note(p, &rule, &from, chord_now ? &chord : &from, e->d1, e->d2, e->gate);
     } else if (hi == 0x90u && e->d2 != 0u) {
         int note = e->d1 + part->transpose;
         if (!mute[p] && note >= 0 && note <= 127) play_note(p, part->port, ch, (uint8_t)note, e->d2, e->gate);

@@ -34,7 +34,7 @@ static bool mount(void)
         if (!sd_start()) continue;
         if (f_mount(&fs, "", 1) != FR_OK) continue;
         if (make_folder(STORAGE_FOLDER) && make_folder(STORAGE_FOLDER "/" STORAGE_PROJECTS) &&
-            make_folder(STORAGE_FOLDER "/" STORAGE_MIDI)) return true;
+            make_folder(STORAGE_FOLDER "/" STORAGE_MIDI) && make_folder(STORAGE_FOLDER "/" STORAGE_STYLES)) return true;
     }
     sd_stop();
     (void)f_unmount("");

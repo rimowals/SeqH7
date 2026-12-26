@@ -1971,6 +1971,18 @@ static void test_harmony(void)
     seq_engine_set_chord(&am); run(1); HEARD("", 0); stop(); HEARD("-60 -64 -65 -69 ", 0);
     g.parts[0].harm.held = HARM_HELD_AGAIN;
 
+    /* the first chord comes in the middle of a note */
+    reset(&g); (void)heard_on(0); seq_engine_request_start(); run(100); HEARD("+60 +64 +67 +71 ", 0);
+    seq_engine_set_chord(&f); run(1); HEARD("-67 -71 +65 +69 ", 0); stop();
+
+    /* a rule for this section only: silent over minor chords, written over Am7 */
+    static seq_rule_t own[1];
+    memset(own, 0, sizeof own); own[0].rule = HARM_ROOT; own[0].high_root = 12; own[0].skip = 1u << CHORD_MIN7; own[0].from_root = 9; own[0].from_type = CHORD_MIN7 + 1;
+    g.rules = own; g.rule_count = 1; sec[0].rule[0] = 1;
+    reset(&g); (void)heard_on(0); seq_engine_set_chord(&f); seq_engine_request_start(); run(100); HEARD("+56 +60 +63 +67 ", 0);
+    seq_engine_set_chord(&am); run(1); HEARD("-56 -60 -63 -67 ", 0); run(BAR); HEARD("", 0); stop();
+    sec[0].rule[0] = 0;
+
     /* a section without harmony; one that only moves; recording stays in the source chord */
     reset(&g); (void)heard_on(0); seq_engine_request_section(1); seq_engine_set_chord(&f); seq_engine_request_start(); run(10); HEARD("+60 +64 +67 +71 ", 0); stop();
     sec[1].harmony = SEQ_HARMONY_ROOT;
@@ -2002,10 +2014,12 @@ static void test_harmony(void)
     memset(&set, 0, sizeof set); set.tempo_x100 = 12000;
     g.parts[1].harm = (seq_rule_t){ HARM_BASS, 9, 28, 55, HARM_HELD_STOP };
     sec[1].chord_root = 9; sec[1].chord_type = CHORD_MIN7 + 1;
+    sec[1].rule[0] = 1;
     size_t n = project_write(&g, &set, buf, sizeof buf);
     CHECK(n && project_read(buf, n, &pool, &got) == PROJECT_OK, "read");
     CHECK(memcmp(&pool.song.parts[1].harm, &g.parts[1].harm, sizeof(seq_rule_t)) == 0 && pool.song.parts[2].harm.rule == HARM_OFF, "rules");
-    c = seq_section_chord(&pool.sections[1]);
+    CHECK(pool.song.rule_count == 1 && harm_rule_same(&pool.rules[0], own) && pool.sections[1].rule[0] == 1, "its own rule");
+    c = seq_source_chord(&pool.sections[1], &pool.song.parts[0].harm);
     CHECK(pool.sections[0].harmony == SEQ_HARMONY_ON && pool.sections[1].harmony == SEQ_HARMONY_ROOT && c.root == 9 && c.type == CHORD_MIN7, "sections");
     sec[1].chord_type = CHORD_TYPES + 1; CHECK(seq_song_validate(&g, NULL) == SEQ_ERR_HARMONY, "no such type"); sec[1].chord_type = 0;
     g.parts[0].harm.rule = HARM_RULES; CHECK(seq_song_validate(&g, NULL) == SEQ_ERR_HARMONY, "no such rule");

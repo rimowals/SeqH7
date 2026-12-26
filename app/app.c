@@ -86,6 +86,7 @@ static uint32_t     card_at, free_mb;
 static ui_screen_t  screen;
 static int          file_sel, midi_sel;
 static bool         midi_files;                     /* FILES shows them, not the projects */
+static bool         styles;                         /* and these are Yamaha styles */
 
 /* a project read from the card waits for the engine to stop */
 static const seq_song_t  *opening;
@@ -433,7 +434,7 @@ static void read_list(const char *select)
     if (i >= 0) file_sel = i;
     if (file_sel >= projects_count()) file_sel = projects_count() - 1;
     if (file_sel < 0) file_sel = 0;
-    (void)import_list();
+    (void)import_list(styles);
     if (midi_sel >= import_count()) midi_sel = 0;
     free_mb = storage_free_mb();
 }
@@ -636,6 +637,11 @@ static void finish_open(void)
     section_bank = part_bank = 0u;
     if (opening_from == FROM_MIDI) {
         midi_files = false;
+        if (import_is_style()) {
+            show_tab(1);
+            say("Imported: %s, START plays %s, SAVE makes the file", project, seq_section_name(song, 0));
+            return;
+        }
         show_tab(3);
         if (song->chain_count > 1u) seq_engine_chain(0);        /* START plays all of it */
         say("Imported: %s, START plays it, SAVE makes the file", project);
@@ -687,19 +693,21 @@ static uint8_t usual_output(void)
     return best;
 }
 
-static void look_in(void)                       /* the MIDI file chosen in the list */
+static void look_in(void)                       /* the file chosen in the list */
 {
     const storage_file_t *f = import_file(midi_sel);
     if (opening || !card_ready("IMPORT")) return;
-    if (f == 0) { say("IMPORT: no MIDI file chosen"); return; }
+    if (f == 0) { say("IMPORT: no %s chosen", styles ? "style" : "MIDI file"); return; }
     const char *error = import_open(midi_sel, usual_output());
     if (error) { failed(f->name, error); return; }
     screen = UI_SCREEN_IMPORT;
 }
 
-static void show_midi_files(bool on)
+static void show_midi_files(bool on, bool of_styles)
 {
     if (on && !card_ready("IMPORT")) return;
+    if (on && styles != of_styles) midi_sel = 0;
+    if (on) styles = of_styles;
     if (on) read_list("");                      /* files may be new in the simulator */
     midi_files = on;
 }
@@ -802,7 +810,7 @@ static void file_action(int a)
 {
     switch (a) {
     case UI_OPEN:    if (midi_files) look_in(); else ask_open(); break;
-    case UI_IMPORT:  show_midi_files(!midi_files); break;
+    case UI_IMPORT:  show_midi_files(!midi_files || !styles, midi_files); break;
     case UI_SAVE:    save_project(NULL); break;
     case UI_SAVE_AS: save_as(); break;
     case UI_RENAME:  if (midi_files) say("RENAME is only for projects"); else rename_file(); break;
@@ -934,8 +942,9 @@ static void toggle_menu(void)
         menu_add("Open a project", card == STORAGE_READY);
         menu_add("New empty project", true);
         menu_add("Import a MIDI file", card == STORAGE_READY);
+        menu_add("Import a Yamaha style", card == STORAGE_READY);
         menu_add("Unmute all parts", true);
-        menu_add("Right hand: parts of the keys", true);
+        menu_add("Right hand: R1-R4", true);
     }
     menu_add("Redo", edit_undo_map(1) != 0);
     menu_add("PANIC: all notes off", true);
@@ -1112,8 +1121,11 @@ static void menu_do(int i)
         ask_new();
     } else if (i == 4) {
         show_tab(5);
-        show_midi_files(true);
-    } else if (i == 6) {
+        show_midi_files(true, false);
+    } else if (i == 5) {
+        show_tab(5);
+        show_midi_files(true, true);
+    } else if (i == 7) {
         open_hands(-1);
     } else {
         for (uint8_t p = 0; p < song->part_count; p++) seq_engine_set_mute(p, false);
@@ -2161,6 +2173,7 @@ static void draw(uint32_t now)
     for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) model.dropped += midi_out_dropped(p);
     model.file = midi_files ? midi_sel : file_sel;
     model.midi = midi_files;
+    model.styles = styles;
     model.song = song;
     seq_engine_status(&model.st);
     if (model.st.song != song) return;      /* changed a moment ago: section numbers of two versions */
@@ -2244,7 +2257,7 @@ static void setup_card(void)
     pattern_init(mem ? mem + n + lists + edits : 0);
     import_init(mem ? mem + n + lists + edits + patterns : 0);
     file_sel = midi_sel = 0;
-    midi_files = false;
+    midi_files = styles = false;
     card = storage_state();
     card_at = board_millis();
     lists_trouble[0] = 0;

@@ -16,6 +16,7 @@ set(SHARED_SRC
     ${ROOT}/core/src/project.c
     ${ROOT}/core/src/song_edit.c
     ${ROOT}/core/src/smf.c
+    ${ROOT}/core/src/sty.c
     ${ROOT}/core/src/clip_job.c
     ${ROOT}/core/src/seq_record.c
     ${ROOT}/core/src/midi_in.c
@@ -90,6 +91,17 @@ if(MSVC)
     target_compile_definitions(smf_test PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 add_test(NAME smf COMMAND smf_test)
+
+# Yamaha styles; sty_test FILE.sty... tells about these and plays them
+add_executable(sty_test ${ROOT}/test/sty_test.c ${ROOT}/core/src/sty.c
+    ${ROOT}/core/src/smf.c ${ROOT}/core/src/seq_engine.c ${ROOT}/core/src/seq_model.c ${ROOT}/core/src/midi_out.c ${ROOT}/core/src/midi_route.c
+    ${ROOT}/core/src/project.c ${ROOT}/core/src/harmony.c)
+target_include_directories(sty_test PRIVATE ${ROOT}/core/inc)
+if(MSVC)
+    target_compile_options(sty_test PRIVATE /W4 /utf-8)
+    target_compile_definitions(sty_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+add_test(NAME sty COMMAND sty_test)
 
 # Screen and controls without a window: app/ with a fake board, two frame buffers.
 # ui_test --bmp DIR also saves the screens as BMP files.

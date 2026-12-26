@@ -136,7 +136,20 @@ bool chord_find(chord_method_t method, const chord_keys_t *keys, seq_chord_t *c)
 bool harm_rule_ok(const seq_rule_t *r)
 {
     return r->rule < HARM_RULES && r->high_root <= 12u && r->held < HARM_HELDS && r->low <= 127u && r->high <= 127u &&
+           r->from_root < 12u && r->from_type <= CHORD_TYPES &&
            (r->high == 0u || r->high >= r->low);
+}
+
+bool harm_rule_same(const seq_rule_t *a, const seq_rule_t *b)
+{
+    return a->rule == b->rule && a->high_root == b->high_root && a->low == b->low && a->high == b->high && a->held == b->held &&
+           a->from_root == b->from_root && a->from_type == b->from_type && a->skip_hi == b->skip_hi && a->skip_roots == b->skip_roots && a->skip == b->skip;
+}
+
+bool harm_plays(const seq_rule_t *r, const seq_chord_t *c)
+{
+    uint32_t types_off = c->type < 32u ? r->skip >> c->type : (uint32_t)r->skip_hi >> (c->type - 32u);
+    return (types_off & 1u) == 0u && (r->skip_roots >> c->root & 1u) == 0u;
 }
 
 static int mod12(int v) { v %= 12; return v < 0 ? v + 12 : v; }
@@ -201,11 +214,16 @@ static int voice(const type_t *f, const type_t *t, const seq_chord_t *from, cons
 int harm_note(const seq_rule_t *r, const seq_chord_t *from, const seq_chord_t *to, int note)
 {
     if (r->rule == HARM_OFF || r->rule >= HARM_RULES || from->type >= CHORD_TYPES || to->type >= CHORD_TYPES) return note;
+    if (from->root == to->root && from->type == to->type && from->bass == to->bass) return note;
     const type_t *f = &types[from->type], *t = &types[to->type];
     int i = mod12(note - from->root), root = note - i + shift(r, from->root, to->root), n = root + i;
     bool minor = t->scale[2] == 3u && f->scale[2] == 4u;
     switch (r->rule) {
     case HARM_MELODY: n = root + degree(f, t, i); break;
+    case HARM_ARPEGGIO:
+        n = root + degree(f, t, i);
+        for (int k = 0; k < 4; k++) if (f->tone[k] == i) n = root + t->tone[k];
+        break;
     case HARM_CHORD:  n = voice(f, t, from, to, note); break;
     case HARM_BASS:
         n = root + degree(f, t, i);

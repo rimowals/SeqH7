@@ -22,6 +22,7 @@ typedef struct {
     seq_step_t    chain[SEQ_MAX_STEPS];
     seq_tempo_t   tempos[SEQ_MAX_TEMPOS];
     seq_init_t    inits[SEQ_MAX_INITS];
+    seq_rule_t    rules[SEQ_MAX_RULES];
     uint8_t       map[SEQ_MAX_SECTIONS];        /* from the version before it in the history */
     uint8_t       parts[SEQ_MAX_PARTS];         /* the same for parts */
     char          label[EDIT_NAME_BYTES + 24u];
@@ -106,6 +107,9 @@ static void copy_version(version_t *v, const seq_song_t *from)
     v->song.init_count = from->init_count <= SEQ_MAX_INITS ? from->init_count : SEQ_MAX_INITS;
     if (v->song.init_count) memcpy(v->inits, from->inits, v->song.init_count * sizeof v->inits[0]);
     v->song.inits = v->inits;
+    v->song.rule_count = from->rule_count <= SEQ_MAX_RULES ? from->rule_count : SEQ_MAX_RULES;
+    if (v->song.rule_count) memcpy(v->rules, from->rules, v->song.rule_count * sizeof v->rules[0]);
+    v->song.rules = v->rules;
     identity(v->map, SEQ_MAX_SECTIONS);
     identity(v->parts, SEQ_MAX_PARTS);
     v->label[0] = 0;
@@ -655,7 +659,7 @@ uint8_t edit_new_part(void)
     snprintf(name, sizeof name, "Part %u", p + 1u);
     set_part_name(v, p, name);
     v->song.part_count = (uint8_t)(p + 1u);
-    for (uint8_t s = 0; s < v->song.section_count; s++) v->sections[s].pattern[p] = NULL;
+    for (uint8_t s = 0; s < v->song.section_count; s++) { v->sections[s].pattern[p] = NULL; v->sections[s].rule[p] = 0u; }
     return commit(v, "new part", name) ? p : SEQ_NONE;
 }
 
@@ -672,8 +676,10 @@ bool edit_delete_part(uint8_t p)
     v->song.part_count = n;
     for (uint8_t s = 0; s < v->song.section_count; s++) {
         const seq_clip_t **c = v->sections[s].pattern;
-        for (uint8_t i = p; i < n; i++) c[i] = c[i + 1u];
+        uint8_t *r = v->sections[s].rule;
+        for (uint8_t i = p; i < n; i++) { c[i] = c[i + 1u]; r[i] = r[i + 1u]; }
         c[n] = NULL;
+        r[n] = 0u;
     }
     for (uint8_t i = 0; i < SEQ_MAX_PARTS; i++) v->parts[i] = i < p ? i : i == p ? SEQ_NONE : (uint8_t)(i - 1u);
     return commit(v, "delete part", part_name_of(p));

@@ -441,8 +441,8 @@ static void z_file_params(int arg)
 {
     (void)arg;
     char b[24];
-    param(0, "TYPE", m->midi ? "MIDI" : "project", false);
-    param(1, "FOLDER", m->midi ? STORAGE_MIDI : STORAGE_PROJECTS, false);
+    param(0, "TYPE", m->midi ? m->styles ? "style" : "MIDI" : "project", false);
+    param(1, "FOLDER", m->midi ? m->styles ? STORAGE_STYLES : STORAGE_MIDI : STORAGE_PROJECTS, false);
     param(2, "SORT", "name", false);
     if (m->card != STORAGE_READY)  snprintf(b, sizeof b, "-");
     else if (m->free_mb >= 102400u) snprintf(b, sizeof b, "%lu GB", (unsigned long)(m->free_mb / 1024u));
@@ -471,7 +471,8 @@ static void z_file(int row)
         gfx_frame(4, y, 524, 44, 1, C_PANEL1);
         if (row != 0) return;
         gfx_text(12, y + 14, 16, m->card == STORAGE_ERROR ? C_RED : C_DIM, GFX_LEFT, 0,
-                 m->card == STORAGE_READY && m->midi ? "No MIDI files: copy .mid to seqh7/midi on the card"
+                 m->card == STORAGE_READY && m->midi && m->styles ? "No styles: copy .sty to seqh7/ymstyle on the card"
+                 : m->card == STORAGE_READY && m->midi ? "No MIDI files: copy .mid to seqh7/midi on the card"
                  : m->card == STORAGE_READY ? "No projects yet: SAVE makes the first one"
                  : m->card == STORAGE_ERROR ? "The card cannot be read (FAT32 or exFAT needed)" : "No card: insert a microSD card");
         return;
@@ -491,7 +492,7 @@ static void z_file_action(int i)
     bool file = m->card == STORAGE_READY && (m->midi ? import_file(m->file) != 0 : projects_entry(m->file) != 0);
     if (i == UI_IMPORT && m->midi) {                    /* the other list is open */
         gfx_rect(x, y, 84, 52, C_WHITE);
-        gfx_text(x + 42, y + 18, 16, C_BLACK, GFX_CENTER, 0, ui_file_action_name[i]);
+        gfx_text(x + 42, y + 18, 16, C_BLACK, GFX_CENTER, 0, m->styles ? "STYLES" : "MIDI");
         return;
     }
     bool on = i == UI_NEW || i == UI_IMPORT ? i == UI_NEW || m->card == STORAGE_READY : (i == UI_DELETE || i == UI_RENAME || i == UI_COPY) && m->midi ? false : i == UI_OPEN || i == UI_DELETE || i == UI_RENAME || i == UI_COPY ? file : (i == UI_SAVE || i == UI_SAVE_AS) && m->card == STORAGE_READY;
@@ -1863,7 +1864,8 @@ static void z_ribbon(int arg)
                                     : "tap a part: take it or not | field: drag or hold | IMPORT: a new project | BACK: FILES"
                       : !m->confirm.title && m->screen == UI_SCREEN_FILES && m->midi
                       ? m->keyboard ? "Up/Down: choose | Enter: look into the file | Esc: projects"
-                                    : "tap: choose | tap again: look into the file | BACK: projects"
+                                    : m->styles ? "tap: choose | tap again: look into the file | STYLES, BACK: projects"
+                                                : "tap: choose | tap again: look into the file | MIDI: Yamaha styles | BACK: projects"
                       : !m->confirm.title && m->screen == UI_SCREEN_INFO
                       ? m->keyboard ? "Esc: FILES" : "BACK: FILES"
                       : !m->confirm.title ? (m->keyboard ? "Up/Down: choose | Enter: OPEN | Delete: DELETE | Ctrl+S: SAVE | Esc: PLAY"

@@ -67,6 +67,22 @@ static void end(out_t *o, size_t at)
     for (int i = 0; i < 4; i++) o->buf[at + (size_t)i] = (uint8_t)(n >> (8 * i));
 }
 
+static void write_rule(out_t *o, const seq_rule_t *k)
+{
+    size_t r = begin(o);
+    w8(o, k->rule);
+    w8(o, k->high_root);
+    w8(o, k->low);
+    w8(o, k->high);
+    w8(o, k->held);
+    w8(o, k->from_root);
+    w8(o, k->from_type);
+    w8(o, k->skip_hi);
+    w16(o, k->skip_roots);
+    w32(o, k->skip);
+    end(o, r);
+}
+
 bool (*project_instrument)(uint8_t instrument, project_instrument_t *i);
 
 size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t *buf, size_t cap)
@@ -268,22 +284,17 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
     wtag(&o, "HARM");
     c0 = begin(&o);
     w16(&o, g->part_count);
-    for (uint8_t p = 0; p < g->part_count; p++) {
-        const seq_rule_t *k = &g->parts[p].harm;
-        size_t r = begin(&o);
-        w8(&o, k->rule);
-        w8(&o, k->high_root);
-        w8(&o, k->low);
-        w8(&o, k->high);
-        w8(&o, k->held);
-        end(&o, r);
-    }
+    for (uint8_t p = 0; p < g->part_count; p++) write_rule(&o, &g->parts[p].harm);
+    w16(&o, g->rule_count);
+    for (uint8_t i = 0; i < g->rule_count; i++) write_rule(&o, &g->rules[i]);
     w16(&o, g->section_count);
     for (uint8_t s = 0; s < g->section_count; s++) {
         size_t r = begin(&o);
         w8(&o, g->sections[s].harmony);
         w8(&o, g->sections[s].chord_root);
         w8(&o, g->sections[s].chord_type);
+        w8(&o, g->part_count);
+        for (uint8_t p = 0; p < g->part_count; p++) w8(&o, g->sections[s].rule[p]);
         end(&o, r);
     }
     end(&o, c0);
@@ -377,21 +388,33 @@ static project_err_t read_hands(in_t c, uint8_t parts, project_settings_t *s)
     return c.bad ? PROJECT_DAMAGED : PROJECT_OK;
 }
 
+static project_err_t read_rule(in_t *c, seq_rule_t *k)
+{
+    in_t r = window(c);
+    k->rule = (uint8_t)r8(&r);
+    k->high_root = (uint8_t)r8(&r);
+    k->low = (uint8_t)r8(&r);
+    k->high = (uint8_t)r8(&r);
+    k->held = (uint8_t)r8(&r);
+    k->from_root = (uint8_t)r8(&r);
+    k->from_type = (uint8_t)r8(&r);
+    k->skip_hi = (uint8_t)r8(&r);
+    k->skip_roots = (uint16_t)r16(&r);
+    k->skip = r32(&r);
+    return r.bad ? PROJECT_DAMAGED : PROJECT_OK;
+}
+
 /* after the parts and the sections */
 static project_err_t read_harmony(in_t c, project_pool_t *m)
 {
     uint32_t n = r16(&c);
     if (n > m->song.part_count) return PROJECT_DAMAGED;
-    for (uint32_t p = 0; p < n; p++) {
-        in_t r = window(&c);
-        seq_rule_t *k = &m->song.parts[p].harm;
-        k->rule = (uint8_t)r8(&r);
-        k->high_root = (uint8_t)r8(&r);
-        k->low = (uint8_t)r8(&r);
-        k->high = (uint8_t)r8(&r);
-        k->held = (uint8_t)r8(&r);
-        if (r.bad) return PROJECT_DAMAGED;
-    }
+    for (uint32_t p = 0; p < n; p++) if (read_rule(&c, &m->song.parts[p].harm) != PROJECT_OK) return PROJECT_DAMAGED;
+    n = r16(&c);
+    if (n > SEQ_MAX_RULES) return PROJECT_TOO_BIG;
+    for (uint32_t i = 0; i < n; i++) if (read_rule(&c, &m->rules[i]) != PROJECT_OK) return PROJECT_DAMAGED;
+    m->song.rules = m->rules;
+    m->song.rule_count = (uint8_t)n;
     n = r16(&c);
     if (n > m->song.section_count) return PROJECT_DAMAGED;
     for (uint32_t s = 0; s < n; s++) {
@@ -399,6 +422,9 @@ static project_err_t read_harmony(in_t c, project_pool_t *m)
         m->sections[s].harmony = (uint8_t)r8(&r);
         m->sections[s].chord_root = (uint8_t)r8(&r);
         m->sections[s].chord_type = (uint8_t)r8(&r);
+        uint32_t parts = r8(&r);
+        if (parts > m->song.part_count) return PROJECT_DAMAGED;
+        for (uint32_t p = 0; p < parts; p++) m->sections[s].rule[p] = (uint8_t)r8(&r);
         if (r.bad) return PROJECT_DAMAGED;
     }
     return c.bad ? PROJECT_DAMAGED : PROJECT_OK;

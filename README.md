@@ -11,9 +11,9 @@ SeqH7/
                  song_edit.h (zmiany w utworze z cofaniem, także podczas grania),
                  seq_record.h (nagrywanie nut do patternu), midi_in.h (bajty MIDI IN → komunikaty), clip_job.h (działania na taktach)
     src/         seq_model.c, seq_engine.c, midi_out.c, midi_route.c (instrumenty logiczne), demo_pattern.c (demo utworu),
-                 project.c (format pliku projektu .sq7), smf.c (plik MIDI → utwór), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
+                 project.c (format pliku projektu .sq7), smf.c (plik MIDI → utwór), sty.c (styl Yamahy → utwór), harmony.c (akordy i reguły zmiany nut), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
-                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); import.c = pliki MIDI z karty i ekran IMPORT; gfx.c = prostokąty i tekst;
+                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); import.c = pliki MIDI i style z karty i ekran IMPORT; gfx.c = prostokąty i tekst;
                  devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; typing.c = wpisywanie nazw; splash.c = ekran startowy (splash_data.c z tools/splash2c.c); version.h = numer wersji; usb_in.c / usb_out.c = pakiety USB-MIDI;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain) i MIDI IN, board.h na LED-ach i USER,
@@ -103,13 +103,16 @@ Kod SeqH7 jest podpięty do projektu Appli jako foldery linkowane `SeqH7/core`, 
 cd test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/seq_engine.c ../core/src/seq_model.c \
     ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/demo_pattern.c ../core/src/ctl_map.c \
-    ../core/src/project.c ../core/src/song_edit.c ../core/src/seq_record.c ../core/src/midi_in.c ../core/src/clip_job.c host_test.c -o host_test
+    ../core/src/project.c ../core/src/harmony.c ../core/src/song_edit.c ../core/src/seq_record.c ../core/src/midi_in.c ../core/src/clip_job.c host_test.c -o host_test
 ./host_test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/ins.c ins_test.c -o ins_test
 ./ins_test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/smf.c ../core/src/seq_engine.c ../core/src/seq_model.c \
-    ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/project.c smf_test.c -o smf_test -lm
+    ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/project.c ../core/src/harmony.c smf_test.c -o smf_test -lm
 ./smf_test            # ./smf_test plik.mid… odtwarza też te pliki i porównuje czas każdej nuty
+gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/sty.c ../core/src/smf.c ../core/src/seq_engine.c ../core/src/seq_model.c \
+    ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/project.c ../core/src/harmony.c sty_test.c -o sty_test
+./sty_test            # ./sty_test plik.sty… opisuje też te style i gra je pod wieloma akordami
 ```
 
 Sprawdza: brak wiszących nut, liczbę MIDI Clock, Start/Stop, brak dryfu tempa
@@ -585,7 +588,7 @@ INFO zajęło miejsce planowanego widoku DISPLAY.
 
 Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7/projects`, po jednym pliku `.sq7`. Plik zawiera sekcje,
 patterny, partie (port, kanał, INIT, transpozycja, mute), metrum, tempo, tryb zmiany i ustawienia metronomu.
-Foldery `projects` i `midi` powstają same po włożeniu karty. Projekty zapisane wcześniej wprost w `/seqh7` są wtedy przenoszone
+Foldery `projects`, `midi` i `ymstyle` powstają same po włożeniu karty. Projekty zapisane wcześniej wprost w `/seqh7` są wtedy przenoszone
 do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przenoszony dostaje numer. W `/seqh7` zostają listy `.ins`,
 `devices.txt`, `midimap.txt` i `last.txt`.
 
@@ -599,7 +602,8 @@ do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przen
 - **NEW** (też MENU na PLAY i FILES → „New empty project”) zakłada pusty projekt: 8 partii (Drums na kanale 10, pozostałe na 2–8),
   jedna sekcja 4 takty, 4/4, 120 BPM, bez patternów. Gdy utwór gra albo są niezapisane zmiany, najpierw pyta. Plik „New project”
   powstaje dopiero po SAVE i nigdy nie zastępuje innego. Działa też bez karty.
-- **IMPORT…** (też MENU na PLAY i FILES → „Import a MIDI file”) pokazuje pliki MIDI zamiast projektów, patrz niżej.
+- **IMPORT…** (też MENU na PLAY i FILES → „Import a MIDI file”, „Import a Yamaha style”) pokazuje zamiast projektów pliki MIDI,
+  drugie naciśnięcie style Yamahy, trzecie wraca do projektów. Patrz niżej.
 - EXPORT oraz widoki METRONOME i MIDI/SYNC: „Coming soon”.
 
 #### Import pliku MIDI
@@ -618,6 +622,24 @@ drugie dotknięcie pliku, LOOK IN albo Enter otwiera ekran IMPORT. BACK (Esc) wr
 
 Ograniczenia: utwór ma jedno metrum, więc przy zmianach metrum nuty zostają na swoich miejscach, ale takty liczą się według pierwszego.
 Zmiany tempa i brzmienia trafiają na najbliższą miarę taktu. SysEx i teksty karaoke są pomijane.
+
+#### Import stylu Yamahy
+
+Style (`.sty`, także `.prs`, `.sst`, `.pcs`, `.bcs`, `.fps`; formaty SFF1 i SFF2) kopiuje się do folderu `/seqh7/ymstyle`. Ekran jest ten sam co dla
+pliku MIDI, tylko SPLIT nie działa, bo podział jest w stylu.
+
+- **Sekcje**: Main, Intro, Ending i Fill In. „Fill In AA” staje się fillem sekcji „Main A” itd.; pozostałe filly (np. „Fill In BA”)
+  są osobnymi sekcjami. CHAIN jest pusty, START gra „Main A”.
+- **Partie**: po jednej na kanał stylu, z nazwą tego, co grają (Rhythm 1, Rhythm 2, Bass, Chord 1, Chord 2, Pad, Phrase 1, Phrase 2).
+  Styl może mieć osobne wersje partii dla różnych akordów: są to wtedy osobne partie i każda odzywa się tylko pod swoimi akordami.
+- **Reguły harmonii** pochodzą z bloku CASM: akord źródłowy, sposób zmiany nut, najwyższy akord, zakres klawiszy i co robić z nutą, która
+  brzmi przy zmianie akordu. Sekcja może mieć inną regułę niż reszta stylu. Plik bez CASM dostaje reguły zwykłe dla swoich kanałów.
+- **SOUNDS**: „GM” bierze same numery brzmień, a perkusja gra na kanale 10; „Yamaha” zostawia banki i kanały z pliku; „no” nic nie wysyła.
+  Głośność, panorama, reverb i chorus trafiają do INIT. Każda sekcja zaczyna się z ustawieniami, jakie ma w stylu.
+
+Pomijane: efekty i brzmienia z SysEx, One Touch Setting, Multi Pady i osobne reguły dla niskich i wysokich klawiszy (SFF2; brany jest
+środkowy zakres). Partie gitarowe idą za akordem jak zwykłe akordy. Brzmienia Mega Voice nie mają odpowiedników w GM. Wybór akordu z klawiatury
+jeszcze nie jest gotowy, więc na razie styl gra w swoim akordzie źródłowym.
 
 Po włączeniu otwiera się ostatnio używany projekt i czeka na start. Bez karty gra wbudowane demo.
 Wyjęcie karty nie przerywa grania. Nowa wersja powstaje obok starej (`.tmp`), jest odczytywana do sprawdzenia i dopiero

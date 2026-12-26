@@ -3177,6 +3177,72 @@ static void make_midi(void)
     }
 }
 
+/* a bar of set-up, Main A with a bass over Cmaj7, Main B, a fill; the rule of the bass in CASM */
+static void make_style(void)
+{
+    midi_n = 0;
+    memcpy(midi_bytes, "MThd\0\0\0\6\0\0\0\1\1\xE0MTrk\0\0\0\0", 22); midi_n = 22;
+    mb(8, 0, 0xFF, 6, 4, 'S', 'F', 'F', '1'); mb(3, 0, 0xCA, 38); mb(4, 0, 0xB9, 0, 127); mb(4, 0, 0xBA, 7, 90);
+    static const char *const name[4] = { "Main A", "Main B", "Fill In AA", "Ending A" };
+    for (int s = 0; s < 4; s++) {
+        mb(4, s ? 0 : 0x8F, s ? 0xFF : 0, s ? 6 : 0xFF, s ? (int)strlen(name[s]) : 6);
+        if (s == 0) mb(1, (int)strlen(name[s]));
+        for (const char *c = name[s]; *c; c++) mb(1, *c);
+        mb(8, 0, 0x9A, 36, 100, 0, 0x99, 36, 100); mb(9, 0x8F, 0, 0x8A, 36, 0, 0, 0x89, 36, 0);
+    }
+    mb(4, 0, 0xFF, 0x2F, 0);
+    uint32_t len = midi_n - 22;
+    midi_bytes[21] = (uint8_t)len; midi_bytes[20] = (uint8_t)(len >> 8);
+    static const uint8_t casm[] = "CASM\0\0\0\x54" "CSEG\0\0\0\x4C" "Sdec\0\0\0\x21" "Main A,Main B,Fill In AA,Ending A"
+                                  "Ctab\0\0\0\x1B\x0A" "Bass    \x0A\1\x0F\xFF\3\xFF\xFF\xFF\xFF\0\2\0\3\7\x1C\x3C\2\0";
+    memcpy(midi_bytes + midi_n, casm, sizeof casm - 1u); midi_n += (uint32_t)sizeof casm - 1u;
+}
+
+static void test_import_style(void)
+{
+    int arg;
+    char v[40];
+    make_style();
+    n_fingers = 0;
+    card_state = STORAGE_READY;
+    storage_write("ymstyle/Slow Waltz.STY", midi_bytes, midi_n); storage_write("ymstyle/other.S453.sty", midi_bytes, midi_n); storage_write("ymstyle/read me.txt", (const uint8_t *)"no", 2); storage_write("ymstyle/bad.sty", (const uint8_t *)"no music", 8);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    tap(488, 450); tap(570, 250); CHECK(import_count() == 0, "MIDI files"); check_screen("import_none"); resync();
+    tap(570, 250); CHECK(import_count() == 3 && !strcmp(import_file(2)->name, "Slow Waltz.STY"), "%d styles", import_count()); check_screen("import_styles"); resync();
+    tap(570, 250); poll(10); CHECK(import_count() == 3 && ui_hit(100, 130, &arg) == UI_FILE, "projects"); tap(570, 360); CHECK(strcmp(app_message(), "DELETE is only for projects") != 0, "%s", app_message()); key(0x29, 0); poll(10);
+    tap(48, 450); tap(660, 450); poll(10); check_screen("menu_play"); resync(); key(0x29, 0);
+    tap(488, 450); tap(570, 250); tap(570, 250);
+    tap(100, 130); poll(10); if (ui_hit(100, 130, &arg) == UI_FILE) tap(100, 130);
+    SAYS("bad.sty: not a Yamaha style");
+    tap(100, 230); poll(10); if (ui_hit(100, 130, &arg) == UI_FILE) tap(100, 230);
+    CHECK(ui_hit(100, 130, &arg) == UI_IMPORT_PART && import_is_style() && import_parts() == 2 && import_problem() == 0, "%d parts", import_parts());
+    check_screen("import_style"); resync();
+    import_value(IMPORT_SECTIONS, v, sizeof v); CHECK(!strcmp(v, "4"), "%s sections", v);
+    CHECK(import_param_now() == IMPORT_OUTPUT, "OUTPUT"); key(0x30, 0); CHECK(import_param_now() == IMPORT_SOUNDS, "no SPLIT"); tap(136, 80); CHECK(import_param_now() == IMPORT_SOUNDS, "nor by touch");
+    key(0x57, 0); import_value(IMPORT_SOUNDS, v, sizeof v); CHECK(!strcmp(v, "Yamaha"), "%s", v); key(0x56, 0); import_value(IMPORT_SOUNDS, v, sizeof v); CHECK(!strcmp(v, "GM"), "%s", v);
+    tap(750, 130);
+    run(30); SAYS("Imported: Slow Waltz, START plays Main A, SAVE makes the file");
+    const seq_song_t *g = edit_song();
+    CHECK(app_track_count() == 2 && g->section_count == 4 && g->chain_count == 0 && g->sections[0].fill == 3 && g->sections[3].is_fill, "%u sections", g->section_count);
+    int b = !strcmp(g->parts[0].name, "Bass") ? 0 : 1;
+    CHECK(g->parts[b].harm.rule == HARM_BASS && g->parts[b].channel == 10 && g->parts[b].program == 38 && g->parts[b].sound_name[0] && g->parts[!b].channel == 9, "bass: %s", g->parts[b].sound_name);
+    run(2500); check_screen("import_style_song"); resync();
+    key(0x16, 0x01); SAYS("Saved: Slow Waltz"); app_init(); run(20); CHECK(edit_song()->section_count == 4 && edit_song()->parts[b].harm.rule == HARM_BASS, "opened again");
+    FILE *f = bmp_dir && getenv("STY") ? fopen(getenv("STY"), "rb") : 0;      /* a real one for the pictures */
+    if (f) {
+        static uint8_t big[400000];
+        uint32_t n = (uint32_t)fread(big, 1, sizeof big, f);
+        fclose(f);
+        storage_write("ymstyle/a real one.sty", big, n);
+        tap(488, 450); tap(570, 250); tap(570, 250); key(0x4A, 0); key(0x28, 0); poll(2500); check_screen("import_real_style"); resync();
+        key(0x28, 0); run(20); key(0x4C, 0); run(2500); check_screen("import_real_style_song"); resync();
+        tap(400, 450); poll(10); check_screen("import_real_style_parts"); resync();
+        storage_remove("ymstyle/a real one.sty");
+    }
+    storage_remove("ymstyle/Slow Waltz.STY"); storage_remove("ymstyle/other.S453.sty"); storage_remove("ymstyle/read me.txt"); storage_remove("ymstyle/bad.sty"); projects_delete("Slow Waltz"); storage_remove("last.txt");
+    card_state = STORAGE_NO_CARD; poll(300);
+}
+
 static void test_import(void)
 {
     int arg;
@@ -3344,6 +3410,7 @@ int main(int argc, char **argv)
     test_mixer();
     test_hands();
     test_import();
+    test_import_style();
     test_splash();
     test_info_screen();
     card_state = STORAGE_NO_CARD;
