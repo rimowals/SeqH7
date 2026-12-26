@@ -2803,6 +2803,30 @@ static void test_devices_screen(void)
     (void)devices_do(DEV_NEW); CHECK(devices_selected() != app_song()->parts[0].port, "a new one is not the deleted one");
     parts_choose(UI_PP_PORT, 1); run(5);
 
+    /* a device that will not come back: deleted, also from the card; not while something uses it */
+    for (int d = 0; d < 6; d++) devices_detach(d);
+    devices_choose(DEV_P_INSTRUMENT, devices_row(0)); CHECK(!devices_may_delete(), "OUT-A stays"); SAYS("OUT-A is a socket of the sequencer, it stays");
+    plug(0, 0x700, "Old Synth", "", 9, 1);
+    int old = instrument("Old Synth"), n_before = devices_count();
+    tap(750, 20); devices_choose(DEV_P_INSTRUMENT, devices_row((uint8_t)old)); devices_choose(DEV_P_CLOCK, 1);
+    CHECK(!devices_may_delete(), "plugged in"); SAYS("Old Synth is plugged in: unplug it first");
+    devices_detach(0);
+    parts_select(0); parts_choose(UI_PP_PORT, devices_row((uint8_t)old)); run(5);
+    CHECK(!devices_may_delete() && strstr(app_message(), "plays on it"), "a part: %s", app_message());
+    parts_choose(UI_PP_PORT, devices_row(0)); run(5);
+    (void)devices_do(DEV_COPY); int copy = devices_selected();
+    devices_choose(DEV_P_INSTRUMENT, devices_row((uint8_t)old));
+    CHECK(!devices_may_delete(), "a zone"); SAYS("Old Synth: Old Synth 2 has a zone on it");
+    devices_choose(DEV_P_INSTRUMENT, devices_row((uint8_t)copy)); CHECK(devices_do(DEV_DELETE), "the copy goes");
+    devices_choose(DEV_P_INSTRUMENT, devices_row((uint8_t)old)); poll(10);
+    cmd(CTL_MENU, 0); poll(10); tap(100, 140); poll(10); CHECK(ui_hit(500, 300, &arg) == UI_CONFIRM, "asks: %s", app_message());
+    check_screen("h9-delete-device"); resync(); key(0x4C, 0); SAYS("Deleted: Old Synth");
+    CHECK(instrument("Old Synth") < 0 && devices_count() == n_before - 1, "gone from the list");
+    poll(1200); n = storage_read("devices.txt", f, sizeof f - 1u); f[n > 0 ? n : 0] = 0;
+    CHECK(n > 0 && !strstr((char *)f, "Old Synth"), "and from the card: %s", f);
+    plug(0, 0x700, "Old Synth", "", 9, 1); CHECK(instrument("Old Synth") > 1 && output_of(0, 0) > 1, "plugged in: here again");
+    char clock[24]; devices_choose(DEV_P_INSTRUMENT, devices_row((uint8_t)instrument("Old Synth"))); devices_value(DEV_P_CLOCK, clock, sizeof clock); CHECK(strcmp(clock, "off") == 0, "as a new one");
+
     /* many outputs: at most 16, what nothing uses gives way */
     for (int d = 0; d < 6; d++) devices_detach(d);
     for (int k = 0; k < 40; k++) { char nm[20]; snprintf(nm, sizeof nm, "Dev %d", k); plug(0, (uint16_t)(0x500 + k), nm, "", 1, 1); CHECK(output_of(0, 0) > 1, "device %d has a place", k); devices_detach(0); }

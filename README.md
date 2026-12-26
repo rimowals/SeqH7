@@ -677,7 +677,8 @@ Partie nie grają wprost na portach, tylko na **instrumentach**. Dzięki temu pr
 - Przykład: *Percussions* = strefa 1: Ketron SD100, kanał 10, C-1–C1; strefa 2 („+ ADD ZONE”, zaczyna się nad poprzednią):
   Volca Beats, kanał 1, C#1–G9, TRANSP. −24. Potem PARTS → OUTPUT → Percussions. C4 = nuta 60.
 - MENU: nowy, kopia, usuń, zmień nazwę, dodaj i usuń strefę. Instrumentu, na którym gra partia, nie da się usunąć.
-  UNDO nie dotyczy tego ekranu.
+  Tak samo usuwa się urządzenie, którego już nie będzie: musi być odłączone i nie może go używać partia ani strefa. Podłączone
+  ponownie wróci jako nowe. UNDO nie dotyczy tego ekranu.
 - CLOCK: MIDI Clock, Start i Stop dla całego wyjścia. Włączony tylko na OUT-A, bo Start uruchomiłby własny pattern automatu
   perkusyjnego.
 - **Rozpoznawanie:** po producencie, modelu, numerze seryjnym i numerze portu. Dwa takie same urządzenia bez numeru

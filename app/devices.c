@@ -86,13 +86,13 @@ static int free_place(void)
     return -1;
 }
 
-static bool zones_use(int out)
+static int zones_use(int out)                   /* an instrument of the user, -1 = none */
 {
     for (int i = 0; i < INSTS; i++) {
         if (direct[i]) continue;
-        for (int z = 0; z < inst[i].zones; z++) if (inst[i].zone[z].out == out) return true;
+        for (int z = 0; z < inst[i].zones; z++) if (inst[i].zone[z].out == out) return i;
     }
-    return false;
+    return -1;
 }
 
 static void forget(int i)
@@ -102,15 +102,25 @@ static void forget(int i)
     gone[i] = true;
 }
 
+/* an output that nothing uses, with its instrument */
+static void forget_output(int o)
+{
+    int i = find_direct(o);
+    if (i >= 0) forget(i);
+    memset(&outs[o], 0, sizeof outs[o]);
+    outs[o].device = -1;
+    seq_engine_set_clock_out((uint8_t)o, false);        /* the next one here does not inherit it */
+}
+
 /* A place for an output that is not known yet, with its instrument; -1 = all are in use. */
 static int new_output(const char *key, const char *name, uint8_t place)
 {
     int o = 2, i;
     while (o < OUTS && outs[o].key[0]) o++;
     if (o == OUTS) {                            /* one that nothing uses gives way */
-        for (o = 2; o < OUTS; o++) if (!there(o) && !zones_use(o) && used_by(find_direct(o)) < 0) break;
+        for (o = 2; o < OUTS; o++) if (!there(o) && zones_use(o) < 0 && used_by(find_direct(o)) < 0) break;
         if (o == OUTS) return -1;
-        if ((i = find_direct(o)) >= 0) forget(i);
+        forget_output(o);
     }
     i = free_place();
     if (i < 0) { outs[o].key[0] = 0; return -1; }
@@ -669,8 +679,10 @@ void devices_choose(int p, int i)
 bool devices_may_delete(void)
 {
     const char *name = devices_name((uint8_t)sel);
-    int p = used_by(sel);
-    if (direct[sel]) { app_say("%s is an output itself, it stays", name); return false; }
+    int p = used_by(sel), o = (int)direct[sel] - 1, i = o >= 0 ? zones_use(o) : -1;
+    if (o == 0 || o == 1) { app_say("%s is a socket of the sequencer, it stays", name); return false; }
+    if (o >= 0 && there(o)) { app_say("%s is plugged in: unplug it first", name); return false; }
+    if (i >= 0) { app_say("%s: %s has a zone on it", name, inst[i].name); return false; }
     if (p >= 0) { app_say("%s: part %d %s plays on it", name, p + 1, seq_part_name(app_song(), (uint8_t)p)); return false; }
     return true;
 }
@@ -721,7 +733,8 @@ bool devices_do(devices_op_t op)
     if (!devices_may_delete()) return false;
     int r = devices_row((uint8_t)sel);
     app_say("Deleted: %s", k->name);
-    forget(sel);
+    if (direct[sel]) forget_output(direct[sel] - 1);
+    else             forget(sel);
     zone = 0;
     sel = devices_at(r) >= 0 ? devices_at(r) : 0;
     edited();

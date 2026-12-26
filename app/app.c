@@ -606,9 +606,9 @@ static void ask_unlearn(void)
 static void ask_instrument(void)
 {
     if (!devices_may_delete()) return;
-    snprintf(ask_title, sizeof ask_title, "Delete instrument \"%s\"?", devices_name((uint8_t)devices_selected()));
+    snprintf(ask_title, sizeof ask_title, "Delete %s \"%s\"?", devices_direct() ? "device" : "instrument", devices_name((uint8_t)devices_selected()));
     ask_line1 = "UNDO cannot restore it.";
-    ask_line2 = "A project that has it brings it back when it is opened.";
+    ask_line2 = devices_direct() ? "It comes back when you plug it in, or open a project that plays on it." : "A project that has it brings it back when it is opened.";
     ask_destructive = true;
     ask = ASK_INSTRUMENT;
 }
@@ -737,7 +737,7 @@ static void toggle_menu(void)
     } else if (on_parts()) {
         for (int i = 0; i < PART_MENU; i++) menu_add(part_menu[i].name, true);
     } else if (on_devices()) {
-        for (int i = 0; i < DEVICE_MENU; i++) menu_add(device_menu[i], i < 2 || !devices_direct());
+        for (int i = 0; i < DEVICE_MENU; i++) menu_add(device_menu[i], i < 2 || !devices_direct() || (i == DEV_DELETE && !devices_ready((uint8_t)devices_selected())));
     } else if (on_song()) {
         bool step = song_has_step();
         menu_add("Insert a copy of the step", step);
