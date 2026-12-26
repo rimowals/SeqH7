@@ -104,6 +104,7 @@ typedef struct {
   uint16_t xferred_bytes;  // bytes that accumulate transferred though USB bus for the whole hcd_edpt_xfer(), which can
                            // be composed of multiple channel_xfer_start() (retry with NAK/NYET)
   uint16_t fifo_bytes;     // bytes written/read from/to FIFO (may not be transferred on USB bus).
+  uint8_t  halted_nak;     // SeqH7: 1: slave mode, IN channel is being halted because of a NAK
   uint8_t  retry_disabled; // 1: channel was disabled to throttle a split retry (NAK in / XactErr out); re-arm on its halt
 } hcd_xfer_t;
 
@@ -111,6 +112,12 @@ typedef struct {
   hcd_xfer_t xfer[DWC2_CHANNEL_COUNT_MAX];
   hcd_endpoint_t edpt[CFG_TUH_DWC2_ENDPOINT_MAX];
 } hcd_data_t;
+
+// SeqH7: micro-frames before a bulk IN endpoint that answered NAK is asked again (slave mode).
+// 0 = at once, as in the original: 2 or more interrupts every few us for each idle endpoint.
+#ifndef CFG_TUH_DWC2_BULK_IN_NAK_UFRAMES
+  #define CFG_TUH_DWC2_BULK_IN_NAK_UFRAMES 0
+#endif
 
 static hcd_data_t _hcd_data;
 static tuh_configure_dwc2_t _tuh_cfg = {.use_hs_phy = TUH_OPT_HIGH_SPEED};
@@ -739,7 +746,11 @@ bool hcd_edpt_xfer(uint8_t rhport, uint8_t dev_addr, uint8_t ep_addr, uint8_t * 
     edpt->hcchar_bm.ep_dir = ep_dir;
   }
 
-  return edpt_xfer_kickoff(dwc2, ep_id);
+  // SeqH7: handle_sof_irq() starts transfers too: both allocate channels and change gintmsk / haintmsk
+  hcd_int_disable(rhport);
+  const bool started = edpt_xfer_kickoff(dwc2, ep_id);
+  hcd_int_enable(rhport);
+  return started;
 }
 
 // Abort a queued transfer. Note: it can only abort transfer that has not been started
@@ -836,8 +847,19 @@ static void channel_xfer_in_retry(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t hci
       // already halted, de-allocate channel (called from DMA isr)
       channel_dealloc(dwc2, ch_id);
     }
+  } else if (CFG_TUH_DWC2_BULK_IN_NAK_UFRAMES > 0 && xfer->halted_nak && hcchar.ep_num != 0 && xfer->xferred_bytes == 0) {
+    // SeqH7: nothing to read: free the channel, handle_sof_irq() starts it again as for periodic endpoints
+    const dwc2_channel_tsize_t hctsiz = {.value = channel->hctsiz};
+    edpt->next_pid = hctsiz.pid;
+    edpt->uframe_countdown = CFG_TUH_DWC2_BULK_IN_NAK_UFRAMES;
+    if (0 == (dwc2->gintmsk & GINTMSK_SOFM)) {
+      dwc2->gintsts = GINTSTS_SOF;
+      dwc2->gintmsk |= GINTMSK_SOFM;
+    }
+    channel_dealloc(dwc2, ch_id);
   } else {
     // for control/bulk: retry immediately
+    xfer->halted_nak = 0;
     channel_send_in_token(dwc2, channel);
   }
 }
@@ -991,6 +1013,7 @@ static bool handle_channel_in_slave(dwc2_regs_t* dwc2, uint8_t ch_id, uint32_t h
       channel->hcsplt = hcsplt.value;
     }
 
+    xfer->halted_nak = 1;
     channel_disable(dwc2, channel);
   } else if (hcint & HCINT_ACK) {
     xfer->err_count = 0;
@@ -1392,7 +1415,7 @@ static bool handle_sof_irq(uint8_t rhport, bool in_isr) {
   for(uint8_t ep_id = 0; ep_id < CFG_TUH_DWC2_ENDPOINT_MAX; ep_id++) {
     hcd_endpoint_t *edpt = &_hcd_data.edpt[ep_id];
     if (edpt->closing == 0) {
-      if (edpt->hcchar_bm.enable && channel_is_periodic(edpt->hcchar) && edpt->uframe_countdown > 0) {
+      if (edpt->hcchar_bm.enable && edpt->uframe_countdown > 0) {  // SeqH7: also bulk IN after a NAK
         edpt->uframe_countdown -= tu_min32(ucount, edpt->uframe_countdown);
         if (edpt->uframe_countdown == 0) {
           if (!edpt_xfer_kickoff(dwc2, ep_id)) {

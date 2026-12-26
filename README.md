@@ -23,7 +23,7 @@ SeqH7/
                  i2c1.c = wspólna magistrala I2C1 (TCPP03, WM8904, GT911), wm8904/ = sterownik ST,
                  touch_gt911.c = panel dotykowy (odczyt co 10 ms z pętli głównej, do 5 palców)
                  sd_h7s78.c = karta microSD (SDMMC1, 4 bity, DMA), storage_sd.c = pliki na niej (FatFs)
-  lib/tinyusb/   TinyUSB 0.21.0 (tylko src/ z portem DWC2), nie edytować
+  lib/tinyusb/   TinyUSB 0.21.0 (tylko src/ z portem DWC2); jedna własna zmiana, opisana w VERSION.txt
   lib/fatfs/     FatFs R0.15 z pakietu STM32CubeH7RS 1.3.0, nasz jest tylko ffconf.h
   lib/stm32_sd/  sterownik HAL SD z tego samego pakietu (dlaczego tutaj: VERSION.txt)
   test/          host_test.c – testy rdzenia na PC, ui_test.c – testy ekranu i sterowania bez okna
@@ -174,7 +174,7 @@ Litery w prawym górnym rogu ekranu: K = klawiatura, N = nanoKONTROL (wypełnion
 (jeszcze nie ma), S = karta SD (czerwone = karty nie da się odczytać). Odłączenie urządzenia niczego nie zatrzymuje.
 
 **Opóźnienie klawiatury USB:** TinyUSB pracuje w przerwaniu PendSV (najniższy priorytet, niżej niż zegar sekwencera), więc
-klawisz gra i zapisuje się od razu, także gdy pętla główna rysuje ekran. Nauczone pady, przyciski i klawiatura HID czekają
+klawisz gra i zapisuje się od razu (urządzenie MIDI, które milczy, jest pytane co 1 ms), także gdy pętla główna rysuje ekran. Nauczone pady, przyciski i klawiatura HID czekają
 w kolejce na pętlę główną (`app/usb_in.c`).
 
 ### Ekran PLAY
