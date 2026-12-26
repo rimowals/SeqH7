@@ -207,7 +207,7 @@ void parts_param(int p)
     if (!exists()) return;
     param = p;
     switch (p) {
-    case UI_PP_NAME:  app_say("NAME: hold to choose from a list"); break;
+    case UI_PP_NAME:  app_say("NAME: tap to type it, hold to choose from a list"); break;
     case UI_PP_MUTE:  mute(); break;
     case UI_PP_INPUT: app_say("INPUT: Coming soon"); break;
     case UI_PP_SOUND: app_say("SOUND: tap one below, or drag up or down here"); break;
@@ -398,7 +398,7 @@ void parts_change(int p, int steps, value_source_t from)
 
 /* ---- lists of values ---- */
 
-static const char *const names[] = {            /* until names can be typed */
+static const char *const names[] = {            /* the others are typed */
     "Bass", "Lead", "Pad", "Piano", "Organ", "Guitar", "Strings", "Brass", "Arp", "Synth", "Drums", "Perc",
     "Choir", "Flute", "Sax", "Bells", "Vocal", "FX"
 };

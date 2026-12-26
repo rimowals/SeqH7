@@ -620,6 +620,28 @@ static void test_projects(void)
     }
     projects_delete("X"); projects_delete("X 01");
 
+    /* a rename cut at every step: the project is there under one of the names, or both, and whole */
+    for (int cut = 0; cut < 32; cut++) {
+        power = -1;
+        split = false;
+        projects_delete("X"); projects_delete("Y");
+        s.tempo_x100 = 10000; projects_save("X", mock_song(6), &s);
+        s.tempo_x100 = 11000; projects_save("X", mock_song(6), &s);
+        power = cut % 16;
+        split = cut >= 16;
+        const char *e = projects_rename("X", "Y");
+        power = -1;
+        split = false;
+        int k = projects_list(), good = 0;
+        for (int i = 0; i < k; i++) if (projects_load(projects_entry(i)->name, &t, &err) != 0 && t.tempo_x100 == 11000) good++;
+        CHECK(k >= 1 && k <= 2 && good >= 1 && (e || (k == 1 && storage_exists("projects/Y.bak"))), "rename cut at step %d: %d projects, %d good", cut, k, good);
+        for (int i = 0; i < 40; i++) CHECK(!disk[i].data || !disk[i].freed, "%s lost its space, rename %d", disk[i].name, cut);
+    }
+    projects_delete("X"); projects_delete("Y"); (void)projects_list();
+    char clean[PROJECT_NAME_BYTES];
+    projects_clean_name(" .a/b:c?. ", clean); CHECK(!strcmp(clean, "-a-b-c-"), "clean: %s", clean);
+    projects_clean_name("1234567890123456789012345678901234567890123456\xC5\x81", clean); CHECK(strlen(clean) == 46, "a whole character: %s", clean);
+
     /* from the screen */
     app_init_song(mock_song(6));
     run(20);
@@ -630,7 +652,7 @@ static void test_projects(void)
     key(0x16, 0x01); SAYS("Saved: Bossa 01");
     tap(440, 20);                                                  /* the project field opens FILES */
     check_screen("12-files"); resync();
-    tap(570, 190); SAYS("Saved: Bossa 02");
+    tap(570, 190); check_screen("save_as"); resync(); app_key(0x28, 0); SAYS("Saved: Bossa 02");
     cmd(CTL_TEMPO_DELTA, 700);
     key(0x52, 0);                                                  /* up: Bossa 01 */
     key(0x28, 0); check_screen("13-confirm"); resync();
@@ -730,7 +752,7 @@ static void test_sections(void)
     k.index = 2; k.value = 3; app_command(&k); CHECK(SEC(0)->fill == SEQ_NONE, "knob 3: not yet");
     k.value = 1; app_command(&k); CHECK(SEC(0)->fill == 10, "knob 3: FILL 1 (%u)", SEC(0)->fill);
     SAYS("Intro: FILL 1");
-    k.index = 0; app_command(&k); SAYS("NAME: Coming soon");
+    k.index = 0; app_command(&k); SAYS("NAME: tap to type it, hold to choose from a list");
 
     /* the section that plays or waits stays */
     key(0x4F, 0); key(0x4F, 0);                                    /* part 3 */
@@ -773,7 +795,7 @@ static void test_sections(void)
 
     /* order and type */
     key(0x4A, 0);
-    key(0x30, 0); key(0x30, 0); key(0x2E, 0); SAYS("Intro: position 2");
+    key(0x30, 0); key(0x30, 0); key(0x30, 0); key(0x2E, 0); SAYS("Intro: position 2");     /* from NAME */
     NAMED_AS(0, "Verse"); NAMED_AS(1, "Intro");
     key(0x30, 0); key(0x2E, 0); SAYS("TYPE: it has a fill of its own, set FILL to none first");
     key(0x2F, 0);
@@ -2884,6 +2906,53 @@ static void test_devices_screen(void)
     storage_remove("devices.txt"); storage_remove("projects/Bossa 01.sq7"); storage_remove("projects/Bossa 01.bak");
 }
 
+/* ---- names of sections and projects ---- */
+
+static void type_name(const char *t) { for (; *t; t++) app_key(*t == ' ' ? 0x2C : *t >= 'a' ? 4 + *t - 'a' : *t >= 'A' ? 4 + *t - 'A' : *t == '/' ? 0x38 : 0x1E + (*t - '1'), *t >= 'A' && *t <= 'Z' ? 0x02 : 0); app_key(0x28, 0); run(5); }
+
+static void test_names(void)
+{
+    int arg;
+    n_fingers = 0;
+    card_state = STORAGE_READY;
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    /* a section: typed, from the list, taken back */
+    tap(136, 450); tap(750, 130); poll(10);
+    uint8_t s, p;
+    sections_selected(&s, &p);
+    char was[48];
+    snprintf(was, sizeof was, "%s", seq_section_name(edit_song(), s));
+    tap(48, 80); check_screen("name_section"); resync();
+    type_name("My verse"); CHECK(!strcmp(seq_section_name(edit_song(), s), "My verse"), "%s", app_message());
+    SAYS("Section 1: My verse");
+    tap(48, 80); app_key(0x04, 0); app_key(0x29, 0); run(5); CHECK(!strcmp(seq_section_name(edit_song(), s), "My verse"), "Esc keeps it");
+    hold(48, 80, 700); up(); poll(10); check_screen("name_list"); resync(); tap(500, 80); SAYS("Section 1: Verse");
+    tap(570, 450); CHECK(!strcmp(seq_section_name(edit_song(), s), "My verse"), "UNDO: %s", app_message());
+    tap(570, 450); CHECK(!strcmp(seq_section_name(edit_song(), s), was), "UNDO again: %s", app_message());
+    /* projects */
+    storage_remove("last.txt");
+    while (projects_list() > 0) projects_delete(projects_entry(0)->name);
+    key(0x16, 0x01); char first[48]; snprintf(first, sizeof first, "%s", app_message() + 7);
+    key(0x16, 0x01);                                               /* now it has a .bak */
+    tap(488, 450); if (ui_hit(100, 130, &arg) != UI_FILE) tap(750, 130);
+    tap(570, 306); check_screen("rename"); resync(); type_name("My song/1"); SAYS("Renamed: My song-1");
+    CHECK(projects_list() == 1 && projects_find("My song-1") == 0 && storage_exists("projects/My song-1.bak"), "one file with its backup");
+    char last[PROJECT_NAME_BYTES]; CHECK(projects_last(last) && !strcmp(last, "My song-1"), "opened after power-up: %s", last);
+    key(0x16, 0x01); SAYS("Saved: My song-1");
+    tap(660, 306); SAYS("Copied: My song-1 01"); CHECK(projects_list() == 2, "a copy");
+    /* a name that is taken: asked again */
+    tap(570, 306); type_name("My song/1"); CHECK(typing_on() && projects_list() == 2, "taken: %s", typing_title()); check_screen("rename_taken"); resync();
+    type_name("Other"); SAYS("Renamed: Other");
+    key(0x16, 0x01); SAYS("Saved: My song-1");                    /* the open one keeps its name */
+    tap(570, 190); type_name("Other"); CHECK(typing_on(), "SAVE AS does not replace another one");
+    type_name("Third"); SAYS("Saved: Third"); CHECK(projects_list() == 3, "three");
+    tap(570, 306); type_name("THIRD"); SAYS("Renamed: THIRD"); CHECK(projects_list() == 3 && projects_find("Third") >= 0, "only capital letters");
+    key(0x16, 0x01); SAYS("Saved: THIRD");
+    while (projects_list() > 0) projects_delete(projects_entry(0)->name);
+    storage_remove("last.txt");
+    card_state = STORAGE_NO_CARD; poll(300);
+}
+
 /* ---- FILES / IMPORT ---- */
 
 static uint8_t midi_bytes[8192];
@@ -3074,6 +3143,7 @@ int main(int argc, char **argv)
     test_mapping_screen();
     test_usb_out();
     test_devices_screen();
+    test_names();
     test_import();
     test_splash();
     test_info_screen();

@@ -224,7 +224,8 @@ usunąć sekcji, która gra albo czeka. Zmiany zapisuje dopiero SAVE.
   płytki pasek jest zawsze widoczny).
 - **UNDO** cofa 32 ostatnie zmiany utworu i pisze, co cofnęło; przytrzymane ponawia. Szybka seria zmian tej samej
   wartości (przerwy poniżej 1 s) to jeden krok. Otwarcie projektu czyści historię; tempo, mute i pliki jej nie mają.
-- NAME, TRANSP., INIT sekcji, wpisywanie liczb i edycja nut: „Coming soon”.
+- NAME: dotknięcie otwiera wpisywanie nazwy sekcji (jak dla partii, niżej), przytrzymanie listę gotowych nazw. UNDO przywraca starą.
+- TRANSP. i INIT sekcji, wpisywanie liczb: „Coming soon”.
 
 ### Ekran PATTERN i nagrywanie
 
@@ -551,14 +552,17 @@ do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przen
 `devices.txt`, `midimap.txt` i `last.txt`.
 
 - **SAVE** (na każdym ekranie też Ctrl+S) zapisuje otwarty projekt; poprzednia wersja zostaje jako `.bak`.
-- **SAVE AS** zapisuje kopię z następnym numerem, np. „Bossa 02”. Nazwy wpisywać się jeszcze nie da.
+- **SAVE AS…** pyta o nazwę nowego projektu i podpowiada następny numer, np. „Bossa 02”; OK od razu ją przyjmuje. Zajętej nazwy nie
+  nadpisuje, tylko pyta o inną. Znaki, których plik mieć nie może (`/ : * ?` itp.), zamienia na „-”.
+- **RENAME…** zmienia nazwę projektu wybranego na liście razem z `.bak`, także otwartego; granie idzie dalej, a niezapisane zmiany zostają.
+- **COPY** robi kopię pliku wybranego na liście z następnym numerem.
 - **OPEN** zatrzymuje granie, a gdy utwór gra albo są niezapisane zmiany, najpierw pyta. Samo mute nie liczy się jako zmiana.
 - **DELETE** po potwierdzeniu kasuje plik razem z `.bak`.
 - **NEW** (też MENU na PLAY i FILES → „New empty project”) zakłada pusty projekt: 8 partii (Drums na kanale 10, pozostałe na 2–8),
   jedna sekcja 4 takty, 4/4, 120 BPM, bez patternów. Gdy utwór gra albo są niezapisane zmiany, najpierw pyta. Plik „New project”
   powstaje dopiero po SAVE i nigdy nie zastępuje innego. Działa też bez karty.
 - **IMPORT…** (też MENU na PLAY i FILES → „Import a MIDI file”) pokazuje pliki MIDI zamiast projektów, patrz niżej.
-- EXPORT, RENAME, COPY oraz widoki METRONOME i MIDI/SYNC: „Coming soon”.
+- EXPORT oraz widoki METRONOME i MIDI/SYNC: „Coming soon”.
 
 #### Import pliku MIDI
 

@@ -743,8 +743,11 @@ static size_t image(uint8_t *buf, size_t cap)
     return project_write(edit_song(), &set, buf, cap);
 }
 
+static uint8_t renamed;                 /* the section edit_anything() gave another name, or SEQ_NONE */
+
 static void edit_anything(void)
 {
+    renamed = SEQ_NONE;
     uint8_t n = edit_song()->section_count, s = (uint8_t)rnd(n);
     uint8_t pc = edit_song()->part_count, p = (uint8_t)rnd(pc);
     seq_part_t v = edit_song()->parts[p];
@@ -767,7 +770,7 @@ static void edit_anything(void)
         v.program = (uint8_t)rnd(128); snprintf(v.list, sizeof v.list, "L%u", rnd(100)); snprintf(v.sound_name, sizeof v.sound_name, "S%u", rnd(9999));
         edit_set_part(p, &v, "part");
         break;
-    case 10: edit_set_part_name(p, rnd(2) ? "Bass" : "Pad"); break;
+    case 10: if (rnd(2)) edit_set_part_name(p, rnd(2) ? "Bass" : "Pad"); else if (edit_set_section_name(s, rnd(2) ? "Verse" : "A name longer than the room there is for it in a section")) renamed = s; break;
     case 11: edit_new_part(); break;
     case 12: edit_delete_part(p); break;
     case 14: edit_chain_insert((uint8_t)rnd(edit_song()->chain_count + 1u), s, (uint8_t)(1u + rnd(99))); break;
@@ -808,6 +811,7 @@ static void test_edit(void)
             steps++;
             const uint8_t *map = edit_map();
             for (uint8_t i = 0; i < n; i++) {
+                if (i == renamed) { CHECK(map[i] == i && strlen(seq_section_name(edit_song(), i)) < EDIT_NAME_BYTES, "a new name"); continue; }
                 CHECK(map[i] == SEQ_NONE || strcmp(name[i], seq_section_name(edit_song(), map[i])) == 0, "section lost its place");
             }
             len[steps] = image(img[steps], CAP);
@@ -822,6 +826,10 @@ static void test_edit(void)
         }
         if (failures) break;
     }
+
+    edit_load(demo_song());
+    CHECK(edit_set_section_name(0, "Verse") && !strcmp(seq_section_name(edit_song(), 0), "Verse") && edit_undo(-1) && !strcmp(seq_section_name(edit_song(), 0), "A") &&
+          !edit_set_section_name(edit_song()->section_count, "X"), "name of a section");
 
     /* one turn of a knob is one step */
     edit_load(demo_song());

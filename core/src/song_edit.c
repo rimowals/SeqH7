@@ -332,6 +332,14 @@ bool edit_set_fill(uint8_t s, uint8_t fill)
     return commit(v, "fill of", name_of(s));
 }
 
+bool edit_set_section_name(uint8_t s, const char *name)
+{
+    version_t *v = begin();
+    if (v == NULL || s >= v->song.section_count) return false;
+    set_name(v, s, name);
+    return commit(v, "name of", name_of(s));
+}
+
 bool edit_set_is_fill(uint8_t s, bool fill)
 {
     version_t *v = begin();
