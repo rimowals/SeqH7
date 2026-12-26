@@ -66,6 +66,17 @@ if(MSVC)
 endif()
 add_test(NAME core COMMAND host_test)
 
+# MIDI files as projects; smf_test FILE.mid... also plays these and compares
+add_executable(smf_test ${ROOT}/test/smf_test.c
+    ${ROOT}/core/src/smf.c ${ROOT}/core/src/seq_engine.c ${ROOT}/core/src/seq_model.c ${ROOT}/core/src/midi_out.c ${ROOT}/core/src/midi_route.c
+    ${ROOT}/core/src/project.c)
+target_include_directories(smf_test PRIVATE ${ROOT}/core/inc)
+if(MSVC)
+    target_compile_options(smf_test PRIVATE /W4 /utf-8)
+    target_compile_definitions(smf_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+add_test(NAME smf COMMAND smf_test)
+
 # Screen and controls without a window: app/ with a fake board, two frame buffers.
 # ui_test --bmp DIR also saves the screens as BMP files.
 add_executable(ui_test ${ROOT}/test/ui_test.c mock_song.c ${SHARED_SRC})
