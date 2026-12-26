@@ -8,8 +8,13 @@ Od wersji 1.0.0-beta.1 dochodzą tylko poprawki błędów, a nowe funkcje czekaj
 
 Przed 1.0 trzeba:
 
-1. Sprawdzić na płytce długie granie (godzina i więcej), odłączanie urządzeń USB i zapis na kartę w trakcie.
-2. Porównać z dokumentacją odświeżanie PSRAM (`Refresh = 0` w `fw/Boot/Src/main.c`).
+1. Sprawdzić na płytce długie granie (godzina i więcej), odłączanie urządzeń USB i zapis na kartę w trakcie, z nowym Boot (niżej).
+2. Zdecydować o kompensacji I/O interfejsów XSPI: errata ES0596 (Rev 11, „I/O compensation could alter duty-cycle”) zaleca przy szybkim
+   DTR wyłączyć automatyczną, a `fw/Boot/Src/stm32h7rsxx_hal_msp.c` jej używa, jak szablon ST.
+
+**PSRAM (Boot).** Układ APS256XXN odświeża się sam, ale tylko gdy CE# jest wysoki, a niski może być najwyżej 4 µs (tCEM w karcie układu,
+1 µs w wersji na rozszerzony zakres temperatur). `Refresh = 196` w `fw/Boot/Src/main.c` i `fw/SeqH7.ioc` zwalnia go po 2 µs przy 100 MHz,
+jak w BSP od ST; szablon ST miał 0, czyli bez limitu. Zmiana jest w **SeqH7_Boot**, więc trzeba wgrać też Boot, nie tylko Appli.
 
 Nie ma i nie będzie w 1.0: wyjścia OUT-B (ukryte, patrz „OUT-B”), SysEx (także z importu), EXPRESSION i dowolnych CC, zmian metrum w utworze, eksportu do pliku MIDI,
 MIDI learn dla pokręteł, kopiowania samych wybranych nut.
