@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "seq_config.h"
+#include "harmony.h"
 
 #define SEQ_NONE 0xFFu      /* no section / no fill */
 #define SEQ_MAX_TRANSPOSE 48
@@ -62,14 +63,27 @@ typedef struct {
     /* PLAY FX, only while playing, the notes stay as they are */
     uint16_t quantize;  /* ticks of the grid the notes go to, 0 = as recorded */
     uint8_t  swing;     /* % of two grid steps (1/16 without QUANTIZE) where the second one plays; 0 or 50 = none, up to 75 */
+    seq_rule_t harm;    /* how its patterns follow the chord; all 0 = they do not */
 } seq_part_t;
 
+typedef enum {
+    SEQ_HARMONY_OFF = 0,    /* plays as recorded */
+    SEQ_HARMONY_ON,         /* by the rules of the parts */
+    SEQ_HARMONY_ROOT,       /* only moved by the root: it has chord changes of its own, as many intros and endings */
+    SEQ_HARMONY_MODES
+} seq_harmony_t;
+
+#define SEQ_MAX_RULES 128u
 typedef struct {
     const char       *name;                     /* short, for the display */
     const seq_clip_t *pattern[SEQ_MAX_PARTS];   /* NULL = part silent here */
     uint8_t           bars;                     /* 1..64 */
     uint8_t           fill;                     /* section index or SEQ_NONE */
     bool              is_fill;                  /* a fill even when no section uses it now */
+    uint8_t           harmony;                  /* seq_harmony_t */
+    uint8_t           chord_root;               /* the source chord: the patterns are written over it, 0..11 */
+    uint8_t           chord_type;               /* chord_type_t + 1, 0 = Maj7 */
+    uint8_t           rule[SEQ_MAX_PARTS];      /* another rule here: its number in rules[] + 1, 0 = that of the part */
 } seq_section_t;
 
 /* CHAIN: the order of the song, a section played `repeats` times (1..99) per step */
@@ -105,6 +119,15 @@ typedef struct {
     char    sound_name[SEQ_SOUND_BYTES];
 } seq_init_t;
 
+/* A chord of the chain from a place like that of a tempo change until the next one. */
+#define SEQ_MAX_CHORDS 512u
+typedef struct {
+    uint8_t step, pass, bar, beat;
+    uint8_t root;       /* 0..11 */
+    uint8_t type;       /* chord_type_t + 1, 0 = none: the patterns play as recorded */
+    uint8_t bass;       /* 0..11 or CHORD_NO_BASS */
+} seq_chord_change_t;
+
 typedef struct {
     seq_part_t     parts[SEQ_MAX_PARTS];
     uint8_t        part_count;
@@ -120,6 +143,10 @@ typedef struct {
     uint8_t        tempo_count;
     const seq_init_t *inits;    /* sorted by place, then part, one per place and part; may be NULL when init_count is 0 */
     uint8_t        init_count;
+    const seq_rule_t *rules;    /* those the sections use; may be NULL when rule_count is 0 */
+    uint8_t        rule_count;
+    const seq_chord_change_t *chords;       /* sorted by place, one per place; may be NULL when chord_count is 0 */
+    uint16_t       chord_count;
 } seq_song_t;
 
 typedef enum {
@@ -132,7 +159,9 @@ typedef enum {
     SEQ_ERR_CLIP,           /* clip length 0 or > 64 bars, unsorted, event outside length */
     SEQ_ERR_CHAIN,          /* too many steps, a step with no section, a fill or 0 repeats */
     SEQ_ERR_TEMPO,          /* too many changes, not sorted, a step or a value that is not there */
-    SEQ_ERR_INIT            /* the same, or a part that is not there */
+    SEQ_ERR_INIT,           /* the same, or a part that is not there */
+    SEQ_ERR_HARMONY,        /* a section or a part with a value that is not there */
+    SEQ_ERR_CHORDS          /* too many, not sorted, a step or a value that is not there */
 } seq_err_t;
 
 /* Ticks in one bar for the song's meter. */
@@ -140,6 +169,10 @@ uint32_t  seq_song_bar_ticks(const seq_song_t *s);
 
 /* Length of a section in ticks. */
 uint32_t  seq_section_ticks(const seq_song_t *s, uint8_t section);
+
+/* The rule of a part in a section, and the chord its pattern there is written over. */
+const seq_rule_t *seq_rule_of(const seq_song_t *s, const seq_section_t *sec, uint8_t part);
+seq_chord_t seq_source_chord(const seq_section_t *sec, const seq_rule_t *r);
 
 /* Names for the display; never NULL ("" when there is none). */
 const char *seq_section_name(const seq_song_t *s, uint8_t section);
@@ -170,6 +203,11 @@ int       seq_init_order(const seq_init_t *a, const seq_init_t *b);
 /* Puts what the INIT changes of `part` reached at `at` or before set into *values; the
  * rest stays. False: there is none. */
 bool      seq_init_at(const seq_song_t *s, const seq_tempo_t *at, uint8_t part, seq_part_t *values);
+
+seq_tempo_t seq_chord_place(const seq_chord_change_t *c);
+int       seq_chord_order(const seq_chord_change_t *a, const seq_chord_change_t *b);
+/* The one that rules at `at`, as seq_tempo_at(); NULL = none yet. */
+const seq_chord_change_t *seq_chord_at(const seq_song_t *s, const seq_tempo_t *at);
 
 /* Check the song against the spec rules. `where` (optional) gets the index
  * of the offending section or part. */

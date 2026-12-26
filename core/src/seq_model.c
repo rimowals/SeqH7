@@ -103,6 +103,25 @@ int seq_init_order(const seq_init_t *a, const seq_init_t *b)
     return d != 0 ? d : (int)a->part - (int)b->part;
 }
 
+seq_tempo_t seq_chord_place(const seq_chord_change_t *c) { return (seq_tempo_t){ c->step, c->pass, c->bar, c->beat, 0u }; }
+
+int seq_chord_order(const seq_chord_change_t *a, const seq_chord_change_t *b)
+{
+    seq_tempo_t x = seq_chord_place(a), y = seq_chord_place(b);
+    return seq_tempo_order(&x, &y);
+}
+
+const seq_chord_change_t *seq_chord_at(const seq_song_t *s, const seq_tempo_t *at)
+{
+    const seq_chord_change_t *found = NULL;
+    for (uint16_t i = 0; i < s->chord_count; i++) {
+        seq_tempo_t t = seq_chord_place(&s->chords[i]);
+        if (seq_tempo_order(&t, at) > 0) break;
+        if (seq_tempo_reached(s, &t)) found = &s->chords[i];
+    }
+    return found;
+}
+
 bool seq_init_at(const seq_song_t *s, const seq_tempo_t *at, uint8_t part, seq_part_t *v)
 {
     bool any = false;
@@ -167,6 +186,18 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
             goto out;
         }
     }
+    for (w = 0; w < s->part_count; w++) {
+        if (!harm_rule_ok(&s->parts[w].harm)) {
+            e = SEQ_ERR_HARMONY;
+            goto out;
+        }
+    }
+    for (w = 0; w < s->rule_count; w++) {
+        if (s->rule_count > SEQ_MAX_RULES || s->rules == NULL || !harm_rule_ok(&s->rules[w])) {
+            e = SEQ_ERR_HARMONY;
+            goto out;
+        }
+    }
     if (s->section_count == 0u || s->section_count > SEQ_MAX_SECTIONS || s->sections == NULL) {
         w = 0;
         e = SEQ_ERR_SECTIONS;
@@ -178,6 +209,10 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
             e = SEQ_ERR_BARS;
             goto out;
         }
+        if (sec->harmony >= SEQ_HARMONY_MODES || sec->chord_root > 11u || sec->chord_type > CHORD_TYPES) {
+            e = SEQ_ERR_HARMONY;
+            goto out;
+        }
         if (sec->fill != SEQ_NONE) {
             if (sec->fill >= s->section_count || sec->fill == w ||
                 s->sections[sec->fill].fill != SEQ_NONE) {      /* FR-023: no fill of a fill */
@@ -186,6 +221,10 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
             }
         }
         for (uint8_t p = 0; p < s->part_count; p++) {
+            if (sec->rule[p] > s->rule_count) {
+                e = SEQ_ERR_HARMONY;
+                goto out;
+            }
             if (sec->pattern[p] && !clip_ok(s, sec->pattern[p])) {
                 e = SEQ_ERR_CLIP;
                 goto out;
@@ -231,9 +270,31 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
             goto out;
         }
     }
+    w = 0;
+    if (s->chord_count > SEQ_MAX_CHORDS || (s->chord_count && s->chords == NULL)) { e = SEQ_ERR_CHORDS; goto out; }
+    for (uint16_t i = 0; i < s->chord_count; i++) {
+        const seq_chord_change_t *c = &s->chords[i];
+        if (c->step >= s->chain_count || c->pass < 1u || c->pass > SEQ_MAX_REPEATS || c->bar >= SEQ_MAX_BARS || c->beat >= s->meter_num ||
+            c->root > 11u || c->type > CHORD_TYPES || (c->bass > 11u && c->bass != CHORD_NO_BASS) || (i && seq_chord_order(c - 1, c) >= 0)) {
+            w = c->step;
+            e = SEQ_ERR_CHORDS;
+            goto out;
+        }
+    }
 out:
     if (where) *where = w;
     return e;
+}
+
+const seq_rule_t *seq_rule_of(const seq_song_t *s, const seq_section_t *sec, uint8_t part)
+{
+    return sec->rule[part] != 0u ? &s->rules[sec->rule[part] - 1u] : &s->parts[part].harm;
+}
+
+seq_chord_t seq_source_chord(const seq_section_t *sec, const seq_rule_t *r)
+{
+    if (r->from_type != 0u) return (seq_chord_t){ r->from_root, (uint8_t)(r->from_type - 1u), CHORD_NO_BASS };
+    return (seq_chord_t){ sec->chord_root, sec->chord_type != 0u ? (uint8_t)(sec->chord_type - 1u) : (uint8_t)CHORD_MAJ7, CHORD_NO_BASS };
 }
 
 const char *seq_err_name(seq_err_t e)
@@ -249,6 +310,8 @@ const char *seq_err_name(seq_err_t e)
     case SEQ_ERR_CHAIN:    return "chain";
     case SEQ_ERR_TEMPO:    return "tempo";
     case SEQ_ERR_INIT:     return "INIT";
+    case SEQ_ERR_HARMONY:  return "harmonia";
+    case SEQ_ERR_CHORDS:   return "akordy";
     }
     return "?";
 }

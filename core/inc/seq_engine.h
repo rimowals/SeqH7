@@ -181,6 +181,32 @@ uint32_t seq_engine_period_us(void);
  * (screen), 1 = an interrupt or thread (DIN), 2 = the interrupt of USB. The channel is ignored. */
 #define SEQ_INPUTS 3u
 void     seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2);
+/* The same from a device whose keys may give the chord. */
+#define SEQ_DEVICE_NONE 0u                          /* the screen */
+#define SEQ_DEVICE_DIN  1u
+#define SEQ_DEVICE_USB  2u                          /* and up */
+#define SEQ_DEVICES     10u
+void     seq_engine_input_of(uint8_t source, uint8_t device, uint8_t status, uint8_t d1, uint8_t d2);
+/* Its keys from `low` to `high` choose the chord (seq_engine_set_chord()), which stays when they are let go.
+ * Fingers never land together: the chord is looked for when no key has moved for a few ms, and keys let go
+ * count only soon after others were pressed (one chord bound to the next). */
+typedef struct {
+    bool    chords;
+    bool    plays;                                  /* these keys are also played and recorded */
+    uint8_t method;                                 /* chord_method_t */
+    uint8_t low, high;
+} seq_chord_input_t;
+void     seq_engine_chord_input(uint8_t device, const seq_chord_input_t *c);     /* NULL: none, e.g. it is gone */
+/* While it is on, the chords found from the keys are also kept for the main loop, and after the first one
+ * the chain leaves its own chords out until it stops. */
+typedef struct {
+    seq_chord_t chord;
+    bool     chain;         /* the chain plays (or counts in): the place is */
+    uint8_t  step, pass;
+    uint32_t pos;           /* ticks from the beginning of the section */
+} seq_chord_played_t;
+void     seq_engine_record_chords(bool on);
+bool     seq_engine_chord_played(seq_chord_played_t *c);        /* false = no more */
 void     seq_engine_live_part(uint8_t part);        /* one part, all keys as they are; SEQ_NONE: nothing is heard */
 /* The keys play on up to four parts at once. A key that is held ends where it began, whatever
  * is set meanwhile; a pedal, wheel or pressure is let go also on a part that has left. */
@@ -197,6 +223,11 @@ void     seq_engine_hands(const seq_hand_t h[SEQ_HANDS]);       /* call it as of
  * last one waits in seq_engine_picked(), once; -1 = none. Not while recording. */
 void     seq_engine_pick(bool on);
 int      seq_engine_picked(void);
+/* The chord the patterns follow, until another one comes: at once, also in the middle of a note. NULL =
+ * none, they play as recorded; so it is after seq_engine_set_song(). A section that is recorded
+ * stays in its source chord. */
+void     seq_engine_set_chord(const seq_chord_t *c);
+bool     seq_engine_chord(seq_chord_t *c);          /* false = none */
 void     seq_engine_release_input(void);            /* note-offs for all keys held, e.g. the keyboard is gone */
 bool     seq_engine_key_held(uint8_t note);
 uint32_t seq_engine_input_count(void);              /* messages so far, for the display */

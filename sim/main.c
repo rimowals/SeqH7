@@ -430,7 +430,7 @@ static char    keys_name[MAXPNAMELEN];
 static void CALLBACK keys_message(HMIDIIN h, UINT msg, DWORD_PTR user, DWORD_PTR m, DWORD_PTR t)
 {
     (void)h; (void)user; (void)t;
-    if (msg == MIM_DATA) seq_engine_input(1u, (uint8_t)m, (uint8_t)(m >> 8), (uint8_t)(m >> 16));
+    if (msg == MIM_DATA) seq_engine_input_of(1u, SEQ_DEVICE_DIN, (uint8_t)m, (uint8_t)(m >> 8), (uint8_t)(m >> 16));
 }
 
 static void keys_open(int i)

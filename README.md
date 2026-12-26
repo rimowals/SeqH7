@@ -11,10 +11,10 @@ SeqH7/
                  song_edit.h (zmiany w utworze z cofaniem, także podczas grania),
                  seq_record.h (nagrywanie nut do patternu), midi_in.h (bajty MIDI IN → komunikaty), clip_job.h (działania na taktach)
     src/         seq_model.c, seq_engine.c, midi_out.c, midi_route.c (instrumenty logiczne), demo_pattern.c (demo utworu),
-                 project.c (format pliku projektu .sq7), smf.c (plik MIDI → utwór), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
+                 project.c (format pliku projektu .sq7), smf.c (plik MIDI → utwór), sty.c (styl Yamahy → utwór), harmony.c (akordy i reguły zmiany nut), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
-                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); import.c = pliki MIDI z karty i ekran IMPORT; gfx.c = prostokąty i tekst;
-                 devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; typing.c = wpisywanie nazw; splash.c = ekran startowy (splash_data.c z tools/splash2c.c); version.h = numer wersji; usb_in.c / usb_out.c = pakiety USB-MIDI;
+                 app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); import.c = pliki MIDI i style z karty i ekran IMPORT; gfx.c = prostokąty i tekst;
+                 devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; inputs.c = ekran INPUTS: klawiatury i źródła akordów; harms.c = ekran HARMONY: reguły partii; chords.c = ekran CHORDS: akordy utworu i ich nagrywanie; typing.c = wpisywanie nazw; splash.c = ekran startowy (splash_data.c z tools/splash2c.c); version.h = numer wersji; usb_in.c / usb_out.c = pakiety USB-MIDI;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain) i MIDI IN, board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
@@ -103,13 +103,16 @@ Kod SeqH7 jest podpięty do projektu Appli jako foldery linkowane `SeqH7/core`, 
 cd test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/seq_engine.c ../core/src/seq_model.c \
     ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/demo_pattern.c ../core/src/ctl_map.c \
-    ../core/src/project.c ../core/src/song_edit.c ../core/src/seq_record.c ../core/src/midi_in.c ../core/src/clip_job.c host_test.c -o host_test
+    ../core/src/project.c ../core/src/harmony.c ../core/src/song_edit.c ../core/src/seq_record.c ../core/src/midi_in.c ../core/src/clip_job.c host_test.c -o host_test
 ./host_test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/ins.c ins_test.c -o ins_test
 ./ins_test
 gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/smf.c ../core/src/seq_engine.c ../core/src/seq_model.c \
-    ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/project.c smf_test.c -o smf_test -lm
+    ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/project.c ../core/src/harmony.c smf_test.c -o smf_test -lm
 ./smf_test            # ./smf_test plik.mid… odtwarza też te pliki i porównuje czas każdej nuty
+gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/sty.c ../core/src/smf.c ../core/src/seq_engine.c ../core/src/seq_model.c \
+    ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/project.c ../core/src/harmony.c sty_test.c -o sty_test
+./sty_test            # ./sty_test plik.sty… opisuje też te style i gra je pod wieloma akordami
 ```
 
 Sprawdza: brak wiszących nut, liczbę MIDI Clock, Start/Stop, brak dryfu tempa
@@ -192,7 +195,7 @@ takcie, END = na końcu sekcji), metronom (CLICK), urządzenia. Pod nią: co gra
 miar takty) i FILL; dalej 8 sekcji banku i wszystkie 32 partie: nazwa, aktywność MIDI, pasek pętli (tyle pól, ile taktów
 ma pattern). Kolory: zielony = gra, bursztynowy = czeka, fioletowy = fill, błękitny = wybór i bank kontrolera.
 Każda akcja daje komunikat na 2 s. Fill nie ma numeru w rzędzie sekcji; litera F oznacza sekcję, która ma fill.
-UNDO i MENU działają na każdym ekranie; w SONG widok CHORDS i dalsze ścieżki CONTROL przyjdą w następnych etapach („Coming soon”).
+UNDO i MENU działają na każdym ekranie; miejsca z napisem „Coming soon” przyjdą w następnych etapach.
 
 ### Prawa ręka: R1–R4 (PLAY)
 
@@ -245,7 +248,11 @@ usunąć sekcji, która gra albo czeka. Zmiany zapisuje dopiero SAVE.
 - **UNDO** cofa 32 ostatnie zmiany utworu i pisze, co cofnęło; przytrzymane ponawia. Szybka seria zmian tej samej
   wartości (przerwy poniżej 1 s) to jeden krok. Otwarcie projektu czyści historię; tempo, mute i pliki jej nie mają.
 - NAME: dotknięcie otwiera wpisywanie nazwy sekcji (jak dla partii, niżej), przytrzymanie listę gotowych nazw. UNDO przywraca starą.
-- TRANSP. i INIT sekcji, wpisywanie liczb: „Coming soon”.
+- HARMONY: czy sekcja idzie za granym akordem. „off” gra jak nagrana, „on” według reguł partii, „root only” tylko przesuwa się
+  z podstawą akordu (dla wstępów i zakończeń z własnymi akordami). Lista ma też „on / off in all sections”.
+- CHORD: akord, nad którym nagrane są patterny sekcji (na początku CMaj7). Przeciąganie zmienia podstawę, przytrzymanie otwiera
+  listę typów; „as played” bierze akord z klawiatury. Bez dobrego CHORD harmonia trafia w złe nuty.
+- Wpisywanie liczb: „Coming soon”.
 
 ### Ekran PATTERN i nagrywanie
 
@@ -433,7 +440,7 @@ na tym samym wyjściu i kanale. Wszystko można zmieniać podczas grania, trwaj�
     Wartości idą do instrumentu od razu po zmianie, po otwarciu projektu i po **SEND INIT**.
   - TRANSP. −48…+48 półtonów; nuty spoza zakresu MIDI nie grają. Przesuwa wszystkie nuty partii, więc przy perkusji zostaw 0.
   - MUTE: dotknięcie włącza i wyłącza (jak na PLAY, UNDO go nie dotyczy).
-- INPUT i PLAY FX: „Coming soon”.
+- INPUT: „Coming soon”.
 
 **Wpisywanie nazwy:** litery na ekranie, enkoderem (obrót wybiera, naciśnięcie wpisuje) albo z klawiatury USB. Podświetlona
 stara nazwa znika przy pierwszej literze. OK / Enter zatwierdza, CANCEL / BACK / Esc zostawia starą.
@@ -445,7 +452,7 @@ Osiem partii banku obok siebie. Bank zmienia pole PARTS w rogu, przesunięcie pa
 - **Suwak** to VOLUME (CC 7). Przeciągaj kolumnę w górę lub w dół z dowolnego miejsca: wartość rusza od obecnej, bez skoku.
   Można kilkoma palcami naraz. Pusty suwak i „—” = głośność nie jest wysyłana; pierwszy ruch zaczyna od 100.
   Pasek obok suwaka to aktywność MIDI partii.
-- **Górny rząd** to parametr pokręteł: PAN, REVERB albo CHORUS. Zmienia go przycisk pod PLAY FX. Pole przeciąga się,
+- **Górny rząd** to parametr pokręteł: PAN, REVERB albo CHORUS. Zmienia go przycisk pod HARMONY. Pole przeciąga się,
   a przytrzymanie otwiera listę (także „not sent”).
 - **MUTE** działa od razu, jak na PLAY. **RESET** ustawia wybranej partii VOLUME 100, PAN środek, REVERB 40 i CHORUS 20,
   ale tylko tam, gdzie coś jest wysyłane. UNDO cofa RESET i cały ruch suwaka jednym krokiem.
@@ -455,6 +462,41 @@ Osiem partii banku obok siebie. Bank zmienia pole PARTS w rogu, przesunięcie pa
 - Klawiatura: ← → partia, ↑ ↓ głośność (Shift ×10), `[` `]` parametr, `+` `−` zmiana, Enter lista, Delete RESET.
   Enkoder: naciśnij kolumnę lub pole i kręć.
 - Nie ma jeszcze EXPRESSION ani dowolnego CC.
+
+### Ekran HARMONY (PARTS → HARMONY)
+
+Tu ustala się, jak każda partia idzie za akordem. Najkrótsza droga dla własnego utworu:
+
+1. **USUAL RULES** daje reguły partiom, które jej nie mają: „bass” w nazwie = bass, „lead”, „solo”, „melod”, „phrase” = melody,
+   perkusja (kanał 10, „drum”, „perc”, „kit”) zostaje bez reguły, reszta = chord.
+2. **FOLLOW** włącza harmonię we wszystkich sekcjach (albo w jednej, gdy wybrana jest w polu SECTION).
+3. W SECTIONS ustaw CHORD, czyli akord, nad którym nagrane są patterny.
+
+Wiersz to partia: reguła, jej odstępstwa od zwykłych ustawień i po prawej, czyja to reguła. Dotknięcie wybiera partię, drugie
+(albo przytrzymanie) otwiera listę reguł. Pola dotyczą wybranej partii:
+
+- **SECTION**: „all” = reguła partii dla całego utworu. Wybrana sekcja = reguła tylko dla niej („only here”);
+  „as the part” z listy RULE albo Delete ją usuwa. „other in 2” znaczy, że dwie sekcje mają własną.
+- **RULE**:
+
+| Reguła | Co robi z nutami |
+|---|---|
+| off | gra jak nagrane (perkusja) |
+| root | przesuwa wszystko o podstawę akordu |
+| melody | przesuwa i dopasowuje każdy stopień do skali akordu |
+| chord | bierze najbliższe nuty akordu, ręka prawie się nie rusza |
+| bass | jak melody, a podstawa staje się basem z C/E |
+| mel.minor, harm.minor, nat.minor, dorian | przesuwa; akord molowy obniża tercję, tercję i sekstę, tercję, sekstę i septymę albo tercję i septymę |
+| arpeggio | przesuwa, a nuty akordu zamienia na nuty nowego |
+
+- **HIGH ROOT**: najwyższa podstawa, do której partia idzie w górę; wyższe idą w dół (F# = nie wyżej niż F#).
+- **LOW NOTE, HIGH NOTE**: zakres, w którym zostają nuty, przenoszone o oktawy. Gdy pole miga, ustawia je klawisz klawiatury MIDI.
+- **HELD NOTE**: nuta trwająca w chwili zmiany akordu: „again” gra od nowa w nowym akordzie, „stop” kończy się, „stays” trwa dalej.
+- **SOURCE**: własny akord źródłowy partii; „section” = CHORD sekcji.
+- **CHORDS**: gra nad wszystkimi akordami, tylko durowymi albo tylko molowymi. „some” to inny wybór z importowanego stylu.
+
+Zmiany słychać od następnej nuty, także podczas grania, i cofa je UNDO. Klawisze: ↑ ↓ partia, ← → pole, + − zmiana, Enter lista.
+Import stylu Yamahy ustawia to wszystko sam.
 
 ### Ekran INIT (PARTS → INIT)
 
@@ -504,7 +546,7 @@ którego krok się zaczyna. Za ostatnim krokiem jest wolne miejsce „+”.
   - POSITION: takt początku kroku, tylko do odczytu.
   - AT END: po ostatnim kroku Stop albo Loop (od pierwszego kroku).
   - TEMPO: tempo na początku kroku, gdy ustala je zmiana z CONTROL; zmienia się je tam.
-  - FILL, TRANSP., INIT oraz widok CHORDS: „Coming soon”.
+  - FILL, TRANSP. i INIT: „Coming soon”.
 - Chain zapisuje się w pliku projektu (blok `CHAN`); starsze pliki otwierają się z pustym. Każda zmiana idzie do UNDO.
   Usunięcie sekcji usuwa jej kroki, a sekcji grającej w chain nie da się zmienić w fill-in.
 
@@ -526,7 +568,7 @@ Przycisk TRACKS w SONG pokazuje, co gra każda partia w każdym takcie chain. To
 ### Ekran SONG / CONTROL
 
 Przycisk CONTROL w SONG pokazuje ścieżki sterujące nad taktami chain. Zmienia się w nich **TEMPO** i **INIT** (brzmienie i poziomy
-partii); METER i SECTIONS są do podglądu, a CHORDS: „Coming soon”. Ścieżkę wybiera dotknięcie jej wiersza albo pole TRACK.
+partii); METER, SECTIONS i CHORDS są do podglądu (akordy zmienia się w widoku CHORDS). Ścieżkę wybiera dotknięcie jej wiersza albo pole TRACK.
 
 **Ścieżka TEMPO**
 
@@ -556,6 +598,29 @@ partii); METER i SECTIONS są do podglądu, a CHORDS: „Coming soon”. Ścież
 - **Wiersz INIT** opisuje zmiany wybranej partii; krótkie kreski na dole to zmiany innych partii. Strzałki w górę i w dół przechodzą po
   zmianach wszystkich partii. ADD, DELETE, UNDO, enkoder i przynależność do kroku chain działają jak w TEMPO. Usunięcie partii usuwa jej zmiany.
 - Liczbę taktów na ekranie zmienia tu MENU → „View: 16, 32 or 64 bars”.
+
+### Ekran SONG / CHORDS
+
+Przycisk CHORDS w SONG pokazuje akordy utworu nad taktami chain, po cztery takty w wierszu i 20 na stronie. Gdy chain gra, akordy
+zmieniają się same, bez klawiatury. Słychać je tylko w sekcjach z włączoną harmonią i w partiach z regułą: patrz „Ekran HARMONY”.
+
+- **Akord** obowiązuje od swojego miejsca (takt i miara) do następnego, także w następnych krokach chain. Utwór może mieć 512 akordów.
+- **Wybór:** dotknięcie taktu wybiera miarę pod palcem. Drugie dotknięcie albo **ADD** wstawia tu ostatni zagrany akord, a gdy żadnego
+  nie zagrano, ten, który tu obowiązuje, albo C. Dotknięcie wybranego akordu otwiera listę podstaw, a po niej listę typów.
+- **Pola u góry:** BAR i BEAT przesuwają kursor, CHANGE przechodzi od akordu do akordu, dalej ROOT, TYPE i BASS (przeciąganie albo
+  lista). Wartość w nawiasie obowiązuje tu z wcześniejszego akordu. „N.C.” na liście ROOT znaczy: bez akordu, patterny grają jak nagrane.
+- **REC, gdy sekwencer stoi:** każdy akord zagrany na klawiaturze trafia w miejsce kursora, a kursor idzie dalej o STEP
+  (1 lub 2 miary, 1 lub 2 takty). Klawiatura musi być źródłem akordów: patrz „Ekran INPUTS”.
+- **REC, gdy chain gra** (START): akord trafia w najbliższą miarę. Od pierwszego zagranego akordu do STOP chain nie gra swoich akordów,
+  a te, które miniesz, znikają. Całe nagranie cofa jedno UNDO. REC kończy się też po wyjściu z ekranu.
+- **MENU** (także przytrzymanie taktu): poprzedni i następny akord, „In every such section” (akordy z tego powtórzenia we wszystkich
+  powtórzeniach tej samej sekcji), „Delete all chords”.
+- **Klawisze:** strzałki = takt i wiersz, z Shift w bok = miara, Enter = ADD albo lista, Delete, R = REC, Home, End, PgUp, PgDn.
+  **Enkoder:** takt, naciśnięcie = wybór, drugie = ADD albo lista; miarę wybiera się polem BEAT.
+- **Granie:** START od dalszego kroku zaczyna od akordu, który tam obowiązuje. Akord zagrany z klawiatury bez REC trwa do następnego
+  akordu utworu. Przed pierwszym akordem utworu i poza chain liczy się tylko klawiatura.
+- Akordy należą do kroku chain, tak jak zmiany tempa: przesuwają się i znikają razem z nim. Są w UNDO i w pliku projektu (blok `CHRD`);
+  starsza wersja programu otworzy taki plik, ale bez nich.
 - **Granie:** komunikaty wychodzą w swojej mierze, przed nutami. START od dalszego kroku ustawia najpierw to, co tam obowiązuje. Na początku
   pętli i po STOP wracają wartości z PARTS / INIT, ale tylko te, które są tam ustawione: gdy partia ma „—”, instrument zostaje przy ostatniej zmianie.
 - Edycja przy zatrzymanym utworze niczego nie wysyła; podczas grania słychać od razu zmianę, która właśnie obowiązuje.
@@ -585,9 +650,9 @@ INFO zajęło miejsce planowanego widoku DISPLAY.
 
 Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7/projects`, po jednym pliku `.sq7`. Plik zawiera sekcje,
 patterny, partie (port, kanał, INIT, transpozycja, mute), metrum, tempo, tryb zmiany i ustawienia metronomu.
-Foldery `projects` i `midi` powstają same po włożeniu karty. Projekty zapisane wcześniej wprost w `/seqh7` są wtedy przenoszone
+Foldery `projects`, `midi` i `ymstyle` powstają same po włożeniu karty. Projekty zapisane wcześniej wprost w `/seqh7` są wtedy przenoszone
 do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przenoszony dostaje numer. W `/seqh7` zostają listy `.ins`,
-`devices.txt`, `midimap.txt` i `last.txt`.
+`devices.txt`, `inputs.txt`, `midimap.txt` i `last.txt`.
 
 - **SAVE** (na każdym ekranie też Ctrl+S) zapisuje otwarty projekt; poprzednia wersja zostaje jako `.bak`.
 - **SAVE AS…** pyta o nazwę nowego projektu i podpowiada następny numer, np. „Bossa 02”; OK od razu ją przyjmuje. Zajętej nazwy nie
@@ -599,8 +664,9 @@ do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przen
 - **NEW** (też MENU na PLAY i FILES → „New empty project”) zakłada pusty projekt: 8 partii (Drums na kanale 10, pozostałe na 2–8),
   jedna sekcja 4 takty, 4/4, 120 BPM, bez patternów. Gdy utwór gra albo są niezapisane zmiany, najpierw pyta. Plik „New project”
   powstaje dopiero po SAVE i nigdy nie zastępuje innego. Działa też bez karty.
-- **IMPORT…** (też MENU na PLAY i FILES → „Import a MIDI file”) pokazuje pliki MIDI zamiast projektów, patrz niżej.
-- EXPORT oraz widoki METRONOME i MIDI/SYNC: „Coming soon”.
+- **IMPORT…** (też MENU na PLAY i FILES → „Import a MIDI file”, „Import a Yamaha style”) pokazuje zamiast projektów pliki MIDI,
+  drugie naciśnięcie style Yamahy, trzecie wraca do projektów. Patrz niżej.
+- EXPORT oraz widok METRONOME: „Coming soon”.
 
 #### Import pliku MIDI
 
@@ -618,6 +684,24 @@ drugie dotknięcie pliku, LOOK IN albo Enter otwiera ekran IMPORT. BACK (Esc) wr
 
 Ograniczenia: utwór ma jedno metrum, więc przy zmianach metrum nuty zostają na swoich miejscach, ale takty liczą się według pierwszego.
 Zmiany tempa i brzmienia trafiają na najbliższą miarę taktu. SysEx i teksty karaoke są pomijane.
+
+#### Import stylu Yamahy
+
+Style (`.sty`, także `.prs`, `.sst`, `.pcs`, `.bcs`, `.fps`; formaty SFF1 i SFF2) kopiuje się do folderu `/seqh7/ymstyle`. Ekran jest ten sam co dla
+pliku MIDI, tylko SPLIT nie działa, bo podział jest w stylu.
+
+- **Sekcje**: Main, Intro, Ending i Fill In. „Fill In AA” staje się fillem sekcji „Main A” itd.; pozostałe filly (np. „Fill In BA”)
+  są osobnymi sekcjami. CHAIN jest pusty, START gra „Main A”.
+- **Partie**: po jednej na kanał stylu, z nazwą tego, co grają (Rhythm 1, Rhythm 2, Bass, Chord 1, Chord 2, Pad, Phrase 1, Phrase 2).
+  Styl może mieć osobne wersje partii dla różnych akordów: są to wtedy osobne partie i każda odzywa się tylko pod swoimi akordami.
+- **Reguły harmonii** pochodzą z bloku CASM: akord źródłowy, sposób zmiany nut, najwyższy akord, zakres klawiszy i co robić z nutą, która
+  brzmi przy zmianie akordu. Sekcja może mieć inną regułę niż reszta stylu. Plik bez CASM dostaje reguły zwykłe dla swoich kanałów.
+- **SOUNDS**: „GM” bierze same numery brzmień, a perkusja gra na kanale 10; „Yamaha” zostawia banki i kanały z pliku; „no” nic nie wysyła.
+  Głośność, panorama, reverb i chorus trafiają do INIT. Każda sekcja zaczyna się z ustawieniami, jakie ma w stylu.
+
+Pomijane: efekty i brzmienia z SysEx, One Touch Setting, Multi Pady i osobne reguły dla niskich i wysokich klawiszy (SFF2; brany jest
+środkowy zakres). Partie gitarowe idą za akordem jak zwykłe akordy. Brzmienia Mega Voice nie mają odpowiedników w GM. Akord wybiera się z klawiatury,
+patrz „Ekran INPUTS”; bez akordu styl gra w swoim akordzie źródłowym.
 
 Po włączeniu otwiera się ostatnio używany projekt i czeka na start. Bez karty gra wbudowane demo.
 Wyjęcie karty nie przerywa grania. Nowa wersja powstaje obok starej (`.tmp`), jest odczytywana do sprawdzenia i dopiero
@@ -785,6 +869,33 @@ Partie nie grają wprost na portach, tylko na **instrumentach**. Dzięki temu pr
   „… takes no MIDI: NAK … ERR … HUB … STALL …” (liczniki od włączenia), a przy zalewie danych „… sends … messages a second”.
   nanoKONTROL nie jest wyjściem.
 - Klawisze: ↑ ↓ instrument, ← → strefa, `[` `]` pole, + − zmiana, Enter lista, Insert dodaje i Delete usuwa strefę.
+
+### Ekran INPUTS (zakładka SYSTEM): klawiatury i akordy
+
+Lista urządzeń, z których przychodzą nuty: MIDI IN (DIN) i każde urządzenie USB z wyjściem MIDI (bez nanoKONTROL). Każde może
+być **źródłem harmonii**: jego klawisze wybierają wtedy akord, za którym idą patterny.
+
+- **CHORDS**: włącza źródło; to samo robi drugie dotknięcie wiersza. Może ich być kilka, liczy się ostatni akord.
+- **LOW KEY, HIGH KEY**: klawisze, z których czytany jest akord (na początku C-1–F#3). Gdy pole jest wybrane (miga ramka), klawisz
+  naciśnięty na klawiaturze ustawia granicę.
+- **KEYS**: „silent” = klawisze akordu tylko wybierają akord, „play” = także grają i się nagrywają. Pozostałe klawisze zawsze grają.
+- **FINGERS** (przytrzymanie wiersza otwiera listę):
+
+| Sposób | Co nacisnąć |
+|---|---|
+| single | jeden klawisz = dur; z czarnym po lewej: moll; z białym po lewej: 7; z oboma: m7 |
+| fingered | wszystkie nuty akordu, w dowolnym przewrocie |
+| multi | jedno z tych dwóch |
+| on bass | jak fingered, najniższy klawisz to bas (E G C = C/E) |
+| full | akordy z całej klawiatury; ustaw zakres na całość i KEYS na „play” |
+
+Akord zostaje po puszczeniu klawiszy, aż przyjdzie następny. Zmienia się od razu, także w środku nuty. Jest szukany 8 ms po ostatnim
+naciśniętym klawiszu, bo palce nigdy nie trafiają równocześnie; puszczane klawisze liczą się tylko tuż po naciśnięciu innych (akordy
+łączone). Nazwa akordu jest na górnej belce, na PLAY też dużą czcionką, a na INPUTS na dole. Otwarcie projektu albo wyłączenie
+wszystkich źródeł kasuje akord. Za akordem idą tylko sekcje z włączoną harmonią i partie z regułą: patrz „Ekran HARMONY”.
+
+Ustawienia są w `inputs.txt` na karcie, wspólne dla projektów. Urządzenie rozpoznawane jest jak w DEVICES; odłączone zostaje na liście,
+gdy ma inne ustawienia niż początkowe. Klawisze: ↑ ↓ wejście, ← → pole, + − zmiana, Enter lista. W symulatorze klawiatura z `--keys` to MIDI IN.
 
 ### M-Audio Oxygen Pro Mini
 

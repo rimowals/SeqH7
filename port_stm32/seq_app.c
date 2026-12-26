@@ -234,7 +234,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     uint8_t m[3];
     if (huart->Instance != UART7) return;
-    if (midi_parse(&rx_parser, rx_byte, m)) seq_engine_input(1u, m[0], m[1], m[2]);
+    if (midi_parse(&rx_parser, rx_byte, m)) seq_engine_input_of(1u, SEQ_DEVICE_DIN, m[0], m[1], m[2]);
     rx_next();
 }
 

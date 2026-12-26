@@ -21,13 +21,13 @@
 #define UI_SECTION_ROWS_BAR 4       /* the same with the bar CHAIN under it */
 #define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT, UI_SCREEN_MIXER, UI_SCREEN_HANDS } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT, UI_SCREEN_MIXER, UI_SCREEN_HANDS, UI_SCREEN_INPUTS, UI_SCREEN_HARMONY, UI_SCREEN_CHORDS } ui_screen_t;
 
 #define UI_CHAIN_TILES 40           /* SONG / CHAIN: 5 rows of 8 steps */
 
 /* The fields over the table of sections. */
 typedef enum {
-    UI_P_NAME = 0, UI_P_LENGTH, UI_P_FILL, UI_P_TRANSP, UI_P_INIT, UI_P_POSITION, UI_P_TYPE, UI_P_HOTKEY, UI_PARAMS
+    UI_P_NAME = 0, UI_P_LENGTH, UI_P_FILL, UI_P_HARMONY, UI_P_CHORD, UI_P_POSITION, UI_P_TYPE, UI_P_HOTKEY, UI_PARAMS
 } ui_param_t;
 
 /* The first 8 are the same row on PARTS, ui_init_row the one on INIT. */
@@ -135,6 +135,7 @@ typedef struct {
     int           pat_selected;     /* notes chosen at once in ROLL, 0 = none */
     const uint32_t *pat_marked;     /* bit per event of pat_clip: chosen */
     bool          midi;             /* FILES shows the MIDI files */
+    bool          styles;           /* and these are Yamaha styles */
     uint32_t      memory_kb;        /* INFO: external memory in use, 0 = none */
     uint32_t      seconds;          /* since start */
     uint32_t      dropped;          /* MIDI bytes lost */
@@ -191,6 +192,7 @@ typedef struct {
     bool          song_later[8];
     int           rec;              /* 1 armed, 2 recording, 3 step recording */
     bool          rec_blink;
+    char          chord[16];        /* the one the patterns follow, "" = none */
     uint8_t       hands_pick;       /* 1, 2: a key of the MIDI keyboard sets this field, the frame blinks */
     const char   *project;          /* name of the open project */
     bool          saved;            /* it is a file on the card */
@@ -239,6 +241,7 @@ typedef enum {
     UI_MAP,                         /* arg: function 0..MAPPING_COUNT-1 */
     UI_MAP_ACTION,                  /* arg: 0 LEARN, 1 CLEAR, 2 CLEAR ALL */
     UI_INSTRUMENT,                  /* arg: row of the page, DEVICES_ROWS = + NEW */
+    UI_INPUT,                       /* arg: row of the page, INPUTS_ROWS */
     UI_ZONE,                        /* arg: 0..ROUTE_ZONES-1 */
     UI_TYPE,                        /* arg: 0..TYPING_KEYS-1 */
     UI_CONFIRM,                     /* arg: 0 cancel, 1 do it */
@@ -252,6 +255,8 @@ typedef enum {
     UI_MIX,                         /* arg: 0..7 in the bank */
     UI_MIX_MUTE,                    /* the same */
     UI_MIX_OP,                      /* arg: 0 parameter of the knobs, 1 RESET */
+    UI_HARM,                        /* PARTS / HARMONY, arg: 0..7 in the bank */
+    UI_HARM_OP,                     /* arg: 0 harmony on, off, 1 USUAL */
     UI_HAND,                        /* PLAY: arg 0..3 = R1..R4, 4 = their screen */
     UI_HAND_CARD,                   /* RIGHT HAND: arg 0..3 */
     UI_HAND_OP,                     /* arg: 0 PART, 1 on or off, 2 CLEAR */
@@ -271,6 +276,7 @@ typedef enum {
     UI_SOUND,                       /* arg: 0..11 on the page, see UI_SOUND_ROWS */
     UI_INIT_OP,                     /* arg: 0 SEND, 1 NO SOUND */
     UI_CHAIN_STEP,                  /* arg: tile 0..UI_CHAIN_TILES-1 */
+    UI_CHORD_BAR,                   /* SONG / CHORDS, arg: 0..19 on the page */
     UI_SONG_VIEW,                   /* arg: 0 CHAIN, 1 CONTROL, 2 TRACKS, 3 CHORDS */
     UI_SONG_OP,                     /* arg: 0 START, 1 ADD, JOB or DELETE */
     UI_TRACK,                       /* arg: row 0..7 */

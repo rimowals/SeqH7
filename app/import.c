@@ -4,25 +4,28 @@
 #include "import.h"
 #include "devices.h"
 #include "smf.h"
+#include "sty.h"
 #include "sounds.h"
 #include <stdio.h>
 #include <string.h>
 
-#define MAX_FILES 640                           /* looked at, of any kind */
-
 typedef struct {
     smf_t          smf;
-    storage_file_t all[MAX_FILES];
+    sty_t          sty;
+    storage_file_t all[IMPORT_MAX];             /* in the folder, of any kind */
+    storage_file_t list[IMPORT_MAX];
 } memory_t;
 
 const char *const import_param_name[IMPORT_PARAMS] = { "OUTPUT", "SPLIT", "SOUNDS", "TEMPO", "METER", "BARS", "SECTIONS", "NOTES" };
 
 static memory_t          *mem;
-static storage_file_t     list[IMPORT_MAX];
 static int                count;
+static bool               styles;               /* the list shows them */
 
 static char               file_name[STORAGE_NAME_BYTES];
+static bool               style;                /* this file is one */
 static smf_options_t      opt;
+static uint8_t            style_sounds;         /* sty_sounds_t */
 static smf_err_t          result = SMF_NO_NOTES;
 static project_settings_t setup;
 static uint16_t           sections, steps, tempos;
@@ -50,22 +53,26 @@ static int compare(const char *a, const char *b)
     return lower(*a) - lower(*b);
 }
 
-/* Where the extension begins, NULL when it is not a MIDI file. */
-static const char *extension(const char *name)
+/* Where the extension begins, NULL when it is a file of another kind. */
+static const char *extension(const char *name, bool of_style)
 {
+    static const char *const midi[] = { ".mid", ".midi", ".kar", 0 }, *const yamaha[] = { ".sty", ".prs", ".sst", ".pcs", ".bcs", ".fps", 0 };
     const char *dot = strrchr(name, '.');
     if (dot == 0 || dot == name || name[0] == '.') return 0;        /* "._X.mid": made by macOS */
-    return compare(dot, ".mid") == 0 || compare(dot, ".midi") == 0 || compare(dot, ".kar") == 0 ? dot : 0;
+    for (const char *const *e = of_style ? yamaha : midi; *e; e++) if (compare(dot, *e) == 0) return dot;
+    return 0;
 }
 
-int import_list(void)
+int import_list(bool of_styles)
 {
     count = 0;
+    styles = of_styles;
     if (mem == 0) return -1;
-    int n = storage_list(STORAGE_MIDI, mem->all, MAX_FILES);
+    storage_file_t *list = mem->list;
+    int n = storage_list(styles ? STORAGE_STYLES : STORAGE_MIDI, mem->all, IMPORT_MAX);
     if (n < 0) return -1;
-    for (int i = 0; i < n && count < IMPORT_MAX; i++) {
-        if (extension(mem->all[i].name) == 0) continue;
+    for (int i = 0; i < n; i++) {
+        if (extension(mem->all[i].name, styles) == 0) continue;
         int k = count++;
         while (k > 0 && compare(list[k - 1].name, mem->all[i].name) > 0) { list[k] = list[k - 1]; k--; }
         list[k] = mem->all[i];
@@ -74,7 +81,7 @@ int import_list(void)
 }
 
 int import_count(void) { return count; }
-const storage_file_t *import_file(int i) { return i >= 0 && i < count ? &list[i] : 0; }
+const storage_file_t *import_file(int i) { return i >= 0 && i < count ? &mem->list[i] : 0; }
 
 /* ---- the song ------------------------------------------------------------------------ */
 
@@ -82,7 +89,8 @@ static void rebuild(void)
 {
     if (given) return;
     project_pool_t *pool = projects_spare();
-    result = smf_build(&mem->smf, &opt, pool, &setup);
+    const sty_options_t so = { opt.take, style_sounds, opt.port };
+    result = style ? sty_build(&mem->smf, &mem->sty, &so, pool, &setup) : smf_build(&mem->smf, &opt, pool, &setup);
     if (result != SMF_OK) return;
     sections = pool->song.section_count;
     steps = pool->song.chain_count;
@@ -99,17 +107,20 @@ const char *import_open(int i, uint8_t output)
     uint8_t *b = projects_buffer(&cap);
     file_name[0] = 0;
     if (f->size > cap) return "the file is too big";
-    snprintf(path, sizeof path, STORAGE_MIDI "/%s", f->name);
+    snprintf(path, sizeof path, "%s/%s", styles ? STORAGE_STYLES : STORAGE_MIDI, f->name);
     int32_t n = storage_read(path, b, (uint32_t)cap);
     if (n < 0) return "cannot read the file";
-    result = smf_read(b, (size_t)n, &mem->smf);
+    style = styles;
+    result = style ? sty_read(b, (size_t)n, &mem->smf, &mem->sty) : smf_read(b, (size_t)n, &mem->smf);
+    if (style && result == SMF_NOT_MIDI) return "not a Yamaha style";
     if (result != SMF_OK) return smf_err_text(result);
     snprintf(file_name, sizeof file_name, "%s", f->name);
-    const char *dot = extension(file_name);
+    const char *dot = extension(file_name, style);
     if (dot) file_name[dot - file_name] = 0;
     opt.take = 0xFFFFFFFFu;
     opt.split = SMF_AUTO;
     opt.sounds = true;
+    style_sounds = STY_GM;
     opt.port = output;
     param = IMPORT_OUTPUT;
     cursor = -1;
@@ -165,7 +176,7 @@ static void name_sounds(project_pool_t *pool)
     if (was >= 0) sounds_open(was);
     for (int i = 0; i < n; i++) {
         if (*want[i].sound == 0u || want[i].found != 0u) continue;
-        sounds_copy_name(want[i].list, SEQ_LIST_BYTES, "MIDI file");
+        sounds_copy_name(want[i].list, SEQ_LIST_BYTES, style ? "Yamaha style" : "MIDI file");
         snprintf(want[i].name, SEQ_SOUND_BYTES, "Program %u", *want[i].program + 1u);
     }
 }
@@ -191,6 +202,7 @@ const seq_song_t *import_song(project_settings_t *set, const char **error)
 /* ---- what the screen shows -------------------------------------------------------------- */
 
 const char *import_name(void) { return file_name; }
+bool import_is_style(void)    { return style; }
 int  import_parts(void)       { return mem && file_name[0] ? mem->smf.part_count : 0; }
 int  import_cursor(void)      { return cursor; }
 int  import_param_now(void)   { return param; }
@@ -219,16 +231,24 @@ void import_notes(char *a, char *b, size_t n, bool *error)
     *error = false;
     a[0] = b[0] = 0;
     if (import_parts() == 0) return;
-    snprintf(a, n, "%.40s: format %u, %u track%s", file_name, s->format, s->tracks, s->tracks == 1u ? "" : "s");
+    const sty_t *y = &mem->sty;
+    if (style) snprintf(a, n, y->format ? "%.40s: Yamaha style, SFF%u" : "%.40s: Yamaha style", file_name, y->format);
+    else       snprintf(a, n, "%.40s: format %u, %u track%s", file_name, s->format, s->tracks, s->tracks == 1u ? "" : "s");
     if (result != SMF_OK) {
         *error = true;
         snprintf(b, n, "%s", smf_err_text(result));
         return;
     }
     size_t at = strlen(a);
-    snprintf(a + at, n - at, " | chain: %u step%s, %u tempo change%s", steps, steps == 1u ? "" : "s", tempos, tempos == 1u ? "" : "s");
+    if (style) {
+        int k[4] = { 0 };
+        for (uint8_t i = 0; i < y->section_count; i++) k[y->section[i].kind]++;
+        snprintf(a + at, n - at, " | Main %d, Intro %d, Ending %d, Fill In %d", k[STY_MAIN], k[STY_INTRO], k[STY_ENDING], k[STY_FILL]);
+    } else snprintf(a + at, n - at, " | chain: %u step%s, %u tempo change%s", steps, steps == 1u ? "" : "s", tempos, tempos == 1u ? "" : "s");
     if (!devices_ready(opt.port))  snprintf(b, n, "%s is not plugged in", devices_name(opt.port));
     else if (s->cut)               snprintf(b, n, "The file is damaged: only a part of it could be read");
+    else if (style && !y->casm)    snprintf(b, n, "No chord rules in the file: each part gets the usual ones");
+    else if (style)                snprintf(b, n, "IMPORT makes a new project of it; effects and voices of SysEx are left out");
     else if (s->meter_changes)     snprintf(b, n, "The meter changes in the file: the notes are right, bars are counted in %u/%u", s->meter_num, s->meter_den);
     else if (s->left_out && opt.sounds) snprintf(b, n, "Too many changes of the sound: the last ones are left out");
     else                           snprintf(b, n, "IMPORT makes a new project of it");
@@ -248,8 +268,11 @@ void import_value(int p, char *b, size_t n)
     const smf_t *s = &mem->smf;
     switch (p) {
     case IMPORT_OUTPUT:   snprintf(b, n, "%s", devices_name(opt.port)); break;
-    case IMPORT_SPLIT:    split_text(b, n, opt.split); break;
-    case IMPORT_SOUNDS:   snprintf(b, n, opt.sounds ? "yes" : "no"); break;
+    case IMPORT_SPLIT:    if (!style) split_text(b, n, opt.split); break;
+    case IMPORT_SOUNDS:
+        if (style) snprintf(b, n, "%s", style_sounds == STY_GM ? "GM" : style_sounds == STY_YAMAHA ? "Yamaha" : "no");
+        else       snprintf(b, n, opt.sounds ? "yes" : "no");
+        break;
     case IMPORT_TEMPO:    if (result == SMF_OK) snprintf(b, n, "%u.%02u", setup.tempo_x100 / 100u, setup.tempo_x100 % 100u); break;
     case IMPORT_METER:    snprintf(b, n, "%u/%u", s->meter_num, s->meter_den); break;
     case IMPORT_BARS:     snprintf(b, n, "%lu", (unsigned long)s->bars); break;
@@ -280,21 +303,24 @@ void import_move(int dx, int dy)
     if (i >= 0 && i < import_parts()) cursor = i;
 }
 
-void import_param(int p) { if (p < IMPORT_CHANGE) param = p; }
-void import_next_param(int dir) { param = (param + IMPORT_CHANGE + dir) % IMPORT_CHANGE; }
+void import_param(int p) { if (p < IMPORT_CHANGE && !(style && p == IMPORT_SPLIT)) param = p; }
+void import_next_param(int dir)
+{
+    do param = (param + IMPORT_CHANGE + dir) % IMPORT_CHANGE; while (style && param == IMPORT_SPLIT);
+}
 
 static const uint8_t splits[] = { SMF_AUTO, SMF_MARKERS, 4u, 8u, 16u, 32u, 64u };
 
 int import_choices(int p)
 {
-    return import_parts() == 0 ? 0 : p == IMPORT_OUTPUT ? devices_count() : p == IMPORT_SPLIT ? (int)sizeof splits : p == IMPORT_SOUNDS ? 2 : 0;
+    return import_parts() == 0 ? 0 : p == IMPORT_OUTPUT ? devices_count() : p == IMPORT_SPLIT ? (style ? 0 : (int)sizeof splits) : p == IMPORT_SOUNDS ? (style ? 3 : 2) : 0;
 }
 
 static int chosen(int p)
 {
     int i = 0;
     if (p == IMPORT_OUTPUT) return devices_row(opt.port);
-    if (p == IMPORT_SOUNDS) return opt.sounds;
+    if (p == IMPORT_SOUNDS) return style ? style_sounds : opt.sounds;
     while (splits[i] != opt.split) i++;
     return i;
 }
@@ -307,6 +333,7 @@ void import_choice(int p, int i, ui_menu_item_t *item)
     item->name = b;
     item->now = i == chosen(p);
     if (p == IMPORT_SPLIT)       split_text(b, sizeof t[0], splits[i]);
+    else if (p == IMPORT_SOUNDS && style) snprintf(b, sizeof t[0], "%s", i == STY_GM ? "General MIDI, drums on channel 10" : i == STY_YAMAHA ? "banks of Yamaha, as in the file" : "no banks and programs");
     else if (p == IMPORT_SOUNDS) snprintf(b, sizeof t[0], i ? "yes, as in the file" : "no banks and programs");
     else {
         uint8_t k = (uint8_t)devices_at(i);
@@ -320,6 +347,7 @@ void import_choose(int p, int i)
     param = p;
     if (p == IMPORT_OUTPUT)      opt.port = (uint8_t)devices_at(i);
     else if (p == IMPORT_SPLIT)  opt.split = splits[i];
+    else if (style)              style_sounds = (uint8_t)i;
     else                         opt.sounds = i != 0;
     rebuild();
 }

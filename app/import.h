@@ -1,6 +1,7 @@
 /*
- * import.h - SYSTEM / FILES / IMPORT: MIDI files on the card (/seqh7/midi: .mid, .midi, .kar) and the screen
- * that shows what is in one before it becomes a new project (core/inc/smf.h).
+ * import.h - SYSTEM / FILES / IMPORT: MIDI files on the card (/seqh7/midi: .mid, .midi, .kar) or Yamaha styles
+ * (/seqh7/ymstyle: .sty, .prs and others) and the screen that shows what is in one before it becomes a new project
+ * (core/inc/smf.h, core/inc/sty.h).
  */
 #ifndef IMPORT_H
 #define IMPORT_H
@@ -9,7 +10,7 @@
 #include "ui.h"
 #include "sections.h"                           /* value_source_t */
 
-#define IMPORT_MAX 128
+#define IMPORT_MAX 640
 
 typedef enum {
     IMPORT_OUTPUT = 0, IMPORT_SPLIT, IMPORT_SOUNDS,                         /* these can be changed */
@@ -22,7 +23,7 @@ size_t import_memory_size(void);
 void   import_init(void *memory);               /* NULL: no import */
 
 /* The list of files, sorted by name. */
-int  import_list(void);                         /* reads it again; -1 = card error */
+int  import_list(bool styles);                  /* reads it again; -1 = card error */
 int  import_count(void);
 const storage_file_t *import_file(int i);
 
@@ -32,6 +33,7 @@ const char *import_open(int i, uint8_t output);
 
 /* ---- the screen ---- */
 const char *import_name(void);                  /* of the file, without .mid */
+bool import_is_style(void);
 int  import_parts(void);
 bool import_part(int part, bool *taken, const char **name, uint8_t *channel, uint32_t *notes);  /* false: there is none */
 int  import_taken(void);

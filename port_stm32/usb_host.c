@@ -663,7 +663,7 @@ static void midi_ready(uint8_t idx)
         return;
     }
     keys_count++;
-    if (d->outputs != 0u) usb_in_attach(idx, d);
+    usb_in_attach(idx, d);
 }
 
 /* UTF-16 to ASCII, what is not in it as '?' */
@@ -711,7 +711,7 @@ void tuh_midi_mount_cb(uint8_t idx, const tuh_midi_mount_cb_t *info)
     tuh_bus_info_t bus = { 0 };
     (void)tuh_bus_info_get(info->daddr, &bus);
     midi_dev[idx].in = (usb_in_device_t){ .vid = vid, .pid = pid, .oxygen = vid == CTL_OXYGEN_VID && info->rx_cable_count >= CTL_OXYGEN_PORTS };
-    midi_dev[idx].info = (device_info_t){ .vid = vid, .pid = pid, .outputs = info->tx_cable_count };
+    midi_dev[idx].info = (device_info_t){ .vid = vid, .pid = pid, .outputs = info->tx_cable_count, .inputs = info->rx_cable_count };
     /* the hub by its own socket: its address changes with the order of plugging in */
     uint8_t place = bus.hub_port;
     if (bus.hub_addr != 0u) {

@@ -21,6 +21,7 @@ const char *smf_err_text(smf_err_t e)
     case SMF_NO_PARTS:   return "no part is chosen";
     case SMF_SECTIONS:   return "too many sections, choose longer ones";
     case SMF_NO_MARKERS: return "no markers in this file";
+    case SMF_NO_STYLE:   return "no style: Main, Intro and Ending are missing";
     }
     return "?";
 }
@@ -211,6 +212,8 @@ static smf_err_t read_track(smf_t *s, in_t in, uint16_t track, uint32_t div, met
         }
     }
     for (uint8_t c = 0; c < 16u; c++) for (uint8_t k = 0; k < 128u; k++) end_note(s, c, k, tick);
+
+    if (tick > s->end) s->end = tick;
 
     /* the name of the track is the one of its part when it is the only one */
     int with_notes = 0;
@@ -692,6 +695,7 @@ static smf_err_t build(smf_t *s, const smf_options_t *o, uint8_t split, project_
     g->chain = pool->chain;
     g->tempos = pool->tempos;
     g->inits = pool->inits;
+    g->chords = pool->chords;
     g->meter_num = s->meter_num;
     g->meter_den = s->meter_den;
     for (uint8_t p = 0; p < s->part_count; p++) {

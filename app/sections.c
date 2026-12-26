@@ -5,6 +5,7 @@
 #include "song.h"
 #include "app_priv.h"
 #include "song_edit.h"
+#include "seq_engine.h"
 #include "typing.h"
 #include "board.h"
 #include <stdio.h>
@@ -329,8 +330,8 @@ void sections_param(int p)
     param = p;
     switch (p) {
     case UI_P_NAME:   app_say("NAME: tap to type it, hold to choose from a list"); break;
-    case UI_P_TRANSP: app_say("TRANSPOSE: Coming soon"); break;
-    case UI_P_INIT:   app_say("INIT: Coming soon"); break;
+    case UI_P_HARMONY: app_say("HARMONY: hold to choose from a list, or drag up or down"); break;
+    case UI_P_CHORD:  app_say("CHORD it is recorded over: drag for the root, hold for the type"); break;
     case UI_P_HOTKEY: app_say("The F key follows POSITION"); break;
     case UI_P_LENGTH: app_say("LENGTH: drag up or down to change it"); break;
     case UI_P_POSITION: app_say("POSITION: drag up or down to move the section"); break;
@@ -342,10 +343,7 @@ void sections_param(int p)
 
 void sections_next_param(int dir)
 {
-    static const int usable[5] = { UI_P_NAME, UI_P_LENGTH, UI_P_FILL, UI_P_POSITION, UI_P_TYPE };
-    int k = 0;
-    while (k < 4 && usable[k] < param) k++;
-    param = usable[(k + 5 + dir) % 5];
+    param = (param + UI_P_HOTKEY + dir) % UI_P_HOTKEY;          /* HOTKEY follows POSITION */
 }
 
 static void change_length(int d)
@@ -405,6 +403,41 @@ static void change_type(int d)
     app_say("%s: %s", name(), want ? "fill" : "section");
 }
 
+/* ---- harmony ---- */
+
+static void set_harmony(uint8_t s, int h)
+{
+    static const char *const text[SEQ_HARMONY_MODES] = { "harmony off, plays as recorded", "follows the chord", "only moves with the root of the chord" };
+    const seq_song_t *g = app_song();
+    if (s == SEQ_NONE || g->sections[s].harmony != h) {
+        if (!edit_set_harmony(s, (uint8_t)h)) { failed("HARMONY"); return; }
+        app_edited();
+        g = app_song();
+    }
+    bool rules = false;
+    for (uint8_t p = 0; p < g->part_count; p++) if (seq_rule_of(g, &g->sections[sel], p)->rule != HARM_OFF) rules = true;
+    if (h != SEQ_HARMONY_OFF && !rules) app_say("Harmony on, but no part has a rule: PARTS / HARMONY");
+    else                                app_say("%s: %s", s == SEQ_NONE ? "All sections" : name(), text[h]);
+}
+
+static seq_chord_t the_chord(void)
+{
+    static const seq_rule_t none = { 0 };
+    return seq_source_chord(&app_song()->sections[sel], &none);
+}
+
+static void set_chord(int root, int type)
+{
+    char b[CHORD_NAME_BYTES];
+    seq_chord_t c = the_chord();
+    if (c.root != root || c.type != type) {
+        if (!edit_set_chord(sel, (uint8_t)root, (uint8_t)type)) { failed("CHORD"); return; }
+        app_edited();
+        c = the_chord();
+    }
+    app_say("%s: recorded over %s", name(), chord_name(&c, b));
+}
+
 /* ---- lists of values ---- */
 
 static bool used_as_fill(uint8_t s)
@@ -446,6 +479,8 @@ int sections_choices(int p)
     const seq_song_t *s = app_song();
     if (p == UI_P_NAME) return (int)(sizeof names / sizeof names[0]);
     if (p == UI_P_TYPE) return 2;
+    if (p == UI_P_HARMONY) return 5;
+    if (p == UI_P_CHORD) return (int)CHORD_TYPES + 1;
     if (p != UI_P_FILL) return 0;
     if (seq_section_is_fill(s, sel)) { app_say("A fill has no fill of its own"); return 0; }
     return s->section_count - seq_slot_count(s) + 2;
@@ -466,6 +501,28 @@ void sections_choice(int p, int i, ui_menu_item_t *item)
         item->name = i ? "fill" : "section";
         item->now = is == (i == 1);
         item->off = !item->now && (i ? sec->fill != SEQ_NONE || seq_slot_count(s) < 2u : used_as_fill(sel));
+        return;
+    }
+    if (p == UI_P_HARMONY) {
+        static const char *const t[5] = { "off", "on", "root only", "on in all sections", "off in all sections" };
+        item->name = t[i];
+        item->now = sec->harmony == i;
+        return;
+    }
+    if (p == UI_P_CHORD) {
+        static char text[UI_MENU_MAX][CHORD_NAME_BYTES + 12u];
+        char b[CHORD_NAME_BYTES];
+        seq_chord_t c = the_chord();
+        item->name = text[i % (int)UI_MENU_MAX];
+        if (i == 0) {                           /* the one that is played now */
+            item->off = !seq_engine_chord(&c);
+            c.bass = CHORD_NO_BASS;
+            snprintf(text[0], sizeof text[0], "as played: %s", item->off ? "none" : chord_name(&c, b));
+            return;
+        }
+        item->now = c.type == i - 1;
+        c.type = (uint8_t)(i - 1);
+        snprintf(text[i % (int)UI_MENU_MAX], sizeof text[0], "%s", chord_name(&c, b));
         return;
     }
     if (i == 0) {
@@ -491,6 +548,13 @@ void sections_choose(int p, int i)
         rename_to(names[i]);
     } else if (p == UI_P_TYPE) {
         change_type(i ? 1 : -1);
+    } else if (p == UI_P_HARMONY) {
+        set_harmony(i < 3 ? sel : SEQ_NONE, i < 3 ? i : i == 3 ? SEQ_HARMONY_ON : SEQ_HARMONY_OFF);
+    } else if (p == UI_P_CHORD) {
+        seq_chord_t c = the_chord();
+        if (i > 0)                         set_chord(c.root, i - 1);
+        else if (seq_engine_chord(&c))     set_chord(c.root, c.type);
+        else                               app_say("No chord is played: SYSTEM / INPUTS chooses the keyboard");
     } else if (i > 0 && i == sections_choices(p) - 1) {
         uint8_t f = edit_new_fill(sel);
         if (f == SEQ_NONE) { failed("New fill"); return; }
@@ -516,14 +580,14 @@ void sections_choose(int p, int i)
 const char *sections_choice_title(int p)
 {
     static char t[EDIT_NAME_BYTES + 12u];
-    snprintf(t, sizeof t, "%s of %s", p == UI_P_NAME ? "NAME" : p == UI_P_TYPE ? "TYPE" : "FILL", name());
+    snprintf(t, sizeof t, "%s of %s", p == UI_P_NAME ? "NAME" : p == UI_P_TYPE ? "TYPE" : p == UI_P_HARMONY ? "HARMONY" : p == UI_P_CHORD ? "CHORD" : "FILL", name());
     return t;
 }
 
 void sections_change(int p, int steps, value_source_t from)
 {
     if (p < 0) p = param;
-    if (p != UI_P_LENGTH && p != UI_P_FILL && p != UI_P_POSITION && p != UI_P_TYPE) {
+    if (p != UI_P_LENGTH && p != UI_P_FILL && p != UI_P_POSITION && p != UI_P_TYPE && p != UI_P_HARMONY && p != UI_P_CHORD) {
         sections_param(p);
         return;
     }
@@ -546,6 +610,12 @@ void sections_change(int p, int steps, value_source_t from)
     case UI_P_LENGTH:   change_length(d); break;
     case UI_P_FILL:     change_fill(d); break;
     case UI_P_POSITION: change_position(d); break;
+    case UI_P_HARMONY: {
+        int h = app_song()->sections[sel].harmony + d;
+        set_harmony(sel, h < 0 ? 0 : h >= SEQ_HARMONY_MODES ? SEQ_HARMONY_MODES - 1 : h);
+        break;
+    }
+    case UI_P_CHORD:    set_chord(((the_chord().root + d) % 12 + 12) % 12, the_chord().type); break;
     default:            change_type(d); break;
     }
     edit_join(false);

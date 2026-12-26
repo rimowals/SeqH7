@@ -33,7 +33,8 @@ typedef enum {
     SMF_TOO_BIG,                /* more events than a project holds */
     SMF_NO_PARTS,               /* build: none is taken */
     SMF_SECTIONS,               /* build: over 64 sections or 128 steps, longer ones are needed */
-    SMF_NO_MARKERS              /* build: SMF_MARKERS and there are none */
+    SMF_NO_MARKERS,             /* build: SMF_MARKERS and there are none */
+    SMF_NO_STYLE                /* sty.h: no Main, Intro, Ending or Fill In */
 } smf_err_t;
 
 typedef struct {
@@ -72,6 +73,7 @@ typedef struct {
     bool         meter_changes;         /* or one that SeqH7 does not have */
     bool         cut;                   /* it ends in the middle of a track */
     uint32_t     notes, bars;
+    uint32_t     end;                   /* tick where the longest track ends */
     smf_part_t   part[SEQ_MAX_PARTS];
     uint8_t      part_count;
     /* the song made last */

@@ -3,7 +3,7 @@
  * against the spec (v0.2): FR-016, FR-018, FR-021..FR-025.
  * Build: gcc -std=c99 -Wall -Wextra -I../core/inc ../core/src/seq_engine.c
  *        ../core/src/seq_model.c ../core/src/midi_out.c ../core/src/midi_route.c ../core/src/demo_pattern.c
- *        ../core/src/ctl_map.c ../core/src/project.c ../core/src/song_edit.c
+ *        ../core/src/ctl_map.c ../core/src/project.c ../core/src/song_edit.c ../core/src/harmony.c
  *        host_test.c -o host_test
  */
 #include <stdio.h>
@@ -1909,6 +1909,184 @@ static int clock_bytes(uint8_t port, uint32_t from, uint8_t b, uint32_t *at)    
 }
 
 /* an output joins and leaves the clock while the song plays */
+/* notes on the wire of OUT-A on this channel since the last call, as "+60 -60 " */
+static const char *heard_on(uint8_t ch)
+{
+    static char b[400];
+    static uint32_t at;
+    size_t n = 0;
+    b[0] = 0;
+    if (at > wire_len[0]) at = 0;
+    for (; at < wire_len[0]; at++) {
+        uint8_t s = wire[0][at].b;
+        if ((s != (0x90 | ch) && s != (0x80 | ch)) || n > sizeof b - 8) continue;
+        n += (size_t)snprintf(b + n, sizeof b - n, "%c%d ", s >= 0x90 && wire[0][at + 2].b ? '+' : '-', wire[0][at + 1].b);
+    }
+    return b;
+}
+#define HEARD(want, ch) do { const char *h = heard_on(ch); CHECK(strcmp(h, want) == 0, "%s, not %s", h, want); } while (0)
+
+/* ---- the changes of harmony, with undo ---- */
+
+static void test_harmony_edit(void)
+{
+    static seq_section_t sec[SEQ_MAX_SECTIONS];
+    static seq_song_t g;
+    void *m = malloc(edit_memory_size());
+    memset(&g, 0, sizeof g); memset(sec, 0, sizeof sec);
+    for (int s = 0; s < 8; s++) { sec[s].bars = 1; sec[s].fill = SEQ_NONE; }
+    g.sections = sec; g.section_count = 8; g.meter_num = g.meter_den = 4; g.part_count = 32;
+    edit_init(m); edit_load(&g);
+    seq_rule_t r;
+    memset(&r, 0, sizeof r);
+    r.rule = HARM_BASS;
+    CHECK(!edit_set_rule(0, 32, &r) && !edit_set_rule(8, 0, &r) && !edit_set_rule(SEQ_NONE, 0, NULL), "places that are not there");
+    r.high = 10; r.low = 20; CHECK(!edit_set_rule(0, 0, &r), "a wrong rule"); r.high = r.low = 0;
+    CHECK(edit_set_rule(0, 3, &r) && edit_set_rule(1, 4, &r) && edit_song()->rule_count == 1 && edit_song()->sections[1].rule[4] == 1, "shared");
+    r.rule = HARM_ROOT; CHECK(edit_set_rule(0, 3, &r) && edit_song()->rule_count == 2 && seq_rule_of(edit_song(), &edit_song()->sections[0], 3)->rule == HARM_ROOT && seq_rule_of(edit_song(), &edit_song()->sections[1], 4)->rule == HARM_BASS, "apart");
+    CHECK(edit_set_rule(1, 4, NULL) && edit_song()->rule_count == 1 && seq_rule_of(edit_song(), &edit_song()->sections[0], 3)->rule == HARM_ROOT, "packed");
+    CHECK(edit_undo(-1) && seq_rule_of(edit_song(), &edit_song()->sections[1], 4)->rule == HARM_BASS && edit_song()->rule_count == 2, "undo");
+    /* no more than there is room for */
+    int n = 0;
+    for (int s = 0; s < 8; s++) for (int p = 0; p < 32; p++) { r.rule = HARM_CHORD; r.low = (uint8_t)(n % 128); r.held = (uint8_t)(n / 128); r.high_root = 3; if (!edit_set_rule((uint8_t)s, (uint8_t)p, &r)) break; n++; }
+    CHECK(edit_song()->rule_count == SEQ_MAX_RULES && n >= 127 && n < 256, "%d rules, %d set", edit_song()->rule_count, n);
+    CHECK(seq_rule_of(edit_song(), &edit_song()->sections[1], 0)->low == 32 && seq_song_validate(edit_song(), NULL) == SEQ_OK, "each has its own");
+    r = edit_song()->rules[5]; CHECK(edit_set_rule(7, 31, &r), "one that is there");
+    CHECK(edit_set_chord(2, 9, CHORD_MIN7) && !edit_set_chord(2, 12, 0) && !edit_set_chord(2, 0, CHORD_TYPES), "chords");
+    CHECK(edit_set_harmony(2, SEQ_HARMONY_ROOT) && edit_set_harmony(SEQ_NONE, SEQ_HARMONY_ON) && edit_song()->sections[2].harmony == SEQ_HARMONY_ROOT && edit_song()->sections[3].harmony == SEQ_HARMONY_ON, "all but one");
+    CHECK(edit_set_harmony(SEQ_NONE, SEQ_HARMONY_OFF) && edit_song()->sections[2].harmony == 0 && !edit_set_harmony(0, SEQ_HARMONY_MODES), "off");
+    edit_init(NULL); free(m);
+}
+
+static void test_harmony(void)
+{
+    /* a chord of a bar, a bass on every beat, drums; two sections of one bar */
+    static const seq_event_t ch[4] = { { 0, BAR - 10, 0x90, 60, 90 }, { 0, BAR - 10, 0x90, 64, 90 }, { 0, BAR - 10, 0x90, 67, 90 }, { 0, BAR - 10, 0x90, 71, 90 } };
+    static const seq_event_t ba[4] = { { 0, 100, 0x90, 36, 90 }, { SEQ_PPQN, 100, 0x90, 40, 90 }, { 2 * SEQ_PPQN, 100, 0x90, 43, 90 }, { 3 * SEQ_PPQN, 100, 0x90, 36, 90 } };
+    static const seq_event_t dr[1] = { { 0, 100, 0x99, 38, 90 } };
+    static const seq_clip_t c0 = { ch, 4, BAR }, c1 = { ba, 4, BAR }, c2 = { dr, 1, BAR };
+    static seq_section_t sec[2];
+    static seq_song_t g;
+    const seq_chord_t f = { 5, CHORD_MAJ7, CHORD_NO_BASS }, am = { 9, CHORD_MIN7, CHORD_NO_BASS }, ce = { 0, CHORD_MAJ, 4 };
+    seq_chord_t c;
+    memset(&g, 0, sizeof g); memset(sec, 0, sizeof sec);
+    for (int s = 0; s < 2; s++) { sec[s].bars = 1; sec[s].fill = SEQ_NONE; sec[s].pattern[0] = &c0; sec[s].pattern[1] = &c1; sec[s].pattern[2] = &c2; }
+    g.sections = sec; g.section_count = 2; g.meter_num = g.meter_den = 4; g.part_count = 4;
+    g.parts[1].channel = 1; g.parts[2].channel = 9; g.parts[3].channel = 3;
+    g.parts[0].harm.rule = HARM_CHORD; g.parts[1].harm.rule = HARM_BASS;
+    sec[0].harmony = SEQ_HARMONY_ON;
+
+    /* no chord yet: as recorded */
+    reset(&g); (void)heard_on(0); seq_engine_request_start(); run(BAR);
+    CHECK(!seq_engine_chord(&c), "none");
+    HEARD("+60 +64 +67 +71 -60 -64 -67 -71 ", 0);
+
+    /* F before the bar, then Am7 in the middle of it: the notes that change start again */
+    seq_engine_set_chord(&f); CHECK(seq_engine_chord(&c) && c.root == 5, "F");
+    run(2 * SEQ_PPQN + 10); HEARD("+60 +64 +65 +69 ", 0);
+    seq_engine_set_chord(&am); run(1); HEARD("-65 +67 ", 0);
+    run(2 * SEQ_PPQN - 11); HEARD("-60 -64 -67 -69 ", 0);
+    run(1); HEARD("+60 +64 +67 +69 ", 0);
+    seq_engine_set_chord(&ce); run(BAR - 1); (void)heard_on(0);
+    run(200); stop();
+    wire_len[0] = 0; (void)heard_on(1);
+
+    /* the bass: C/E, the drums stay */
+    reset(&g); seq_engine_set_chord(&ce); seq_engine_request_start(); run(BAR);
+    HEARD("+40 -40 +40 -40 +43 -43 +40 -40 ", 1);
+    int a, b, d; stop(); parse(0, &a, &b, &d); CHECK(count_on(9, 0, BAR, 38) == 1, "drums");
+
+    /* held notes that stop or stay */
+    g.parts[0].harm.held = HARM_HELD_STOP; reset(&g); (void)heard_on(0); seq_engine_request_start(); seq_engine_set_chord(&f); run(100); (void)heard_on(0);
+    seq_engine_set_chord(&am); run(1); HEARD("-60 -64 -65 -69 ", 0); stop();
+    g.parts[0].harm.held = HARM_HELD_STAYS; reset(&g); (void)heard_on(0); seq_engine_request_start(); seq_engine_set_chord(&f); run(100); (void)heard_on(0);
+    seq_engine_set_chord(&am); run(1); HEARD("", 0); stop(); HEARD("-60 -64 -65 -69 ", 0);
+    g.parts[0].harm.held = HARM_HELD_AGAIN;
+
+    /* the first chord comes in the middle of a note */
+    reset(&g); (void)heard_on(0); seq_engine_request_start(); run(100); HEARD("+60 +64 +67 +71 ", 0);
+    seq_engine_set_chord(&f); run(1); HEARD("-67 -71 +65 +69 ", 0); stop();
+
+    /* a rule for this section only: silent over minor chords, written over Am7 */
+    static seq_rule_t own[1];
+    memset(own, 0, sizeof own); own[0].rule = HARM_ROOT; own[0].high_root = 12; own[0].skip = 1u << CHORD_MIN7; own[0].from_root = 9; own[0].from_type = CHORD_MIN7 + 1;
+    g.rules = own; g.rule_count = 1; sec[0].rule[0] = 1;
+    reset(&g); (void)heard_on(0); seq_engine_set_chord(&f); seq_engine_request_start(); run(100); HEARD("+56 +60 +63 +67 ", 0);
+    seq_engine_set_chord(&am); run(1); HEARD("-56 -60 -63 -67 ", 0); run(BAR); HEARD("", 0); stop();
+    sec[0].rule[0] = 0;
+
+    /* a section without harmony; one that only moves; recording stays in the source chord */
+    reset(&g); (void)heard_on(0); seq_engine_request_section(1); seq_engine_set_chord(&f); seq_engine_request_start(); run(10); HEARD("+60 +64 +67 +71 ", 0); stop();
+    sec[1].harmony = SEQ_HARMONY_ROOT;
+    reset(&g); (void)heard_on(0); seq_engine_request_section(1); seq_engine_set_chord(&f); seq_engine_request_start(); run(10); HEARD("+65 +69 +72 +76 ", 0); stop();
+    reset(&g); (void)heard_on(0); seq_engine_set_chord(&f); seq_engine_record(0, 1, BAR, false, 0, 0); seq_engine_request_start(); run(10); HEARD("+60 +64 +67 +71 ", 0);
+    seq_engine_record_off(); stop();
+
+    /* 1+8: the notes that meet are one; the keys of a part without a pattern are never changed */
+    const seq_chord_t cm = { 0, CHORD_OCTAVE, CHORD_NO_BASS };
+    seq_hand_t h[SEQ_HANDS] = { { 4, true, 0, 0, 127 } };
+    g.parts[3].harm.rule = HARM_MELODY;
+    reset(&g); (void)heard_on(0); seq_engine_hands(h); seq_engine_set_chord(&cm); seq_engine_request_start(); run(10); HEARD("+60 +72 ", 0);
+    seq_engine_input(0, 0x90, 64, 90); run(2); seq_engine_input(0, 0x80, 64, 0); run(2);
+    (void)heard_on(3); run(BAR); stop(); parse(0, &a, &b, &d); CHECK(count_on(3, 0, BAR, 64) == 1, "the key as it is");
+    run(2); seq_engine_set_chord(NULL); CHECK(!seq_engine_chord(&c), "none again");
+
+    /* chords from the keys of a device: 2 gives them up to B3, 3 does not */
+    {
+        #define KEY(dev, k, v) seq_engine_input_of(1, dev, (v) ? 0x90 : 0x80, k, v)
+        #define CHORD_IS(want) do { char nm[CHORD_NAME_BYTES] = ""; if (seq_engine_chord(&c)) (void)chord_name(&c, nm); CHECK(!strcmp(nm, want), "chord %s, not %s", nm, want); } while (0)
+        const uint32_t ms = 1000u * 1000u / 1000u;
+        const uint32_t few = 9u * ms / seq_engine_period_us() + 2u, some = 45u * ms / seq_engine_period_us() + 2u, late = 400u * ms / seq_engine_period_us();
+        seq_chord_input_t in = { true, false, CHORD_FINGERED, 0, 59 };
+        seq_hand_t one[SEQ_HANDS] = { { 1, true, 0, 0, 127 } };
+        reset(&g); (void)heard_on(0); seq_engine_hands(one); seq_engine_chord_input(2, &in); run(2);
+        KEY(3, 45, 90); KEY(3, 48, 90); KEY(3, 52, 90); run(few); HEARD("+45 +48 +52 ", 0); CHORD_IS(""); KEY(3, 45, 0); KEY(3, 48, 0); KEY(3, 52, 0); run(2); (void)heard_on(0);
+        KEY(2, 45, 90); run(1); KEY(2, 48, 90); run(1); KEY(2, 52, 90); KEY(2, 72, 90); run(2); HEARD("+72 ", 0); CHORD_IS("");
+        KEY(2, 55, 90); run(few); CHORD_IS("Am7"); HEARD("", 0);
+        /* let go one after another, late: it stays */
+        run(late); KEY(2, 45, 0); run(some); KEY(2, 48, 0); run(some); KEY(2, 52, 0); KEY(2, 55, 0); KEY(2, 72, 0); run(some); CHORD_IS("Am7"); HEARD("-72 ", 0);
+        /* bound: F comes while a part of C is still held */
+        KEY(2, 48, 90); KEY(2, 52, 90); KEY(2, 55, 90); run(late); CHORD_IS("C");
+        KEY(2, 53, 90); KEY(2, 57, 90); run(1); KEY(2, 52, 0); KEY(2, 55, 0); run(some); CHORD_IS("F"); KEY(2, 48, 0); KEY(2, 53, 0); KEY(2, 57, 0); run(late); CHORD_IS("F");
+        /* bass, single, also played */
+        in.method = CHORD_ON_BASS; in.plays = true; seq_engine_chord_input(2, &in); run(1);
+        KEY(2, 40, 90); KEY(2, 48, 90); KEY(2, 55, 90); run(few); CHORD_IS("C/E"); HEARD("+40 +48 +55 ", 0); KEY(2, 40, 0); KEY(2, 48, 0); KEY(2, 55, 0); run(2); HEARD("-40 -48 -55 ", 0);
+        in.method = CHORD_FINGER_SINGLE; in.plays = false; seq_engine_chord_input(2, &in); run(1);
+        KEY(2, 50, 90); run(few); CHORD_IS("D"); KEY(2, 49, 90); run(few); CHORD_IS("Dm");
+        /* the settings change, the device goes while keys are held */
+        seq_engine_chord_input(2, NULL); run(1); KEY(2, 49, 0); KEY(2, 50, 0); run(2); HEARD("", 0); KEY(2, 45, 90); KEY(2, 45, 0); run(few); HEARD("+45 -45 ", 0); CHORD_IS("Dm");
+        in.high = 10; in.low = 20; seq_engine_chord_input(2, &in); run(1); KEY(2, 15, 90); KEY(2, 15, 0); run(2); HEARD("+15 -15 ", 0);
+        in.low = 0; in.high = 127; in.method = CHORD_FINGERED; seq_engine_chord_input(2, &in); seq_engine_request_start(); run(20); (void)heard_on(0);
+        KEY(2, 57, 90); KEY(2, 60, 90); KEY(2, 64, 90); run(few + 1); CHORD_IS("Am"); CHECK(heard_on(0)[0] != 0, "the pattern follows while it plays"); stop();
+        seq_engine_release_input(); run(2);
+    }
+
+    /* chords as fast as they can come: nothing hangs */
+    reset(&g); seq_engine_request_start();
+    for (int i = 0; i < 4000; i++) {
+        const seq_chord_t x = { (uint8_t)(i * 7 % 12), (uint8_t)(i % CHORD_TYPES), (uint8_t)(i % 5 ? 0xFF : i % 12) };
+        seq_engine_set_chord(&x); run(1 + (uint32_t)(i % 40));
+    }
+    stop(); parse(0, &a, &b, &d);
+
+    /* the file */
+    static uint8_t buf[PROJECT_MAX_FILE];
+    static project_pool_t pool;
+    project_settings_t set, got;
+    memset(&set, 0, sizeof set); set.tempo_x100 = 12000;
+    g.parts[1].harm = (seq_rule_t){ HARM_BASS, 9, 28, 55, HARM_HELD_STOP };
+    sec[1].chord_root = 9; sec[1].chord_type = CHORD_MIN7 + 1;
+    sec[1].rule[0] = 1;
+    size_t n = project_write(&g, &set, buf, sizeof buf);
+    CHECK(n && project_read(buf, n, &pool, &got) == PROJECT_OK, "read");
+    CHECK(memcmp(&pool.song.parts[1].harm, &g.parts[1].harm, sizeof(seq_rule_t)) == 0 && pool.song.parts[2].harm.rule == HARM_OFF, "rules");
+    CHECK(pool.song.rule_count == 1 && harm_rule_same(&pool.rules[0], own) && pool.sections[1].rule[0] == 1, "its own rule");
+    c = seq_source_chord(&pool.sections[1], &pool.song.parts[0].harm);
+    CHECK(pool.sections[0].harmony == SEQ_HARMONY_ON && pool.sections[1].harmony == SEQ_HARMONY_ROOT && c.root == 9 && c.type == CHORD_MIN7, "sections");
+    sec[1].chord_type = CHORD_TYPES + 1; CHECK(seq_song_validate(&g, NULL) == SEQ_ERR_HARMONY, "no such type"); sec[1].chord_type = 0;
+    g.parts[0].harm.rule = HARM_RULES; CHECK(seq_song_validate(&g, NULL) == SEQ_ERR_HARMONY, "no such rule");
+}
+
 static void test_clock_join(void)
 {
     uint32_t start = 0, at = 0, t = 0;
@@ -1943,9 +2121,92 @@ static void test_clock_join(void)
     midi_out_connect(2, false);
 }
 
+/* ---- the chords of the chain ---- */
+
+static bool track_chord(const char *want)
+{
+    seq_chord_t c;
+    char b[CHORD_NAME_BYTES] = "";
+    if (seq_engine_chord(&c)) (void)chord_name(&c, b);
+    if (strcmp(b, want)) printf("chord \"%s\", not \"%s\"\n", b, want);
+    return strcmp(b, want) == 0;
+}
+
+static void test_chord_track(void)
+{
+    void *m = malloc(edit_memory_size());
+    edit_init(m);
+    edit_load(demo_song());
+    edit_set_fill(0, SEQ_NONE); edit_set_fill(1, SEQ_NONE);
+    edit_set_bars(0, 2); edit_set_bars(1, 2);
+    #define CH(s, p, b, q, r, t) { s, p, b, q, r, (t) + 1, CHORD_NO_BASS }
+    seq_chord_change_t c[] = { CH(0, 1, 0, 0, 9, CHORD_MIN7), CH(0, 1, 1, 2, 2, CHORD_MAJ), CH(0, 2, 0, 0, 5, CHORD_MAJ), { 1, 1, 1, 0, 0, 0, CHORD_NO_BASS } };
+    CHECK(!edit_set_chords(c, 1, "chord", "x"), "no chain, no place");
+    edit_chain_insert(0, 0, 2); edit_chain_insert(1, 1, 1); edit_chain_loop(true);      /* A A B, 2 bars each */
+    CHECK(edit_set_chords(c, 4, "chord", "x") && edit_song()->chord_count == 4, "%s", edit_error());
+    seq_chord_change_t bad[2] = { c[1], c[0] };
+    CHECK(!edit_set_chords(bad, 2, "chord", "x") && edit_song()->chord_count == 4, "not sorted");
+    bad[0] = c[0]; bad[0].type = CHORD_TYPES + 1; CHECK(!edit_set_chords(bad, 1, "chord", "x"), "no such type");
+    const seq_song_t *g = edit_song();
+    uint32_t bar = seq_song_bar_ticks(g), beat = bar / 4u;
+
+    /* played: from its beat until the next one, one played by hand too; again in the loop */
+    const seq_chord_t e = { 4, CHORD_MAJ, CHORD_NO_BASS };
+    reset(g); seq_engine_chain(0); run(1); seq_engine_request_start();
+    run(1);              CHECK(track_chord("Am7"), "bar 1");
+    run(bar + 2u * beat - 1u); CHECK(track_chord("Am7"), "bar 2 beat 2");
+    run(1);              CHECK(track_chord("D"), "bar 2 beat 3");
+    seq_engine_set_chord(&e); run(beat); CHECK(track_chord("E"), "by hand");
+    run(beat);           CHECK(track_chord("F"), "bar 3: the next change");
+    run(2u * bar);       CHECK(track_chord("F"), "B goes on with it");
+    run(bar);            CHECK(track_chord(""), "N.C.");
+    run(bar);            CHECK(track_chord("Am7"), "the loop");
+    stop(); run(2);
+
+    /* from a later step the one that rules there; a chord played before the start gives way */
+    seq_engine_set_chord(&e); run(2); seq_engine_chain(1); run(2); seq_engine_request_start(); run(2);
+    CHECK(track_chord("F"), "from step 2"); stop(); run(2);
+    /* outside the chain nothing touches the chord that is played */
+    seq_engine_set_chord(&e); seq_engine_request_section(0); seq_engine_request_start(); run(3u * bar); CHECK(track_chord("E"), "no chain"); stop(); run(2);
+
+    /* the changes go with their steps, one that is deleted takes them away, undo brings them back */
+    CHECK(edit_chain_insert(0, 1, 1) && edit_song()->chords[0].step == 1 && edit_song()->chords[3].step == 2, "a step before");
+    CHECK(edit_chain_delete(1) && edit_song()->chord_count == 1 && edit_song()->chords[0].step == 1, "the step is gone: %u", edit_song()->chord_count);
+    CHECK(edit_undo(-1) && edit_undo(-1) && edit_song()->chord_count == 4 && !memcmp(edit_song()->chords, c, sizeof c), "undo");
+
+    /* the file */
+    static uint8_t buf[60000];
+    static const project_settings_t set = { .tempo_x100 = 12000u };
+    size_t size = project_write(edit_song(), &set, buf, sizeof buf);
+    project_pool_t *pool = malloc(sizeof *pool);
+    project_settings_t back;
+    CHECK(size && project_read(buf, size, pool, &back) == PROJECT_OK && pool->song.chord_count == 4 && !memcmp(pool->song.chords, c, sizeof c), "read back");
+    free(pool);
+
+    /* keys that are recorded: the place comes with them, and the chain leaves its own chords out */
+    seq_chord_input_t in = { true, false, CHORD_FINGERED, 0, 59 };
+    seq_chord_played_t p;
+    const uint32_t few = 9000u / seq_engine_period_us() + 2u;
+    reset(edit_song()); seq_engine_chord_input(2, &in); run(2);
+    KEY(2, 48, 90); KEY(2, 52, 90); KEY(2, 55, 90); run(few); CHECK(track_chord("C") && !seq_engine_chord_played(&p), "not recorded");
+    KEY(2, 48, 0); KEY(2, 52, 0); KEY(2, 55, 0); run(2); seq_engine_record_chords(true);
+    KEY(2, 50, 90); KEY(2, 54, 90); KEY(2, 57, 90); run(few); CHECK(seq_engine_chord_played(&p) && !p.chain && p.chord.root == 2 && !seq_engine_chord_played(&p), "while it stands");
+    KEY(2, 50, 0); KEY(2, 54, 0); KEY(2, 57, 0); run(2);
+    seq_engine_chain(0); run(1); seq_engine_request_start(); run(bar + 10u); CHECK(track_chord("Am7"), "the chain has its own");
+    KEY(2, 48, 90); KEY(2, 52, 90); KEY(2, 55, 90); run(few);
+    CHECK(seq_engine_chord_played(&p) && p.chain && p.step == 0 && p.pass == 1 && p.pos >= bar && p.pos < bar + 10u + few, "its place: %u", (unsigned)p.pos);
+    run(3u * bar); CHECK(track_chord("C"), "none of the chain any more");
+    stop(); seq_engine_record_chords(false); seq_engine_release_input(); run(2);
+    seq_engine_chain(0); run(1); seq_engine_request_start(); run(2); CHECK(track_chord("Am7"), "played back"); stop();
+    seq_engine_init();
+    free(m);
+}
+
 int main(void)
 {
     test_clock_join();
+    test_harmony();
+    test_harmony_edit();
     test_instruments();
     test_play_fx();
     test_jobs();
@@ -1977,6 +2238,7 @@ int main(void)
     test_chain_edit();
     test_tempo_changes();
     test_init_changes();
+    test_chord_track();
     printf(failures ? "%d FAILURE(S)\n" : "ALL TESTS PASSED\n", failures);
     return failures ? 1 : 0;
 }

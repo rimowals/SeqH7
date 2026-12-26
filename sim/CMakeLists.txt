@@ -7,6 +7,7 @@ set(ROOT ${CMAKE_CURRENT_SOURCE_DIR}/..)
 set(SHARED_SRC
     ${ROOT}/core/src/seq_engine.c
     ${ROOT}/core/src/seq_model.c
+    ${ROOT}/core/src/harmony.c
     ${ROOT}/core/src/ctl_map.c
     ${ROOT}/core/src/midi_out.c
     ${ROOT}/core/src/midi_route.c
@@ -15,6 +16,7 @@ set(SHARED_SRC
     ${ROOT}/core/src/project.c
     ${ROOT}/core/src/song_edit.c
     ${ROOT}/core/src/smf.c
+    ${ROOT}/core/src/sty.c
     ${ROOT}/core/src/clip_job.c
     ${ROOT}/core/src/seq_record.c
     ${ROOT}/core/src/midi_in.c
@@ -25,9 +27,12 @@ set(SHARED_SRC
     ${ROOT}/app/parts.c
     ${ROOT}/app/mixer.c
     ${ROOT}/app/hands.c
+    ${ROOT}/app/inputs.c
+    ${ROOT}/app/harms.c
     ${ROOT}/app/song.c
     ${ROOT}/app/tracks.c
     ${ROOT}/app/control.c
+    ${ROOT}/app/chords.c
     ${ROOT}/app/encoder.c
     ${ROOT}/app/mapping.c
     ${ROOT}/app/usb_in.c
@@ -63,23 +68,43 @@ endif()
 enable_testing()
 add_executable(host_test ${ROOT}/test/host_test.c
     ${ROOT}/core/src/seq_engine.c ${ROOT}/core/src/seq_model.c ${ROOT}/core/src/midi_out.c ${ROOT}/core/src/midi_route.c ${ROOT}/core/src/demo_pattern.c ${ROOT}/core/src/ctl_map.c
-    ${ROOT}/core/src/project.c ${ROOT}/core/src/song_edit.c ${ROOT}/core/src/seq_record.c ${ROOT}/core/src/midi_in.c ${ROOT}/core/src/clip_job.c)
+    ${ROOT}/core/src/project.c ${ROOT}/core/src/song_edit.c ${ROOT}/core/src/seq_record.c ${ROOT}/core/src/midi_in.c ${ROOT}/core/src/clip_job.c ${ROOT}/core/src/harmony.c)
 target_include_directories(host_test PRIVATE ${ROOT}/core/inc)
 if(MSVC)
     target_compile_definitions(host_test PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 add_test(NAME core COMMAND host_test)
 
+# chords and how patterns follow them
+add_executable(harmony_test ${ROOT}/test/harmony_test.c ${ROOT}/core/src/harmony.c)
+target_include_directories(harmony_test PRIVATE ${ROOT}/core/inc)
+if(MSVC)
+    target_compile_options(harmony_test PRIVATE /W4 /utf-8)
+    target_compile_definitions(harmony_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+add_test(NAME harmony COMMAND harmony_test)
+
 # MIDI files as projects; smf_test FILE.mid... also plays these and compares
 add_executable(smf_test ${ROOT}/test/smf_test.c
     ${ROOT}/core/src/smf.c ${ROOT}/core/src/seq_engine.c ${ROOT}/core/src/seq_model.c ${ROOT}/core/src/midi_out.c ${ROOT}/core/src/midi_route.c
-    ${ROOT}/core/src/project.c)
+    ${ROOT}/core/src/project.c ${ROOT}/core/src/harmony.c)
 target_include_directories(smf_test PRIVATE ${ROOT}/core/inc)
 if(MSVC)
     target_compile_options(smf_test PRIVATE /W4 /utf-8)
     target_compile_definitions(smf_test PRIVATE _CRT_SECURE_NO_WARNINGS)
 endif()
 add_test(NAME smf COMMAND smf_test)
+
+# Yamaha styles; sty_test FILE.sty... tells about these and plays them
+add_executable(sty_test ${ROOT}/test/sty_test.c ${ROOT}/core/src/sty.c
+    ${ROOT}/core/src/smf.c ${ROOT}/core/src/seq_engine.c ${ROOT}/core/src/seq_model.c ${ROOT}/core/src/midi_out.c ${ROOT}/core/src/midi_route.c
+    ${ROOT}/core/src/project.c ${ROOT}/core/src/harmony.c)
+target_include_directories(sty_test PRIVATE ${ROOT}/core/inc)
+if(MSVC)
+    target_compile_options(sty_test PRIVATE /W4 /utf-8)
+    target_compile_definitions(sty_test PRIVATE _CRT_SECURE_NO_WARNINGS)
+endif()
+add_test(NAME sty COMMAND sty_test)
 
 # Screen and controls without a window: app/ with a fake board, two frame buffers.
 # ui_test --bmp DIR also saves the screens as BMP files.

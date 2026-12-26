@@ -21,6 +21,7 @@ typedef struct {
     uint16_t vid, pid;
     uint8_t  place;                 /* where it is plugged in, any number */
     uint8_t  outputs;               /* MIDI ports it receives on */
+    uint8_t  inputs;                /* and sends from: inputs.h */
     char     serial[17], name[ROUTE_NAME_BYTES];
 } device_info_t;
 

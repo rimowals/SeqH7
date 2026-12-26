@@ -22,6 +22,8 @@ typedef struct {
     seq_step_t    chain[SEQ_MAX_STEPS];
     seq_tempo_t   tempos[SEQ_MAX_TEMPOS];
     seq_init_t    inits[SEQ_MAX_INITS];
+    seq_rule_t    rules[SEQ_MAX_RULES];
+    seq_chord_change_t chords[SEQ_MAX_CHORDS];
     uint8_t       map[SEQ_MAX_SECTIONS];        /* from the version before it in the history */
     uint8_t       parts[SEQ_MAX_PARTS];         /* the same for parts */
     char          label[EDIT_NAME_BYTES + 24u];
@@ -106,6 +108,12 @@ static void copy_version(version_t *v, const seq_song_t *from)
     v->song.init_count = from->init_count <= SEQ_MAX_INITS ? from->init_count : SEQ_MAX_INITS;
     if (v->song.init_count) memcpy(v->inits, from->inits, v->song.init_count * sizeof v->inits[0]);
     v->song.inits = v->inits;
+    v->song.rule_count = from->rule_count <= SEQ_MAX_RULES ? from->rule_count : SEQ_MAX_RULES;
+    if (v->song.rule_count) memcpy(v->rules, from->rules, v->song.rule_count * sizeof v->rules[0]);
+    v->song.rules = v->rules;
+    v->song.chord_count = from->chord_count <= SEQ_MAX_CHORDS ? from->chord_count : SEQ_MAX_CHORDS;
+    if (v->song.chord_count) memcpy(v->chords, from->chords, v->song.chord_count * sizeof v->chords[0]);
+    v->song.chords = v->chords;
     identity(v->map, SEQ_MAX_SECTIONS);
     identity(v->parts, SEQ_MAX_PARTS);
     v->label[0] = 0;
@@ -125,7 +133,7 @@ static version_t *begin(void)
 
 static void drop(uint8_t slot) { unused[unused_count++] = slot; }
 
-/* The tempo and INIT changes are still at the steps of the current version. */
+/* The tempo and INIT changes and the chords are still at the steps of the current version. */
 static void follow_steps(version_t *v)
 {
     uint8_t to[SEQ_MAX_STEPS], n = 0;
@@ -153,6 +161,16 @@ static void follow_steps(version_t *v)
         v->inits[k] = c;
     }
     v->song.init_count = n;
+    uint16_t m = 0;
+    for (uint16_t i = 0; i < v->song.chord_count; i++) {
+        seq_chord_change_t c = v->chords[i];
+        c.step = to[c.step];
+        if (c.step >= v->song.chain_count) continue;
+        uint16_t k = m++;
+        for (; k > 0u && seq_chord_order(&v->chords[k - 1u], &c) > 0; k--) v->chords[k] = v->chords[k - 1u];
+        v->chords[k] = c;
+    }
+    v->song.chord_count = m;
 }
 
 static bool commit(version_t *v, const char *what, const char *name)
@@ -165,7 +183,7 @@ static bool commit(version_t *v, const char *what, const char *name)
         v->chain[steps++].section = s;
     }
     v->song.chain_count = steps;
-    if (v->song.tempo_count || v->song.init_count) follow_steps(v);
+    if (v->song.tempo_count || v->song.init_count || v->song.chord_count) follow_steps(v);
     if (seq_song_validate(&v->song, NULL) != SEQ_OK) return fail("not possible");
     uint8_t slot = unused[0];
     unused_count--;
@@ -611,6 +629,17 @@ bool edit_delete_init(const seq_init_t *place)
     return commit(v, "delete INIT change of", seq_part_name(current, place->part));
 }
 
+bool edit_set_chords(const seq_chord_change_t *c, uint16_t n, const char *what, const char *name)
+{
+    version_t *v = begin();
+    if (v == NULL) return false;
+    if (n > SEQ_MAX_CHORDS) return fail("512 chords at most");
+    for (uint16_t i = 0; i < n; i++) if (c[i].step >= v->song.chain_count || (i && seq_chord_order(&c[i - 1u], &c[i]) >= 0)) return fail("the chain has no such place");
+    if (n) memcpy(v->chords, c, n * sizeof v->chords[0]);
+    v->song.chord_count = n;
+    return commit(v, what, name);
+}
+
 /* ---- parts ------------------------------------------------------------------- */
 
 static const char *part_name_of(uint8_t p) { return seq_part_name(current, p); }
@@ -625,6 +654,69 @@ bool edit_set_part(uint8_t p, const seq_part_t *values, const char *what)
     part->name = was.name;
     part->mute = was.mute;
     return commit(v, what, part_name_of(p));
+}
+
+/* Leaves only the rules some section uses. */
+static void pack_rules(version_t *v)
+{
+    uint8_t to[SEQ_MAX_RULES + 1u] = { 0 }, n = 0;
+    for (uint8_t s = 0; s < v->song.section_count; s++) for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) to[v->sections[s].rule[p]] = 1u;
+    to[0] = 0u;
+    for (uint8_t i = 0; i < v->song.rule_count; i++) {
+        if (to[i + 1u] == 0u) continue;
+        v->rules[n] = v->rules[i];
+        to[i + 1u] = ++n;
+    }
+    v->song.rule_count = n;
+    for (uint8_t s = 0; s < v->song.section_count; s++) for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) v->sections[s].rule[p] = to[v->sections[s].rule[p]];
+}
+
+bool edit_set_rule(uint8_t s, uint8_t p, const seq_rule_t *r)
+{
+    version_t *v = begin();
+    if (v == NULL || p >= v->song.part_count || (s != SEQ_NONE && s >= v->song.section_count) || (s == SEQ_NONE && r == NULL)) return false;
+    if (r != NULL && !harm_rule_ok(r)) return fail("not possible");
+    if (s == SEQ_NONE) {
+        v->song.parts[p].harm = *r;
+    } else {
+        v->sections[s].rule[p] = 0u;
+        pack_rules(v);
+        if (r != NULL) {
+            uint8_t i = 0;
+            while (i < v->song.rule_count && !harm_rule_same(&v->rules[i], r)) i++;
+            if (i == SEQ_MAX_RULES) return fail("128 rules of sections at most");
+            if (i == v->song.rule_count) v->rules[v->song.rule_count++] = *r;
+            v->sections[s].rule[p] = (uint8_t)(i + 1u);
+        }
+    }
+    return commit(v, "harmony of", part_name_of(p));
+}
+
+bool edit_set_rules(const seq_rule_t *r)
+{
+    version_t *v = begin();
+    if (v == NULL) return false;
+    for (uint8_t p = 0; p < v->song.part_count; p++) v->song.parts[p].harm = r[p];
+    return commit(v, "harmony of", "all parts");
+}
+
+bool edit_set_harmony(uint8_t s, uint8_t harmony)
+{
+    version_t *v = begin();
+    if (v == NULL || (s != SEQ_NONE && s >= v->song.section_count)) return false;
+    for (uint8_t i = 0; i < v->song.section_count; i++) {
+        if (s == SEQ_NONE ? harmony != SEQ_HARMONY_ON || v->sections[i].harmony == SEQ_HARMONY_OFF : i == s) v->sections[i].harmony = harmony;
+    }
+    return commit(v, "harmony of", s == SEQ_NONE ? "all sections" : name_of(s));
+}
+
+bool edit_set_chord(uint8_t s, uint8_t root, uint8_t type)
+{
+    version_t *v = begin();
+    if (v == NULL || s >= v->song.section_count) return false;
+    v->sections[s].chord_root = root;
+    v->sections[s].chord_type = (uint8_t)(type + 1u);
+    return commit(v, "chord of", name_of(s));
 }
 
 bool edit_set_part_name(uint8_t p, const char *name)
@@ -655,7 +747,7 @@ uint8_t edit_new_part(void)
     snprintf(name, sizeof name, "Part %u", p + 1u);
     set_part_name(v, p, name);
     v->song.part_count = (uint8_t)(p + 1u);
-    for (uint8_t s = 0; s < v->song.section_count; s++) v->sections[s].pattern[p] = NULL;
+    for (uint8_t s = 0; s < v->song.section_count; s++) { v->sections[s].pattern[p] = NULL; v->sections[s].rule[p] = 0u; }
     return commit(v, "new part", name) ? p : SEQ_NONE;
 }
 
@@ -672,8 +764,10 @@ bool edit_delete_part(uint8_t p)
     v->song.part_count = n;
     for (uint8_t s = 0; s < v->song.section_count; s++) {
         const seq_clip_t **c = v->sections[s].pattern;
-        for (uint8_t i = p; i < n; i++) c[i] = c[i + 1u];
+        uint8_t *r = v->sections[s].rule;
+        for (uint8_t i = p; i < n; i++) { c[i] = c[i + 1u]; r[i] = r[i + 1u]; }
         c[n] = NULL;
+        r[n] = 0u;
     }
     for (uint8_t i = 0; i < SEQ_MAX_PARTS; i++) v->parts[i] = i < p ? i : i == p ? SEQ_NONE : (uint8_t)(i - 1u);
     return commit(v, "delete part", part_name_of(p));
