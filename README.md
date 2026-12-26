@@ -8,11 +8,10 @@ Od wersji 1.0.0-beta.1 dochodzą tylko poprawki błędów, a nowe funkcje czekaj
 
 Przed 1.0 trzeba:
 
-1. Zdecydować o OUT-B: jest na liście wyjść, ale nie ma UART-u i jego dane są odrzucane. Dorobić go albo ukryć.
-2. Sprawdzić na płytce długie granie (godzina i więcej), odłączanie urządzeń USB i zapis na kartę w trakcie.
-3. Porównać z dokumentacją odświeżanie PSRAM (`Refresh = 0` w `fw/Boot/Src/main.c`).
+1. Sprawdzić na płytce długie granie (godzina i więcej), odłączanie urządzeń USB i zapis na kartę w trakcie.
+2. Porównać z dokumentacją odświeżanie PSRAM (`Refresh = 0` w `fw/Boot/Src/main.c`).
 
-Nie ma i nie będzie w 1.0: SysEx (także z importu), EXPRESSION i dowolnych CC, zmian metrum w utworze, eksportu do pliku MIDI,
+Nie ma i nie będzie w 1.0: wyjścia OUT-B (ukryte, patrz „OUT-B”), SysEx (także z importu), EXPRESSION i dowolnych CC, zmian metrum w utworze, eksportu do pliku MIDI,
 MIDI learn dla pokręteł, kopiowania samych wybranych nut.
 
 ## Struktura repo
@@ -70,7 +69,8 @@ SeqH7/
 
 Po starcie płytka sama gra demo: sekcję A (bas kanał 1, lead kanał 2 w polimetrze 3/4 na 4/4,
 perkusja kanał 10, 120 BPM) i wysyła MIDI Clock / Start na MIDI OUT (Arduino D1 = PE8 = UART7_TX).
-OUT-B nie ma jeszcze UART-u; dane dla niego są odrzucane.
+**OUT-B** nie ma UART-u, a dane dla niego są odrzucane, więc nie ma go na listach wyjść. Pokazuje się tylko w projekcie, którego partia
+albo instrument go używa: jako niepodłączone, dopóki nie wybierzesz innego wyjścia. Gdy płytka dostanie UART, wystarczy `HAS_OUT_B 1` w `app/devices.c`.
 
 ### 1. Projekt `fw/` (gotowy w repo)
 
@@ -462,7 +462,7 @@ na tym samym wyjściu i kanale. Wszystko można zmieniać podczas grania, trwaj�
 - **Pola u góry** dotyczą wybranej partii i zmieniają się tak samo jak na SECTIONS (przeciąganie, `[` `]` i `+` `−`,
   pokrętła 1–8). Przytrzymanie pola albo Enter otwiera listę; na liście kanałów widać w nawiasie, kto kanał zajmuje.
   - NAME: dotknięcie otwiera wpisywanie nazwy (niżej), przytrzymanie listę gotowych nazw. Też MENU → Rename part.
-  - OUTPUT: instrument z ekranu DEVICES – wyjście OUT-A, OUT-B, urządzenie USB albo instrument złożony ze stref.
+  - OUTPUT: instrument z ekranu DEVICES – wyjście OUT-A, urządzenie USB albo instrument złożony ze stref.
     Czerwony = nie jest teraz podłączony. CHANNEL 1–16 liczy się dla stref z kanałem „of part”.
   - VOLUME 0–127 i PAN L64–R63 to CC 7 i CC 10. „—” = SeqH7 nic nie wysyła i instrument zostaje przy swoim;
     pierwszy ruch ustawia 100 albo środek, a wraca się do „—” z listy („not sent”).
@@ -879,7 +879,7 @@ bank sekcji, FILL, CANCEL, SWITCH, CLICK, bank partii, UNDO, wszystkie nuty off,
 
 Partie nie grają wprost na portach, tylko na **instrumentach**. Dzięki temu projekt nie zależy od kolejności podłączania.
 
-- **Wyjście** to OUT-A, OUT-B albo port MIDI urządzenia USB. Po podłączeniu od razu jest instrumentem 1:1 o swojej nazwie
+- **Wyjście** to OUT-A albo port MIDI urządzenia USB. Po podłączeniu od razu jest instrumentem 1:1 o swojej nazwie
   („Volca Beats”, przy kilku portach „… p1”, „… p2”), z kanałem partii. Takiego nie da się zmienić, tylko skopiować.
 - **Instrument własny** („+ NEW INSTRUMENT”) ma do 6 stref. Strefa: OUTPUT, CHANNEL (1–16 albo „of part”), LOW KEY i HIGH KEY,
   TRANSP. (po wybraniu strefy, −96…+96), SENDS (all / no sound = bez wyboru brzmienia / notes = same nuty). Zdarzenie partii
