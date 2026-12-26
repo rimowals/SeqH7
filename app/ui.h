@@ -181,6 +181,7 @@ typedef struct {
     bool          control_has;      /* a change at the cursor */
     const ui_tempo_t *tempos;       /* the changes in the order they play */
     int           tempo_changes;
+    bool          chord_waits;      /* for the next beat */
     uint16_t      tempo_first;      /* before the first one */
     int           control_row;      /* UI_CONTROL_TEMPO or UI_CONTROL_INIT: chosen */
     int           control_part;     /* whose INIT changes */

@@ -2030,7 +2030,7 @@ static void test_chain_screen(void)
     if (st.running) { key(0x2C, 0); run(5); }
     tap(312, 450); run(5);                                         /* SONG */
     CHECK(edit_song()->chain_count == 0, "no chain yet");
-    tap(750, 320); SAYS("CHAIN is empty: choose a section in SECTIONS, then ADD");
+    tap(46, 26); SAYS("CHAIN is empty: choose a section in SECTIONS, then ADD");
     sections_select(0); tap(750, 370); SAYS("CHAIN: step 1 Intro");
     sections_select(1); tap(750, 370); SAYS("CHAIN: step 2 Verse");
     field_to(SONG_P_REPEAT, 1); SAYS("Step 2: Verse 2 times");
@@ -2043,7 +2043,7 @@ static void test_chain_screen(void)
     tap(48 + 88 * 2, 80); SAYS("FILL: Coming soon");
 
     /* START from the chosen step */
-    tap(136, 140); tap(750, 320); SAYS("Play: Verse");
+    tap(136, 140); tap(46, 26); SAYS("Play: CHAIN from step 2 Verse");
     run(100);
     seq_engine_status(&st);
     CHECK(st.running && st.chain && st.chain_step == 1 && st.section == 1, "the chain plays step 2: %u %u", st.chain_step, st.section);
@@ -2093,7 +2093,7 @@ static void test_tracks_screen(void)
     CHECK(ui_hit(300, 200, &arg) == UI_TRACK && arg == 1, "TRACKS is open");
     tap(300, 200); key(0x4F, 0); key(0x28, 0); SAYS("TRACKS: the chain is empty");
     tap(750, 370); SAYS("JOB: the chain is empty");
-    tap(750, 320); SAYS("CHAIN is empty: choose a section in SECTIONS, then ADD");
+    tap(46, 26); SAYS("CHAIN is empty: choose a section in SECTIONS, then ADD");
 
     CHECK(edit_chain_insert(0, 0, 1) && edit_chain_insert(1, 1, 2) && edit_chain_insert(2, 3, 1), "a chain");
     app_edited(); run(5);
@@ -2161,7 +2161,7 @@ static void test_tracks_screen(void)
     CHECK(ui_hit(100, 140, &arg) == UI_CHAIN_STEP && m.chain_sel == 2, "CHAIN has step 3: %d", m.chain_sel);
 
     /* it plays: START from the step under the cursor, the green bar */
-    tap(750, 226); tap(TX(5), TY(row)); tap(750, 320); SAYS("Play: Verse");
+    tap(750, 226); tap(TX(5), TY(row)); tap(46, 26); SAYS("Play: CHAIN from step 2 Verse");
     seq_engine_status(&st);
     while (seq_engine_status(&st), !st.running) run(1);
     CHECK(tracks_now()->track_play == 4, "bar 5 plays: %d", tracks_now()->track_play + 1);
@@ -2254,7 +2254,7 @@ static void test_control_inits(void)
     run(2500); check_screen("f7-init-64"); resync(); control_view_next(); control_view_next();
 
     /* it plays: the changes go out; the encoder; delete */
-    tap(TX(5), 262); tap(750, 320); setup_sent[0] = 0;
+    tap(TX(5), 262); tap(46, 26); setup_sent[0] = 0;
     while (seq_engine_status(&st), !st.running) run(1);
     for (int i = 0; i < 400000 && control_now()->track_play < 5; i++) ticks(1);
     run(60); CHECK(strstr(setup_sent, "7=90 ") && strstr(setup_sent, "10=24 ") && strstr(setup_sent, " P"), "sent: %s", setup_sent);
@@ -2329,7 +2329,7 @@ static void test_control_screen(void)
 
 
     /* it plays */
-    tap(TX(0), 262); tap(750, 320);
+    tap(TX(0), 262); tap(46, 26);
     while (seq_engine_status(&st), !st.running) run(1);
     CHECK(tempo_now() == base && !st.tempo_own, "the beginning");
     for (uint32_t i = 0; i < 40u * len && control_now()->track_play < 5; i++) ticks(1);
@@ -2915,10 +2915,10 @@ static void test_chords(void)
     /* while the chain plays: into the nearest beat, what is passed over goes, one undo step */
     seq_status_t st;
     chords_move(-100, 0); { int b, q; chords_cursor(&b, &q); chords_move(0, -q); }
-    song_select(0); key(0x15, 0); tap(750, 326); run(20); seq_engine_status(&st); CHECK(st.running && st.chain, "START");
+    song_select(0); key(0x15, 0); tap(46, 26); run(20); seq_engine_status(&st); CHECK(st.running && st.chain, "START");
     while (seq_engine_position() < st.bar_len + st.beat_len * 9 / 10) run(1);
     press(SEQ_DEVICE_USB, 3, 38, 42, 45); poll(5); CHECK(strstr(chart(), "1.1 Am7 2.1 F 2.3 D ") == chart() || strstr(chart(), "1.1 Am7 2.1 F 2.2 D ") == chart(), "%s", chart());
-    while (seq_engine_position() < st.bar_len * 3 + st.beat_len / 5) run(1);
+    while (seq_engine_position() < st.bar_len * 3 - st.beat_len / 2) run(1);
     press(SEQ_DEVICE_USB, 3, 36, 40, 43); run(5); CHECK(strstr(chart(), "3.1") == 0 && strstr(chart(), "4.1 C ") != 0, "%s", chart());
     ui_invalidate(); run(5); check_screen("ch5-playing"); resync();
     cmd(CTL_STOP, 0); run(20); key(0x15, 0); CHECK(!chords_recording(), "off"); key(0x1D, 1); CHECK(strcmp(before, chart()) == 0, "undo of the take: %s", chart());
@@ -3614,6 +3614,38 @@ static void test_splash(void)
     CHECK(!splash_on() && seq_engine_running() != plays, "USER");
 }
 
+/* PLAY / STOP in the corner: the chain in SONG, sections elsewhere */
+static void test_transport(void)
+{
+    static const int views[4] = { 130, 180, 226, 274 };
+    seq_status_t st;
+    int arg;
+    n_fingers = 0;
+    app_usb_status(APP_USB_VBUS | APP_USB_KBD);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    CHECK(edit_chain_insert(0, 0, 1) && edit_chain_insert(1, 1, 2) && edit_chain_insert(2, 3, 1), "a chain"); app_edited(); run(5);
+    for (int v = 0; v < 4; v++) {
+        tap(312, 450); tap(750, views[v]); song_select(1); run(5);
+        CHECK(ui_hit(750, 322, &arg) == UI_NONE && ui_hit(750, 370, &arg) == UI_SONG_OP, "no START in view %d", v);
+        tap(46, 26); SAYS("Play: CHAIN from step 2 Verse"); run(20); seq_engine_status(&st); CHECK(st.running && st.chain && st.chain_step == 1, "view %d: the chain", v);
+        if (v == 0) { poll(2500); check_screen("tr-song"); resync(); }
+        tap(46, 26); SAYS("Stop"); run(20); seq_engine_status(&st); CHECK(!st.running && !st.chain, "view %d: stopped", v);
+        key(0x2C, 0); run(20); seq_engine_status(&st); CHECK(st.running && st.chain, "Space"); key(0x2C, 0); run(20);
+        cmd(CTL_START, 0); run(20); seq_engine_status(&st); CHECK(st.running && st.chain, "Start of a controller"); cmd(CTL_STOP, 0); run(20);
+    }
+    static const int tabs[] = { 48, 136, 224, 400, 488 };
+    for (int t = 0; t < 5; t++) {
+        tap(312, 450); song_select(2); seq_engine_chain(2); run(5);        /* chosen, not played */
+        tap(tabs[t], 450); run(5); tap(46, 26); run(20); seq_engine_status(&st);
+        CHECK(st.running && !st.chain && st.section == 3, "tab %d: sections, %d %d", t, st.chain, st.section);
+        tap(46, 26); run(20); seq_engine_status(&st); CHECK(!st.running, "stopped");
+    }
+    /* a section plays: the button stops it also in SONG; Start of a controller goes over to the chain */
+    tap(48, 450); tap(46, 26); run(20); tap(312, 450); tap(46, 26); run(20); seq_engine_status(&st); CHECK(!st.running, "it stops in SONG");
+    tap(48, 450); tap(46, 26); run(20); tap(312, 450); song_select(1); cmd(CTL_START, 0); SAYS("CHAIN: step 2 Verse comes next"); cmd(CTL_STOP, 0); run(20);
+    app_init_song(mock_song(10)); run(20);
+}
+
 static void test_info_screen(void)
 {
     int arg;
@@ -3672,6 +3704,7 @@ int main(int argc, char **argv)
     test_import();
     test_import_style();
     test_splash();
+    test_transport();
     test_info_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */

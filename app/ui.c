@@ -48,7 +48,7 @@ static void z_transport(int arg)
     if (m->rec == 1 && m->rec_blink) gfx_frame(4, 2, 84, 48, 4, C_RED);
     if (on) gfx_play(38, 8, 20, C_BLACK);
     else    gfx_rect(36, 8, 20, 20, C_WHITE);
-    gfx_text(46, 32, 16, on ? C_BLACK : C_WHITE, GFX_CENTER, 0, on ? "PLAY" : "STOP");
+    gfx_text(46, 32, 16, on ? C_BLACK : C_WHITE, GFX_CENTER, 0, !on ? "STOP" : m->st.chain ? "SONG" : "PLAY");
 }
 
 static void z_position(int arg)
@@ -93,7 +93,7 @@ static void z_tempo(int arg)
 /* the chord the patterns follow, in the top bar of every screen */
 static void chord_name_right(void)
 {
-    if (m->chord[0]) gfx_text(526, 30, 16, C_WHITE, GFX_RIGHT, 0, m->chord);
+    if (m->chord[0]) gfx_text(526, 30, 16, m->chord_waits ? C_AMBER : C_WHITE, GFX_RIGHT, 0, m->chord);
 }
 
 static void z_project(int arg)
@@ -1012,13 +1012,13 @@ static void z_song_view(int i)
     gfx_text(750, y + 14, 16, on ? C_BLACK : C_WHITE, GFX_CENTER, 0, ui_song_view_name[i]);
 }
 
+/* ADD, DELETE or JOB; PLAY in the corner starts the chain */
 static void z_song_op(int i)
 {
     int y = 304 + 48 * i;
-    bool plays = i == 0 && m->st.chain && m->st.running;
-    gfx_rect(708, y, 84, 44, plays ? C_GREEN : C_PANEL2);
-    bool gone = i == 1 && ((m->screen == UI_SCREEN_CONTROL && m->control_has) || (m->screen == UI_SCREEN_CHORDS && chords_has()));
-    gfx_text(750, y + 14, 16, plays ? C_BLACK : gone ? C_RED : C_WHITE, GFX_CENTER, 0, i == 0 ? "START" : m->screen == UI_SCREEN_TRACKS ? "JOB" : gone ? "DELETE" : "ADD");
+    gfx_rect(708, y, 84, 44, C_PANEL2);
+    bool gone = ((m->screen == UI_SCREEN_CONTROL && m->control_has) || (m->screen == UI_SCREEN_CHORDS && chords_has()));
+    gfx_text(750, y + 14, 16, gone ? C_RED : C_WHITE, GFX_CENTER, 0, m->screen == UI_SCREEN_TRACKS ? "JOB" : gone ? "DELETE" : "ADD");
 }
 
 /* ---- SONG / TRACKS ------------------------------------------------------------------------ */
@@ -1985,13 +1985,13 @@ static void z_ribbon(int arg)
                                                           : "again: the chain goes there | hold: MENU | field: drag or hold | +: add the section")
                       : tracks ? (m->keyboard ? "arrows: part, bar | Shift: more bars | Enter: PATTERN | [ ]: field | + -: change"
                                               : "tap: choose | again: PATTERN | hold, drag: bars for JOB | swipe: next page")
-                      : chart ? (chords_recording() ? "play chords: each goes into its place | START: while the chain plays | REC: end"
+                      : chart ? (chords_recording() ? "play chords: each goes into its place | PLAY: while the chain plays | REC: end"
                                  : m->keyboard ? "arrows: bar | Shift: beat | Enter: ADD, list | Delete | R: REC | [ ]: field | + -: change"
                                                : "tap: choose | again: a chord there | hold: MENU | REC: from the keyboard | swipe: page")
                       : control ? (m->keyboard ? "arrows: bar, change | Shift: beat | Enter: ADD | Delete | [ ]: field | + -: change"
                                                : "tap: choose | again: a change there | TEMPO: drag | hold: MENU | swipe: next page")
                       : chain ? (m->keyboard ? "arrows: step | Enter: SECTION | Insert: copy | Delete | [ ]: field | + -: change | M: MENU"
-                                             : "tap: choose | again: the chain goes there | hold: MENU | START, ADD | field: drag or hold")
+                                             : "tap: choose | again: the chain goes there | hold: MENU | PLAY, ADD | field: drag or hold")
                       : mix ? (m->keyboard ? "Left, Right: part | Up, Down: volume | [ ]: PAN... | + -: change | Enter: list | Delete: RESET"
                                            : "drag a fader: volume | upper row: drag or hold | tap: choose | swipe: next parts")
                       : harm ? (m->hands_pick ? "press a key of the MIDI keyboard for the frame that blinks, or drag the field"
@@ -2403,12 +2403,12 @@ static int layout;
 #define N_STEPS   (9 + UI_PV_COUNT + UI_STEPS + 2 * UI_STEP_ROWS)
 #define N_JOB     (9 + UI_PV_COUNT + UI_JOBS + 3)
 #define N_LIST    (9 + UI_PV_COUNT + 1 + UI_LIST_ROWS + 4)
-/* SONG / CHAIN: the row, 40 steps, 4 views, START and ADD */
-#define N_SONG    (9 + UI_CHAIN_TILES + 4 + 2)
-/* TRACKS: the row, the ruler, 8 parts, 4 views, START and JOB */
-#define N_TRACKS  (9 + 1 + UI_TRACK_ROWS + 4 + 2)
-#define N_CHORDS  (9 + CHORDS_CELLS + 4 + 2)
-#define N_CONTROL (9 + 1 + UI_CONTROL_ROWS + 4 + 2)
+/* SONG / CHAIN: the row, 40 steps, 4 views and ADD */
+#define N_SONG    (9 + UI_CHAIN_TILES + 4 + 1)
+/* TRACKS: the row, the ruler, 8 parts, 4 views and JOB */
+#define N_TRACKS  (9 + 1 + UI_TRACK_ROWS + 4 + 1)
+#define N_CHORDS  (9 + CHORDS_CELLS + 4 + 1)
+#define N_CONTROL (9 + 1 + UI_CONTROL_ROWS + 4 + 1)
 /* MAPPING: what is learned, the functions, 3 buttons, 6 views */
 #define N_MAP     (1 + MAPPING_COUNT + 3 + 6)
 /* DEVICES: the row, a page of instruments, the zones of one, 6 views */
@@ -2465,7 +2465,7 @@ static zone_t sections_zone(int i, int *arg)
         } else if ((i -= rows) < 4) {
             x = 708; y = 112 + 48 * i; w = 92; h = 48; draw = z_song_view;
         } else {
-            i -= 4; x = 708; y = 304 + 48 * i; w = 92; h = 48; draw = z_song_op;
+            i = 1; x = 708; y = 352; w = 92; h = 48; draw = z_song_op;
         }
     } else if (layout == L_CHORDS) {
         i -= 9;
@@ -2474,7 +2474,7 @@ static zone_t sections_zone(int i, int *arg)
         } else if ((i -= CHORDS_CELLS) < 4) {
             x = 708; y = 112 + 48 * i; w = 92; h = 48; draw = z_song_view;
         } else {
-            i -= 4; x = 708; y = 304 + 48 * i; w = 92; h = 48; draw = z_song_op;
+            i = 1; x = 708; y = 352; w = 92; h = 48; draw = z_song_op;
         }
     } else if (layout == L_SONG) {
         i -= 9;
@@ -2483,7 +2483,7 @@ static zone_t sections_zone(int i, int *arg)
         } else if ((i -= UI_CHAIN_TILES) < 4) {
             x = 708; y = 112 + 48 * i; w = 92; h = 48; draw = z_song_view;
         } else {
-            i -= 4; x = 708; y = 304 + 48 * i; w = 92; h = 48; draw = z_song_op;
+            i = 1; x = 708; y = 352; w = 92; h = 48; draw = z_song_op;
         }
     } else if (layout == L_JOB) {
         i -= 9;

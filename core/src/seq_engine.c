@@ -422,13 +422,14 @@ static void play_chord_note(uint8_t p, const seq_rule_t *rule, const seq_chord_t
     o->from = *from;
 }
 
-/* Another chord: what sounds goes with it. */
+/* Another chord: what sounds goes with it. While it plays the change waits for a beat: it comes after the
+ * note-offs of that tick and before its new notes. */
 static void take_chord(void)
 {
     static pending_off_t again[SEQ_MAX_PENDING_OFFS];
     uint32_t c = req_chord;
     uint16_t n = 0u;
-    if (c == chord_now) return;
+    if (c == chord_now || (running && sec_pos % ((4u * SEQ_PPQN) / song->meter_den) != 0u)) return;
     chord_now = c;
     if (c == 0u) return;                                        /* what sounds ends as it is */
     chord = (seq_chord_t){ (uint8_t)(c >> 16 & 0xFFu), (uint8_t)(c >> 8), (uint8_t)c };
@@ -438,8 +439,8 @@ static void take_chord(void)
         if (!harm_plays(&o->rule, &chord)) { send_note_off(o); continue; }
         if (o->rule.rule == HARM_OFF || o->rule.held == HARM_HELD_STAYS) continue;
         if (o->rule.held == HARM_HELD_STOP) { send_note_off(o); continue; }
-        if (o->due - pos < SEQ_PPQN / 16u) continue;            /* it is over anyway */
         if (harm_note(&o->rule, &o->from, &chord, o->src) + song->parts[o->part].transpose == o->note) continue;
+        if (o->due - pos < SEQ_PPQN / 16u) { send_note_off(o); continue; }      /* it is over anyway */
         again[n++] = *o;
         send_note_off(o);                                       /* all of them before the first new one */
     }
@@ -1278,6 +1279,8 @@ void seq_engine_set_chord(const seq_chord_t *c)
     if (c != NULL && (c->root > 11u || c->type >= CHORD_TYPES)) return;
     req_chord = c == NULL ? 0u : CHORD_WORD(c->root, c->type, c->bass);
 }
+
+bool seq_engine_chord_waits(void) { return running && req_chord != chord_now; }
 
 void seq_engine_record_chords(bool on) { chord_rec = on; }
 

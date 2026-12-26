@@ -218,6 +218,9 @@ void    app_show_part_bank(uint8_t bank) { part_bank = bank; }
 
 /* ---- controls ------------------------------------------------------------ */
 
+static bool plays_song(void);
+
+/* It starts what the screen is about: the chain in SONG, sections everywhere else. */
 static void transport(bool start)
 {
     if (opening) return;                    /* the song is being replaced */
@@ -226,7 +229,14 @@ static void transport(bool start)
         seq_engine_status(&st);
         if (st.count_in) return;
         if (!st.running && pattern_start()) return;
-        if (!st.running) seq_engine_request_start();
+        if (plays_song() && !(st.running && st.chain)) {
+            if (song_start()) seq_engine_request_start();
+            return;
+        }
+        if (!st.running) {
+            if (st.chain) seq_engine_request_section(st.section);       /* the chain was only chosen */
+            seq_engine_request_start();
+        }
         say("Play: %s", sec_name(st.section));
     } else if (seq_engine_running()) {
         seq_engine_request_stop();
@@ -885,6 +895,7 @@ static bool on_hands(void) { return screen == UI_SCREEN_HANDS; }
 static bool on_inputs(void) { return screen == UI_SCREEN_INPUTS; }
 static bool on_import(void) { return screen == UI_SCREEN_IMPORT; }
 static bool on_song(void) { return screen == UI_SCREEN_SONG || on_bar(); }
+static bool plays_song(void) { return on_song() || on_tracks() || on_control() || on_chords(); }
 static bool on_sections(void) { return !on_bar() && (screen == UI_SCREEN_SECTIONS || screen == UI_SCREEN_SECTION); }
 
 static const struct { const char *name; part_op_t op; } part_menu[] = {
@@ -1824,7 +1835,7 @@ static void on_tap(ui_target_t target, int arg)
     case UI_TRACK:        touch_point(&x, &y); if (tracks_tap(arg, x)) screen = UI_SCREEN_PATTERN; break;
     case UI_CONTROL:      touch_point(&x, &y); control_tap(arg, x); break;
     case UI_CHORD_BAR:    touch_point(&x, &y); if (chords_tap(arg, x)) (void)open_choices(CHORDS_P_ROOT); break;
-    case UI_SONG_OP:      if (arg) { if (on_chords()) { if (chords_has()) chords_delete(); else (void)chords_add(); } else if (on_tracks()) leave_tracks(true); else if (on_control()) { if (control_has()) control_delete(); else (void)control_add(); } else song_add(); } else if (song_start()) transport(true); break;
+    case UI_SONG_OP:      if (on_chords()) { if (chords_has()) chords_delete(); else (void)chords_add(); } else if (on_tracks()) leave_tracks(true); else if (on_control()) { if (control_has()) control_delete(); else (void)control_add(); } else song_add(); break;
     case UI_MIX:          mixer_focus(true); parts_select((uint8_t)(part_bank * 8 + arg)); break;
     case UI_MIX_MUTE:     mute_part((uint8_t)(part_bank * 8 + arg)); break;       /* the encoder */
     case UI_HARM:         if (part_bank * 8 + arg == model.part && model.part < song->part_count) (void)open_choices(HARMS_P_RULE); else if (part_bank * 8 + arg < song->part_count) parts_select((uint8_t)(part_bank * 8 + arg)); else say("Part %d is empty", part_bank * 8 + arg + 1); break;
@@ -2288,6 +2299,7 @@ static void draw(uint32_t now)
     if (on_control() || on_chords()) chords_refresh();
     seq_chord_t chord;
     model.chord[0] = 0;
+    model.chord_waits = seq_engine_chord_waits();
     if (seq_engine_chord(&chord)) (void)chord_name(&chord, model.chord);
     model.hands_pick = hands_pick() ? 1u + (now / 400u & 1u) : 0u;
     model.menu = menu_open ? menu : 0;

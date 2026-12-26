@@ -402,7 +402,10 @@ static void rec_put(int at, const seq_chord_t *chord)
     seq_chord_change_t c = { 0 }, r;
     char b[CHORD_NAME_BYTES];
     int total = song_bars() * beats();
-    if (at >= total) at = app_song()->chain_loop ? 0 : total - 1;       /* just before the end */
+    if (at >= total) {
+        if (!app_song()->chain_loop) return;    /* after the last beat: it is never heard */
+        at = 0;
+    }
     if (at < rec_from) rec_end();
     if (!place(at / beats(), at % beats(), &c)) return;
     c.root = chord->root;
@@ -436,9 +439,9 @@ void chords_poll(bool on_screen)
             uint32_t beat_len = (4u * SEQ_PPQN) / g->meter_den;
             if (p.step >= g->chain_count) continue;
             int pass_bars = g->sections[g->chain[p.step].section].bars;
-            rec_put((song_first_bar(p.step) + (p.pass - 1) * pass_bars) * beats() + (int)((p.pos + beat_len / 2u) / beat_len), &p.chord);     /* the nearest beat */
+            rec_put((song_first_bar(p.step) + (p.pass - 1) * pass_bars) * beats() + (int)((p.pos + beat_len - 1u) / beat_len), &p.chord);     /* the beat it is heard from */
         } else if (seq_engine_running()) {
-            app_say("REC: the chain does not play, START begins it");
+            app_say("REC: the chain does not play, PLAY begins it");
         } else {
             seq_chord_change_t c;
             bool is;
@@ -508,7 +511,7 @@ static void toggle_rec(void)
     if (!rec)                         app_say("REC: off");
     else if (!follows())              app_say("REC: on, but no section follows: PARTS / HARMONY");
     else if (seq_engine_running())    app_say("REC: the chords you play go into the chain");
-    else                              app_say("REC: play chords one after another, or START and play");
+    else                              app_say("REC: play chords one after another, or PLAY and go on");
 }
 
 void chords_param(int p)
