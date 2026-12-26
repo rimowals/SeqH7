@@ -1,6 +1,12 @@
 TinyUSB 0.21.0 (github.com/hathach/tinyusb, tag 0.21.0, commit dae3f9a)
 Only src/ with the DWC2 port is kept. Update by replacing the folder, then put back
 the changes marked "SeqH7" in src/portable/synopsys/dwc2/hcd_dwc2.c:
-CFG_TUH_DWC2_BULK_IN_NAK_UFRAMES (pause before an idle bulk IN endpoint is asked
-again) and the USB interrupt switched off while hcd_edpt_xfer() starts a transfer.
-Nothing else is edited.
+- CFG_TUH_DWC2_BULK_NAK_UFRAMES: pause before a bulk endpoint that answered NAK
+  (IN also after an error) is asked again
+- a STALL on a bulk endpoint waits for hcd_dwc2_resume() (port_stm32/usb_host.c)
+- a device behind a hub that does not answer uses up its 3 errors; a transaction
+  the hub has lost is started again
+- a free channel writes nothing to the FIFO
+- the USB interrupt is off while hcd_edpt_xfer() starts a transfer
+- hcd_dwc2_counts for messages
+Nothing else is edited. test/usb_driver_test.c checks it on a model of the core.

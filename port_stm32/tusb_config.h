@@ -18,9 +18,10 @@
 #define CFG_TUH_ENABLED            1
 #define CFG_TUH_MAX_SPEED          OPT_MODE_HIGH_SPEED
 #define CFG_TUH_DWC2_DMA_ENABLE    0
-/* Ours, see lib/tinyusb/VERSION.txt: a MIDI device with nothing to say is asked every 1 ms (8 x 125 us).
- * Asked again at once it interrupts every few us, and a few of them leave no time for touch and drawing. */
-#define CFG_TUH_DWC2_BULK_IN_NAK_UFRAMES 8
+/* Ours, see lib/tinyusb/VERSION.txt: a MIDI device with nothing to say, or with no room for what we send, is asked
+ * every 1 ms (8 x 125 us). Asked again at once it interrupts every few us, and touch and drawing get no time. */
+#define CFG_TUH_DWC2_BULK_NAK_UFRAMES 8
+#define CFG_TUH_TASK_QUEUE_SZ      64         /* a transfer whose end finds no room here never ends */
 
 #define CFG_TUH_MEM_SECTION
 #define CFG_TUH_MEM_ALIGN          __attribute__((aligned(4)))

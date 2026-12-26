@@ -23,7 +23,7 @@ SeqH7/
                  i2c1.c = wspólna magistrala I2C1 (TCPP03, WM8904, GT911), wm8904/ = sterownik ST,
                  touch_gt911.c = panel dotykowy (odczyt co 10 ms z pętli głównej, do 5 palców)
                  sd_h7s78.c = karta microSD (SDMMC1, 4 bity, DMA), storage_sd.c = pliki na niej (FatFs)
-  lib/tinyusb/   TinyUSB 0.21.0 (tylko src/ z portem DWC2); jedna własna zmiana, opisana w VERSION.txt
+  lib/tinyusb/   TinyUSB 0.21.0 (tylko src/ z portem DWC2); własne zmiany w sterowniku DWC2 opisuje VERSION.txt
   lib/fatfs/     FatFs R0.15 z pakietu STM32CubeH7RS 1.3.0, nasz jest tylko ffconf.h
   lib/stm32_sd/  sterownik HAL SD z tego samego pakietu (dlaczego tutaj: VERSION.txt)
   test/          host_test.c – testy rdzenia na PC, ui_test.c – testy ekranu i sterowania bez okna
@@ -119,6 +119,8 @@ cofanie 12 800 losowych zmian utworu i 3000 takich zmian podczas grania (bez wis
 `ui_test` (budowany razem z symulatorem) uruchamia `app/` na sztucznej płytce z dwoma buforami ramki: sprawdza
 komunikaty oraz to, że ekran odświeżany tylko w zmienionych miejscach jest identyczny z narysowanym od nowa.
 Sprawdza też zapis projektu przerwany na każdym kroku i uszkodzone pliki (sztuczna karta w pamięci).
+`usb_driver_test` uruchamia sterownik hosta USB (TinyUSB z naszymi zmianami) na modelu kontrolera i huba: urządzenie, które milczy,
+nie przyjmuje danych, nie odpowiada albo odpowiada STALL, nie może zająć procesora i musi potem ruszyć dalej.
 `ui_test --bmp FOLDER` zapisuje sprawdzone ekrany jako BMP.
 
 ## Symulator płytki na Windows (`sim/`)
@@ -687,7 +689,9 @@ Partie nie grają wprost na portach, tylko na **instrumentach**. Dzięki temu pr
 - **Zapis:** `devices.txt` na karcie, wspólny dla projektów, sekundę po zmianie. Projekt pamięta instrumenty po nazwie i ma ich
   kopię: na innym urządzeniu sam je odtworzy; gdy jest już instrument o tej nazwie, obowiązuje ten z karty.
 - Limity: 16 wyjść (nieużywane ustępują nowym), 64 instrumenty. Syntezator, który przez pół sekundy nie odbiera danych,
-  traci to, co czekało; inne wyjścia grają dalej. nanoKONTROL nie jest wyjściem.
+  traci to, co czekało; inne wyjścia grają dalej. Pasek pokazuje wtedy
+  „… takes no MIDI: NAK … ERR … HUB … STALL …” (liczniki od włączenia), a przy zalewie danych „… sends … messages a second”.
+  nanoKONTROL nie jest wyjściem.
 - Klawisze: ↑ ↓ instrument, ← → strefa, `[` `]` pole, + − zmiana, Enter lista, Insert dodaje i Delete usuwa strefę.
 
 ### M-Audio Oxygen Pro Mini
