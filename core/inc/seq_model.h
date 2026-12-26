@@ -17,6 +17,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "seq_config.h"
+#include "harmony.h"
 
 #define SEQ_NONE 0xFFu      /* no section / no fill */
 #define SEQ_MAX_TRANSPOSE 48
@@ -62,7 +63,15 @@ typedef struct {
     /* PLAY FX, only while playing, the notes stay as they are */
     uint16_t quantize;  /* ticks of the grid the notes go to, 0 = as recorded */
     uint8_t  swing;     /* % of two grid steps (1/16 without QUANTIZE) where the second one plays; 0 or 50 = none, up to 75 */
+    seq_rule_t harm;    /* how its patterns follow the chord; all 0 = they do not */
 } seq_part_t;
+
+typedef enum {
+    SEQ_HARMONY_OFF = 0,    /* plays as recorded */
+    SEQ_HARMONY_ON,         /* by the rules of the parts */
+    SEQ_HARMONY_ROOT,       /* only moved by the root: it has chord changes of its own, as many intros and endings */
+    SEQ_HARMONY_MODES
+} seq_harmony_t;
 
 typedef struct {
     const char       *name;                     /* short, for the display */
@@ -70,6 +79,9 @@ typedef struct {
     uint8_t           bars;                     /* 1..64 */
     uint8_t           fill;                     /* section index or SEQ_NONE */
     bool              is_fill;                  /* a fill even when no section uses it now */
+    uint8_t           harmony;                  /* seq_harmony_t */
+    uint8_t           chord_root;               /* the source chord: the patterns are written over it, 0..11 */
+    uint8_t           chord_type;               /* chord_type_t + 1, 0 = Maj7 */
 } seq_section_t;
 
 /* CHAIN: the order of the song, a section played `repeats` times (1..99) per step */
@@ -132,7 +144,8 @@ typedef enum {
     SEQ_ERR_CLIP,           /* clip length 0 or > 64 bars, unsorted, event outside length */
     SEQ_ERR_CHAIN,          /* too many steps, a step with no section, a fill or 0 repeats */
     SEQ_ERR_TEMPO,          /* too many changes, not sorted, a step or a value that is not there */
-    SEQ_ERR_INIT            /* the same, or a part that is not there */
+    SEQ_ERR_INIT,           /* the same, or a part that is not there */
+    SEQ_ERR_HARMONY         /* a section or a part with a value that is not there */
 } seq_err_t;
 
 /* Ticks in one bar for the song's meter. */
@@ -140,6 +153,9 @@ uint32_t  seq_song_bar_ticks(const seq_song_t *s);
 
 /* Length of a section in ticks. */
 uint32_t  seq_section_ticks(const seq_song_t *s, uint8_t section);
+
+/* The source chord of a section. */
+seq_chord_t seq_section_chord(const seq_section_t *sec);
 
 /* Names for the display; never NULL ("" when there is none). */
 const char *seq_section_name(const seq_song_t *s, uint8_t section);

@@ -197,6 +197,11 @@ void     seq_engine_hands(const seq_hand_t h[SEQ_HANDS]);       /* call it as of
  * last one waits in seq_engine_picked(), once; -1 = none. Not while recording. */
 void     seq_engine_pick(bool on);
 int      seq_engine_picked(void);
+/* The chord the patterns follow, until another one comes: at once, also in the middle of a note. NULL =
+ * none, they play as recorded; so it is after seq_engine_set_song(). A section that is recorded
+ * stays in its source chord. */
+void     seq_engine_set_chord(const seq_chord_t *c);
+bool     seq_engine_chord(seq_chord_t *c);          /* false = none */
 void     seq_engine_release_input(void);            /* note-offs for all keys held, e.g. the keyboard is gone */
 bool     seq_engine_key_held(uint8_t note);
 uint32_t seq_engine_input_count(void);              /* messages so far, for the display */

@@ -18,6 +18,11 @@ typedef struct {
     uint8_t  note;
     uint8_t  part;      /* SEQ_NONE for the metronome */
     bool     active;
+    bool     follows;   /* the chord: it was `src` over `from` */
+    uint8_t  src, vel;
+    seq_rule_t  rule;
+    seq_chord_t from;
+    uint32_t born;
 } pending_off_t;
 
 static const seq_song_t *song;
@@ -65,6 +70,11 @@ static volatile bool     hands_ready;
 static volatile bool     picking;                   /* the next key is an answer */
 static volatile int16_t  picked = -1;
 static volatile bool     req_release;
+
+/* the chord: bit 24 = there is one, then root, type, bass */
+static volatile uint32_t req_chord;
+static uint32_t          chord_now;
+static seq_chord_t       chord;
 typedef struct { volatile bool active; uint8_t port, status, note; } voice_t;
 static voice_t           live[128][SEQ_HANDS];  /* what each key held plays */
 static uint16_t          live_held;           /* how many */
@@ -312,7 +322,8 @@ static bool key_sounds(uint8_t key)
     return false;
 }
 
-static void play_note(uint8_t part, uint8_t port, uint8_t ch, uint8_t note, uint8_t vel, uint32_t gate)
+/* NULL: it is not played */
+static pending_off_t *play_note(uint8_t part, uint8_t port, uint8_t ch, uint8_t note, uint8_t vel, uint32_t gate)
 {
     uint8_t off_status = (uint8_t)(0x80u | ch);
     pending_off_t *slot = NULL;
@@ -330,10 +341,10 @@ static void play_note(uint8_t part, uint8_t port, uint8_t ch, uint8_t note, uint
         if (!o->active && slot == NULL) slot = o;
     }
     if (slot == NULL) {
-        return;                             /* table full: skip, never leave a hanging note */
+        return NULL;                        /* table full: skip, never leave a hanging note */
     }
     if (!route_put3(port, (uint8_t)(0x90u | ch), note, vel)) {
-        return;
+        return NULL;
     }
     slot->due = pos + (gate ? gate : 1u);
     slot->port = port;
@@ -341,6 +352,60 @@ static void play_note(uint8_t part, uint8_t port, uint8_t ch, uint8_t note, uint
     slot->status = off_status;
     slot->note = note;
     slot->active = true;
+    slot->follows = false;
+    slot->born = pos;
+    return slot;
+}
+
+/* ---- harmony ---------------------------------------------------------------- */
+
+static bool in_harmony(void)
+{
+    return chord_now != 0u && song->sections[cur].harmony != SEQ_HARMONY_OFF && !(rec.on && cur == rec.section);
+}
+
+/* A note that follows the chord. Two that became the same one are one. */
+static void play_chord_note(uint8_t p, const seq_rule_t *rule, const seq_chord_t *from, uint8_t src, uint8_t vel, uint32_t gate)
+{
+    const seq_part_t *part = &song->parts[p];
+    int note = harm_note(rule, from, &chord, src) + part->transpose;
+    uint8_t off_status = (uint8_t)(0x80u | part->channel);
+    if (note < 0 || note > 127) return;
+    for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) {
+        pending_off_t *o = &offs[i];
+        if (!o->active || !o->follows || o->born != pos || o->port != part->port || o->status != off_status || o->note != note) continue;
+        if ((int32_t)(pos + gate - o->due) > 0) o->due = pos + gate;
+        return;
+    }
+    pending_off_t *o = play_note(p, part->port, part->channel, (uint8_t)note, vel, gate);
+    if (o == NULL) return;
+    o->follows = true;
+    o->src = src;
+    o->vel = vel;
+    o->rule = *rule;
+    o->from = *from;
+}
+
+/* Another chord: what sounds goes with it. */
+static void take_chord(void)
+{
+    static pending_off_t again[SEQ_MAX_PENDING_OFFS];
+    uint32_t c = req_chord;
+    uint16_t n = 0u;
+    if (c == chord_now) return;
+    chord_now = c;
+    if (c == 0u) return;                                        /* what sounds ends as it is */
+    chord = (seq_chord_t){ (uint8_t)(c >> 16 & 0xFFu), (uint8_t)(c >> 8), (uint8_t)c };
+    for (uint16_t i = 0; running && i < SEQ_MAX_PENDING_OFFS; i++) {
+        pending_off_t *o = &offs[i];
+        if (!o->active || !o->follows || o->part >= song->part_count || o->rule.held == HARM_HELD_STAYS) continue;
+        if (o->rule.held == HARM_HELD_STOP) { send_note_off(o); continue; }
+        if (o->due - pos < SEQ_PPQN / 16u) continue;            /* it is over anyway */
+        if (harm_note(&o->rule, &o->from, &chord, o->src) + song->parts[o->part].transpose == o->note) continue;
+        again[n++] = *o;
+        send_note_off(o);                                       /* all of them before the first new one */
+    }
+    for (uint16_t i = 0; i < n; i++) play_chord_note(again[i].part, &again[i].rule, &again[i].from, again[i].src, again[i].vel, again[i].due - pos);
 }
 
 /* ---- sections --------------------------------------------------------------- */
@@ -548,7 +613,13 @@ static void emit(const seq_part_t *part, uint8_t p, const seq_event_t *e)
         return;                             /* system messages: later (SysEx needs a data pointer) */
     }
     uint8_t ch = part->channel;
-    if (hi == 0x90u && e->d2 != 0u) {
+    if (hi == 0x90u && e->d2 != 0u && part->harm.rule != HARM_OFF && in_harmony()) {
+        seq_rule_t rule = part->harm;
+        const seq_section_t *sec = &song->sections[cur];
+        const seq_chord_t from = seq_section_chord(sec);
+        if (sec->harmony == SEQ_HARMONY_ROOT) rule.rule = HARM_ROOT;
+        if (!mute[p]) play_chord_note(p, &rule, &from, e->d1, e->d2, e->gate);
+    } else if (hi == 0x90u && e->d2 != 0u) {
         int note = e->d1 + part->transpose;
         if (!mute[p] && note >= 0 && note <= 127) play_note(p, part->port, ch, (uint8_t)note, e->d2, e->gate);
     } else if (hi == 0xC0u || hi == 0xD0u) {
@@ -821,6 +892,7 @@ void seq_engine_init(void)
     hands_ready = false;
     picking = false;
     picked = -1;
+    req_chord = chord_now = 0u;
     cc_head = cc_tail = 0u;
     pos = 0u;
     frac_q24 = 0u;
@@ -863,6 +935,7 @@ bool seq_engine_set_song(const seq_song_t *s)
     chain_on = false;
     own_tempo = req_bend = ruling = 0u;
     tempo_check = 0u;
+    req_chord = chord_now = 0u;
     forget_setup();
     return true;
 }
@@ -1075,6 +1148,20 @@ void seq_engine_live_part(uint8_t part)
 
 void     seq_engine_release_input(void)        { req_release = true; }
 
+void seq_engine_set_chord(const seq_chord_t *c)
+{
+    if (c != NULL && (c->root > 11u || c->type >= CHORD_TYPES)) return;
+    req_chord = c == NULL ? 0u : 1ul << 24 | (uint32_t)c->root << 16 | (uint32_t)c->type << 8 | (c->bass < 12u ? c->bass : CHORD_NO_BASS);
+}
+
+bool seq_engine_chord(seq_chord_t *c)
+{
+    uint32_t v = req_chord;
+    if (v == 0u) return false;
+    *c = (seq_chord_t){ (uint8_t)(v >> 16 & 0xFFu), (uint8_t)(v >> 8), (uint8_t)v };
+    return true;
+}
+
 void seq_engine_pick(bool on)
 {
     if (on == picking) return;
@@ -1252,6 +1339,7 @@ uint32_t seq_engine_tick(void)
         send_setup();
         play_click();
         take_inputs();
+        take_chord();
         play_section();
         pos++;
         sec_pos = sec_pos + 1u;
@@ -1271,6 +1359,7 @@ uint32_t seq_engine_tick(void)
         }
     }
     if (!running) {                          /* stopped, or changed by hand */
+        take_chord();
         take_changes();
         send_setup();
     }

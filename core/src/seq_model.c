@@ -167,6 +167,12 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
             goto out;
         }
     }
+    for (w = 0; w < s->part_count; w++) {
+        if (!harm_rule_ok(&s->parts[w].harm)) {
+            e = SEQ_ERR_HARMONY;
+            goto out;
+        }
+    }
     if (s->section_count == 0u || s->section_count > SEQ_MAX_SECTIONS || s->sections == NULL) {
         w = 0;
         e = SEQ_ERR_SECTIONS;
@@ -176,6 +182,10 @@ seq_err_t seq_song_validate(const seq_song_t *s, uint8_t *where)
         const seq_section_t *sec = &s->sections[w];
         if (sec->bars < 1u || sec->bars > SEQ_MAX_BARS) {
             e = SEQ_ERR_BARS;
+            goto out;
+        }
+        if (sec->harmony >= SEQ_HARMONY_MODES || sec->chord_root > 11u || sec->chord_type > CHORD_TYPES) {
+            e = SEQ_ERR_HARMONY;
             goto out;
         }
         if (sec->fill != SEQ_NONE) {
@@ -236,6 +246,11 @@ out:
     return e;
 }
 
+seq_chord_t seq_section_chord(const seq_section_t *sec)
+{
+    return (seq_chord_t){ sec->chord_root, sec->chord_type != 0u ? (uint8_t)(sec->chord_type - 1u) : (uint8_t)CHORD_MAJ7, CHORD_NO_BASS };
+}
+
 const char *seq_err_name(seq_err_t e)
 {
     switch (e) {
@@ -249,6 +264,7 @@ const char *seq_err_name(seq_err_t e)
     case SEQ_ERR_CHAIN:    return "chain";
     case SEQ_ERR_TEMPO:    return "tempo";
     case SEQ_ERR_INIT:     return "INIT";
+    case SEQ_ERR_HARMONY:  return "harmonia";
     }
     return "?";
 }
