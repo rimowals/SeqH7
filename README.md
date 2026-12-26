@@ -532,12 +532,14 @@ którego krok się zaczyna. Za ostatnim krokiem jest wolne miejsce „+”.
 
 - **Wybór:** pierwsze dotknięcie albo strzałki wybierają krok (cyjan). Drugie dotknięcie: przy zatrzymanym PLAY
   zacznie od tego kroku, a w trakcie grania ten krok przyjdzie w następnym momencie zmiany (SWITCH).
-- **START** gra chain od wybranego kroku: przy zatrzymanym od razu, w trakcie grania krok przychodzi jak zwykłe
-  żądanie sekcji. Grający krok jest zielony i pokazuje, które to powtórzenie (`1/2`).
+- **PLAY / STOP w lewym górnym rogu** gra na ekranach SONG chain od wybranego kroku (napis SONG), a na pozostałych ekranach sekcje (napis PLAY). To samo
+  robią spacja, przycisk USER i Start kontrolera. Chain rusza też z paska CHAIN pod tabelą SECTIONS, gdy wybrany jest na nim krok. Podczas grania ten przycisk zatrzymuje;
+  na inny krok przechodzi się drugim dotknięciem kroku, jak zwykłym
+  żądaniem sekcji. Grający krok jest zielony i pokazuje, które to powtórzenie (`1/2`).
 - **Zmiany podczas grania:** chain trzyma się grającego kroku, także gdy wstawisz, usuniesz lub przesuniesz kroki przed nim
   albo użyjesz UNDO. Usunięty grający krok kończy bieżące powtórzenie, a po nim gra ten, który był następny. Nowa sekcja
   grającego kroku wchodzi od następnego powtórzenia.
-- Żądanie sekcji albo fill-in z PLAY, klawiszy lub kontrolera przejmuje granie i kończy chain; START wznawia go.
+- Żądanie sekcji albo fill-in z PLAY, klawiszy lub kontrolera przejmuje granie i kończy chain; STOP i PLAY na ekranie SONG zaczynają go znowu od wybranego kroku.
 - **ADD** wstawia za wybranym krokiem sekcję wybraną na SECTIONS. Insert wstawia kopię wybranego kroku przed nim,
   a Delete usuwa krok. Przytrzymanie kafelka otwiera menu: kopia, usunięcie, przesunięcie wcześniej lub później, ADD.
 - **Pola u góry:**
@@ -558,7 +560,7 @@ Przycisk TRACKS w SONG pokazuje, co gra każda partia w każdym takcie chain. To
   taktu i nazwę sekcji. Pole taktu znaczy, że partia ma tam pattern, a jasne kreski pokazują ćwierci taktu, w których zaczynają
   się nuty. Wyciszona partia jest przygaszona. Grający takt jest zielony, a strona idzie za nim.
 - **Wybór:** dotknięcie taktu wybiera partię i takt (cyan), drugie otwiera jego pattern w PATTERN. Klawisze: strzałki, Enter,
-  Home, End, PgUp, PgDn. CHAIN ma potem wybrany ten sam krok, a START gra od początku tego kroku.
+  Home, End, PgUp, PgDn. CHAIN ma potem wybrany ten sam krok, a PLAY gra od początku tego kroku.
 - **Zakres taktów:** przytrzymaj takt i przesuń palec, użyj Shift + strzałek albo pól FROM i TO.
 - **JOB** otwiera PATTERN / JOB z tym zakresem. Takty utworu są przeliczane na takty patternu, więc zakres musi leżeć w jednym
   kroku; gdy pattern jest krótszy od zakresu albo zakres przechodzi do następnego powtórzenia, JOB dostaje cały pattern.
@@ -582,7 +584,7 @@ partii); METER, SECTIONS i CHORDS są do podglądu (akordy zmienia się w widoku
   `+` `−` = 1 BPM (Shift 10, Ctrl 0,01). **Enkoder:** takt, naciśnięcie, miara, naciśnięcie = zmiana i od razu jej tempo.
 - **Zmiana należy do kroku chain** (powtórzenie, takt sekcji, miara), więc przesuwa się razem z nim, a usunięcie kroku ją usuwa. Gdy krok
   albo sekcja się skróci, zmiany za końcem czekają i wracają po wydłużeniu.
-- **Granie:** START od dalszego kroku zaczyna w tempie, które tam obowiązuje, już w przedtakcie. Fill gra w tempie sprzed niego. Żądanie
+- **Granie:** PLAY od dalszego kroku zaczyna w tempie, które tam obowiązuje, już w przedtakcie. Fill gra w tempie sprzed niego. Żądanie
   sekcji kończy chain, ale tempo zostaje do STOP. Pod tempem w górnej belce jest wtedy `CHAIN` zamiast `INT`.
 - Pokrętło tempa i przeciąganie w górnej belce zmieniają wtedy tempo tylko do następnej zmiany albo do STOP; utwór zostaje bez zmian.
 - Zmiany są w UNDO i w pliku projektu (blok `TEMP`). Starsza wersja programu otworzy taki plik, ale bez nich.
@@ -611,17 +613,17 @@ zmieniają się same, bez klawiatury. Słychać je tylko w sekcjach z włączon�
   lista). Wartość w nawiasie obowiązuje tu z wcześniejszego akordu. „N.C.” na liście ROOT znaczy: bez akordu, patterny grają jak nagrane.
 - **REC, gdy sekwencer stoi:** każdy akord zagrany na klawiaturze trafia w miejsce kursora, a kursor idzie dalej o STEP
   (1 lub 2 miary, 1 lub 2 takty). Klawiatura musi być źródłem akordów: patrz „Ekran INPUTS”.
-- **REC, gdy chain gra** (START): akord trafia w najbliższą miarę. Od pierwszego zagranego akordu do STOP chain nie gra swoich akordów,
+- **REC, gdy chain gra** (PLAY): akord trafia w miarę, od której go słychać, czyli w następną. Od pierwszego zagranego akordu do STOP chain nie gra swoich akordów,
   a te, które miniesz, znikają. Całe nagranie cofa jedno UNDO. REC kończy się też po wyjściu z ekranu.
 - **MENU** (także przytrzymanie taktu): poprzedni i następny akord, „In every such section” (akordy z tego powtórzenia we wszystkich
   powtórzeniach tej samej sekcji), „Delete all chords”.
 - **Klawisze:** strzałki = takt i wiersz, z Shift w bok = miara, Enter = ADD albo lista, Delete, R = REC, Home, End, PgUp, PgDn.
   **Enkoder:** takt, naciśnięcie = wybór, drugie = ADD albo lista; miarę wybiera się polem BEAT.
-- **Granie:** START od dalszego kroku zaczyna od akordu, który tam obowiązuje. Akord zagrany z klawiatury bez REC trwa do następnego
+- **Granie:** PLAY od dalszego kroku zaczyna od akordu, który tam obowiązuje. Akord zagrany z klawiatury bez REC trwa do następnego
   akordu utworu. Przed pierwszym akordem utworu i poza chain liczy się tylko klawiatura.
 - Akordy należą do kroku chain, tak jak zmiany tempa: przesuwają się i znikają razem z nim. Są w UNDO i w pliku projektu (blok `CHRD`);
   starsza wersja programu otworzy taki plik, ale bez nich.
-- **Granie:** komunikaty wychodzą w swojej mierze, przed nutami. START od dalszego kroku ustawia najpierw to, co tam obowiązuje. Na początku
+- **Granie:** komunikaty wychodzą w swojej mierze, przed nutami. PLAY od dalszego kroku ustawia najpierw to, co tam obowiązuje. Na początku
   pętli i po STOP wracają wartości z PARTS / INIT, ale tylko te, które są tam ustawione: gdy partia ma „—”, instrument zostaje przy ostatniej zmianie.
 - Edycja przy zatrzymanym utworze niczego nie wysyła; podczas grania słychać od razu zmianę, która właśnie obowiązuje.
 - Duża zmiana brzmienia (bank, program i cztery poziomy) zajmuje na DIN około 6 ms na partię, więc zmiany wielu partii lepiej rozłożyć na kilka miar.
@@ -679,7 +681,7 @@ drugie dotknięcie pliku, LOOK IN albo Enter otwiera ekran IMPORT. BACK (Esc) wr
 - **SPLIT**: podział na sekcje. „auto” bierze znaczniki (markers) z pliku, a gdy ich nie ma albo się nie nadają, najkrótszy podział od 8 taktów,
   który mieści się w 64 sekcjach. Takie same fragmenty stają się jedną sekcją z powtórzeniami w CHAIN.
 - TEMPO, METER, BARS, SECTIONS i NOTES tylko pokazują. Dolna linia mówi, dlaczego importu nie da się zrobić (czerwona) albo na co uważać.
-- **IMPORT** zakłada nowy projekt z nazwą pliku i pokazuje CHAIN; START gra cały utwór. Gdy coś gra albo są niezapisane zmiany,
+- **IMPORT** zakłada nowy projekt z nazwą pliku i pokazuje CHAIN; PLAY gra cały utwór. Gdy coś gra albo są niezapisane zmiany,
   najpierw pyta. Plik projektu powstaje dopiero po SAVE.
 
 Ograniczenia: utwór ma jedno metrum, więc przy zmianach metrum nuty zostają na swoich miejscach, ale takty liczą się według pierwszego.
@@ -691,7 +693,7 @@ Style (`.sty`, także `.prs`, `.sst`, `.pcs`, `.bcs`, `.fps`; formaty SFF1 i SFF
 pliku MIDI, tylko SPLIT nie działa, bo podział jest w stylu.
 
 - **Sekcje**: Main, Intro, Ending i Fill In. „Fill In AA” staje się fillem sekcji „Main A” itd.; pozostałe filly (np. „Fill In BA”)
-  są osobnymi sekcjami. CHAIN jest pusty, START gra „Main A”.
+  są osobnymi sekcjami. CHAIN jest pusty, PLAY na ekranie PLAY albo SECTIONS gra „Main A”.
 - **Partie**: po jednej na kanał stylu, z nazwą tego, co grają (Rhythm 1, Rhythm 2, Bass, Chord 1, Chord 2, Pad, Phrase 1, Phrase 2).
   Styl może mieć osobne wersje partii dla różnych akordów: są to wtedy osobne partie i każda odzywa się tylko pod swoimi akordami.
 - **Reguły harmonii** pochodzą z bloku CASM: akord źródłowy, sposób zmiany nut, najwyższy akord, zakres klawiszy i co robić z nutą, która
@@ -740,7 +742,7 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | PATTERN, LIST: ▲ ▼ PAGE, − + | strona w górę / w dół; zmiana aktywnego pola | pierwsze / ostatnie zdarzenie |
 | SONG: krok | wybór, drugie dotknięcie = chain gra od niego | wybór i menu |
 | SONG: przesunięcie palcem po krokach | w górę / w dół = rząd | – |
-| SONG: START, ADD | chain od wybranego kroku; dodaj sekcję z SECTIONS | – |
+| SONG: PLAY / STOP w rogu, ADD | chain od wybranego kroku; dodaj sekcję z SECTIONS | – |
 | TRACKS: takt | wybór, drugie dotknięcie = PATTERN | i przesunięcie: zakres taktów |
 | TRACKS: przesunięcie palcem | w bok = strona taktów, w górę / w dół = bank partii | – |
 | CONTROL: takt | wybór, drugie dotknięcie = zmiana tempa albo INIT | wybór i menu |
@@ -891,7 +893,9 @@ być **źródłem harmonii**: jego klawisze wybierają wtedy akord, za którym i
 
 Akord zostaje po puszczeniu klawiszy, aż przyjdzie następny. Zmienia się od razu, także w środku nuty. Jest szukany 8 ms po ostatnim
 naciśniętym klawiszu, bo palce nigdy nie trafiają równocześnie; puszczane klawisze liczą się tylko tuż po naciśnięciu innych (akordy
-łączone). Nazwa akordu jest na górnej belce, na PLAY też dużą czcionką, a na INPUTS na dole. Otwarcie projektu albo wyłączenie
+łączone). Podczas grania nowy akord
+wchodzi dokładnie na najbliższej mierze: po wszystkich note off, przed nowymi nutami; do tego czasu jego nazwa na belce jest bursztynowa. Akord zagrany
+chwilę po mierze czeka więc do następnej. Nazwa akordu jest na górnej belce, na PLAY też dużą czcionką, a na INPUTS na dole. Otwarcie projektu albo wyłączenie
 wszystkich źródeł kasuje akord. Za akordem idą tylko sekcje z włączoną harmonią i partie z regułą: patrz „Ekran HARMONY”.
 
 Ustawienia są w `inputs.txt` na karcie, wspólne dla projektów. Urządzenie rozpoznawane jest jak w DEVICES; odłączone zostaje na liście,

@@ -233,8 +233,8 @@ bool song_start(void)
     if (count() == 0u) { app_say("CHAIN is empty: choose a section in SECTIONS, then ADD"); return false; }
     uint8_t k = sel < count() ? sel : 0u;
     seq_engine_chain(k);
-    if (seq_engine_running()) { app_say("CHAIN: step %u %s comes next", k + 1u, step_name(k)); return false; }
-    return true;
+    app_say(seq_engine_running() ? "CHAIN: step %u %s comes next" : "Play: CHAIN from step %u %s", k + 1u, step_name(k));
+    return !seq_engine_running();
 }
 
 static void edited(uint8_t now)

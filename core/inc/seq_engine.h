@@ -228,6 +228,7 @@ int      seq_engine_picked(void);
  * stays in its source chord. */
 void     seq_engine_set_chord(const seq_chord_t *c);
 bool     seq_engine_chord(seq_chord_t *c);          /* false = none */
+bool     seq_engine_chord_waits(void);              /* that one is not used yet: while it plays it changes on a beat */
 void     seq_engine_release_input(void);            /* note-offs for all keys held, e.g. the keyboard is gone */
 bool     seq_engine_key_held(uint8_t note);
 uint32_t seq_engine_input_count(void);              /* messages so far, for the display */

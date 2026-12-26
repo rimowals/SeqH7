@@ -30,7 +30,7 @@ int  song_play_bar(void);                       /* the bar that plays, -1 = the 
 
 void song_pick(int tile);                       /* only choose */
 
-bool song_start(void);                          /* START; true: start playing */
+bool song_start(void);                          /* the chain from the chosen step; true: start playing */
 void song_add(void);                            /* ADD: the section chosen in SECTIONS after the chosen step */
 void song_insert(void);                         /* a copy of the chosen step before it */
 void song_delete(void);
