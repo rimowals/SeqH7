@@ -29,6 +29,8 @@
 #include "tracks.h"
 #include "control.h"
 #include "encoder.h"
+#include "splash.h"
+#include "version.h"
 #include "song_edit.h"
 
 #define BAR (4u * SEQ_PPQN)
@@ -2851,6 +2853,68 @@ static void test_devices_screen(void)
     storage_remove("devices.txt"); storage_remove("Bossa 01.sq7"); storage_remove("Bossa 01.bak");
 }
 
+/* ---- the picture at start, SYSTEM / INFO ---- */
+
+void board_info(board_info_t *i)
+{
+    i->board = "STM32H7S78-DK"; i->cpu = "STM32H7S7"; i->cpu_mhz = 600; i->usb_devices = 3; i->usb_mv = 5080;
+}
+
+static uint16_t splash_picture[BOARD_FB_W * BOARD_FB_H];
+static bool splash_on(void) { return diff(front, splash_picture) < 0; }
+
+static void test_splash(void)
+{
+    int arg;
+    memset(splash_picture, 0x55, sizeof splash_picture);
+    splash_draw(splash_picture);
+    uint32_t white = 0, unset = 0;
+    for (int i = 0; i < 800 * 480; i++) { white += splash_picture[i] == 0xFFFF; unset += splash_picture[i] == 0x5555; }
+    CHECK(unset == 0 && white > 20000 && splash_picture[0] == SPLASH_BG && splash_picture[800 * 480 - 1] == SPLASH_BG, "the picture fills the screen: %u white, %u not drawn", white, unset);
+
+    /* it is there before the project is, stays 2.5 s and the message comes after it */
+    card_state = STORAGE_NO_CARD; n_fingers = 0;
+    app_splash(); CHECK(splash_on(), "shown at once"); save("splash", front);
+    app_init_song(mock_song(10)); app_say("Opened: test");
+    run(2400); CHECK(splash_on(), "still there"); CHECK(seq_engine_running(), "the music does not wait");
+    run(200); CHECK(!splash_on(), "gone"); SAYS("Opened: test"); check_screen("after_splash");
+    run(1700); SAYS("Opened: test");
+    /* the display is not ready at first */
+    fb_busy = true; app_splash(); fb_busy = false; poll(10); CHECK(splash_on(), "shown later");
+    /* a finger ends it and does nothing else */
+    bool plays = seq_engine_running();
+    down(0, 40, 20); poll(10); CHECK(!splash_on() && seq_engine_running() == plays, "a finger ends it");
+    poll(700); up(); poll(10); CHECK(seq_engine_running() == plays, "and is not a tap");
+    tap(40, 20); run(20); CHECK(seq_engine_running() != plays, "the next one is");
+    /* so do the button of the encoder and its turning */
+    app_splash(); enc_down = true; poll(10); poll(700); enc_down = false; poll(10);
+    CHECK(!splash_on() && ui_hit(100, 210, &arg) == UI_PART, "the encoder ends it, no menu");
+    /* a key that plays does its work, one for a screen does not */
+    app_splash(); plays = seq_engine_running(); key(0x2C, 0); run(20); CHECK(!splash_on() && seq_engine_running() != plays, "Space");
+    uint16_t t = app_tempo(); app_splash(); key(0x52, 0); poll(10); CHECK(!splash_on() && app_tempo() == t, "Up");
+    button = true; plays = seq_engine_running(); app_splash(); run(60); button = false; run(60);
+    CHECK(!splash_on() && seq_engine_running() != plays, "USER");
+}
+
+static void test_info_screen(void)
+{
+    int arg;
+    card_state = STORAGE_READY; n_fingers = 0;
+    app_init_song(mock_song(10)); run(20);
+    CHECK(strlen(version_built()) == 16 && version_built()[4] == '-' && version_built()[13] == ':' && !memcmp(version_built(), "20", 2), "built %s", version_built());
+    tap(488, 450); tap(750, 380); check_screen("info");
+    CHECK(ui_hit(750, 380, &arg) == UI_VIEW && arg == 5 && ui_hit(100, 130, &arg) == UI_NONE && ui_hit(500, 380, &arg) == UI_NONE, "the zones");
+    /* the clock goes on, only its cell is drawn */
+    ui_invalidate(); poll(1000); poll(1000); poll(1000); max_px = 0; poll(1000); poll(10); CHECK(max_px > 0 && max_px < 60000, "%u pixels a second", max_px);
+    uint16_t t = app_tempo(); key(0x52, 0); key(0x28, 0); key(0x4C, 0); poll(10);
+    CHECK(app_tempo() == t && ui_hit(750, 380, &arg) == UI_VIEW && ui_hit(100, 130, &arg) == UI_NONE, "arrows, Enter, Delete: nothing");
+    key(0x29, 0); poll(10); CHECK(ui_hit(100, 130, &arg) == UI_FILE, "Esc: FILES");
+    tap(750, 380); tap(750, 280); CHECK(ui_hit(48, 130, &arg) == UI_MAP, "to another view");
+    tap(750, 380); tap(48, 450); CHECK(ui_hit(100, 210, &arg) == UI_PART, "PLAY");
+    app_audio_status(false); card_state = STORAGE_NO_CARD; poll(300);
+    tap(488, 450); tap(750, 380); check_screen("info_errors"); app_audio_status(true);
+}
+
 int main(int argc, char **argv)
 {
     if (argc == 3 && strcmp(argv[1], "--bmp") == 0) bmp_dir = argv[2];
@@ -2881,6 +2945,8 @@ int main(int argc, char **argv)
     test_mapping_screen();
     test_usb_out();
     test_devices_screen();
+    test_splash();
+    test_info_screen();
     card_state = STORAGE_NO_CARD;
     app_init();                             /* the built-in demo */
     run(500);

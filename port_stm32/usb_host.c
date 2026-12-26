@@ -597,6 +597,9 @@ void tuh_umount_cb(uint8_t daddr)
     if (dev_count) dev_count--;
 }
 
+uint8_t  usb_host_devices(void) { return dev_count; }
+uint16_t usb_host_mv(void)      { return usbc.mv; }
+
 /* ---- HID keyboard (boot protocol) ---------------------------------------- */
 
 #define KBD_SLOTS CFG_TUH_HID

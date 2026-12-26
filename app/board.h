@@ -27,6 +27,15 @@ int       board_encoder(bool *pressed);
  * device that devices_attach() announced under this number; -1 = to nobody. */
 void      board_midi_out(uint8_t port, int device, uint8_t cable);
 
+/* What the program runs on, for SYSTEM / INFO. */
+typedef struct {
+    const char *board, *cpu;
+    uint16_t    cpu_mhz;            /* 0 = not known */
+    int16_t     usb_devices;        /* without hubs, -1 = no USB host */
+    uint16_t    usb_mv;             /* the 5 V of the USB socket, 0 = not measured */
+} board_info_t;
+void      board_info(board_info_t *info);
+
 /* RGB565 frame buffer BOARD_FB_W x BOARD_FB_H to draw into, or NULL when there
  * is no display or the previous frame is not shown yet (try again later).
  * Every buffer keeps what was drawn into it: only changes are redrawn. */

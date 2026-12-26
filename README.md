@@ -14,7 +14,7 @@ SeqH7/
                  project.c (format pliku projektu .sq7), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
                  app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); gfx.c = prostokąty i tekst;
-                 devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; typing.c = wpisywanie nazw; usb_in.c / usb_out.c = pakiety USB-MIDI;
+                 devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; typing.c = wpisywanie nazw; splash.c = ekran startowy (splash_data.c z tools/splash2c.c); version.h = numer wersji; usb_in.c / usb_out.c = pakiety USB-MIDI;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain) i MIDI IN, board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
@@ -29,7 +29,7 @@ SeqH7/
   test/          host_test.c – testy rdzenia na PC, ui_test.c – testy ekranu i sterowania bez okna
   sim/           symulator płytki na Windows: ten sam core/ + app/, okno zamiast HAL
   instruments/   definicje urządzeń w formacie Cakewalk/SONAR (.ins)
-  tools/         ins_dump – podgląd, co SeqH7 rozumie z pliku .ins; fontgen – generator czcionek; ins2c.ps1 – wbudowuje listy z instruments/ w program
+  tools/         ins_dump – podgląd, co SeqH7 rozumie z pliku .ins; fontgen – generator czcionek; ins2c.ps1 – wbudowuje listy z instruments/ w program; splash2c.c – pakuje grafikę startową
   Othernfo/ux-claude/  projekt UX: opis ekranów (SeqH7-UX.md) i makiety
   fw/            projekt STM32CubeMX/CubeIDE: SeqH7.ioc, Boot, Appli, ExtMemLoader (z szablonu ST Template_XIP)
   backup/        lokalne kopie robocze (poza gitem, w .gitignore)
@@ -520,6 +520,25 @@ partii); METER i SECTIONS są do podglądu, a CHORDS: „Coming soon”. Ścież
 - Duża zmiana brzmienia (bank, program i cztery poziomy) zajmuje na DIN około 6 ms na partię, więc zmiany wielu partii lepiej rozłożyć na kilka miar.
 - W pliku projektu jest to blok `INIT`. Starsza wersja programu otworzy taki plik, ale bez tych zmian.
 
+### Ekran startowy i numer wersji
+
+Po włączeniu przez 2,5 s widać grafikę z numerem wersji. Projekt z karty wczytuje się w tym czasie, a wbudowane demo gra od razu.
+Palec, enkoder, przycisk USER albo komenda z klawiatury lub kontrolera zamyka grafikę wcześniej; START, sekcje i mute przy tym działają,
+a dotknięcie i enkoder tylko ją zamykają. Komunikat ze startu („Opened: …”) pojawia się dopiero po niej.
+
+- **Numer wersji** jest w jednym miejscu: `SEQH7_VERSION` w `app/version.h`. Zmieniaj go przy każdej wydawanej wersji.
+- **Data kompilacji** (ekran INFO) zmienia się przy każdym budowaniu w CubeIDE: krok „pre-build” usuwa `version.o`. W symulatorze zmienia się
+  tylko wtedy, gdy kompiluje się `app/version.c`.
+- **Zmiana grafiki:** BMP 800×480, 24 bity, biała na jednolitym ciemnym tle, puste linie 430–470 (tam jest numer wersji), potem
+  `splash2c obraz.bmp app/splash_data.c` (program z `tools/splash2c.c`). Zostaje sama jasność w 16 poziomach, około 35 KB we flashu.
+
+### Ekran INFO (zakładka SYSTEM)
+
+Wersja i data kompilacji, a pod nimi: płytka, procesor, zajęta pamięć zewnętrzna, wyświetlacz i dotyk, wolne miejsce na karcie, czas od
+włączenia; po prawej projekt, wielkość utworu, liczba odebranych komunikatów MIDI, bajty MIDI zgubione na wyjściach, urządzenia USB
+(bez hubów) z napięciem 5 V na CN18 i stan wyjścia słuchawkowego. Czerwone = błąd. Ekran tylko pokazuje; Esc albo BACK wraca do FILES.
+INFO zajęło miejsce planowanego widoku DISPLAY.
+
 ### Ekran FILES (zakładka SYSTEM) i karta SD
 
 Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7`, po jednym pliku `.sq7`. Plik zawiera sekcje,
@@ -532,7 +551,7 @@ patterny, partie (port, kanał, INIT, transpozycja, mute), metrum, tempo, tryb z
 - **NEW** (też MENU na PLAY i FILES → „New empty project”) zakłada pusty projekt: 8 partii (Drums na kanale 10, pozostałe na 2–8),
   jedna sekcja 4 takty, 4/4, 120 BPM, bez patternów. Gdy utwór gra albo są niezapisane zmiany, najpierw pyta. Plik „New project”
   powstaje dopiero po SAVE i nigdy nie zastępuje innego. Działa też bez karty.
-- IMPORT, EXPORT, RENAME, COPY i pozostałe widoki poza MAPPING: „Coming soon”.
+- IMPORT, EXPORT, RENAME, COPY oraz widoki METRONOME i MIDI/SYNC: „Coming soon”.
 
 Po włączeniu otwiera się ostatnio używany projekt i czeka na start. Bez karty gra wbudowane demo.
 Wyjęcie karty nie przerywa grania. Nowa wersja powstaje obok starej (`.tmp`), jest odczytywana do sprawdzenia i dopiero

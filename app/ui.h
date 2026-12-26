@@ -19,7 +19,7 @@
 #define UI_SECTION_ROWS_BAR 4       /* the same with the bar CHAIN under it */
 #define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO } ui_screen_t;
 
 #define UI_CHAIN_TILES 40           /* SONG / CHAIN: 5 rows of 8 steps */
 
@@ -130,6 +130,9 @@ typedef struct {
     uint32_t      pat_punch_from, pat_punch_to;         /* ticks REC takes; to 0 = all of the pattern */
     int           pat_selected;     /* notes chosen at once in ROLL, 0 = none */
     const uint32_t *pat_marked;     /* bit per event of pat_clip: chosen */
+    uint32_t      memory_kb;        /* INFO: external memory in use, 0 = none */
+    uint32_t      seconds;          /* since start */
+    uint32_t      dropped;          /* MIDI bytes lost */
     bool          pat_box;          /* a frame is drawn with a finger, from x0 y0 to x1 y1 */
     int           pat_box_x0, pat_box_y0, pat_box_x1, pat_box_y1;
     int           pat_top;          /* note of the upper row */
