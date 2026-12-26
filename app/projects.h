@@ -37,6 +37,11 @@ const char *projects_save(const char *name, const seq_song_t *song, const projec
  * NULL and *error. The song played before stays valid until projects_use(). */
 const seq_song_t *projects_load(const char *name, project_settings_t *set, const char **error);
 
+/* For import.c: the memory projects_load() reads into, and a buffer for a whole file. Both only
+ * until the next call of something else here. */
+project_pool_t *projects_spare(void);
+uint8_t *projects_buffer(size_t *size);
+
 /* A project with nothing in it: 8 parts (Drums on channel 10), a section of 4 bars, 4/4,
  * no patterns. Not on the card yet; the settings but the metronome are the usual ones. */
 const seq_song_t *projects_empty(project_settings_t *set);

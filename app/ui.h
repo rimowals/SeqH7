@@ -19,7 +19,7 @@
 #define UI_SECTION_ROWS_BAR 4       /* the same with the bar CHAIN under it */
 #define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT } ui_screen_t;
 
 #define UI_CHAIN_TILES 40           /* SONG / CHAIN: 5 rows of 8 steps */
 
@@ -130,6 +130,7 @@ typedef struct {
     uint32_t      pat_punch_from, pat_punch_to;         /* ticks REC takes; to 0 = all of the pattern */
     int           pat_selected;     /* notes chosen at once in ROLL, 0 = none */
     const uint32_t *pat_marked;     /* bit per event of pat_clip: chosen */
+    bool          midi;             /* FILES shows the MIDI files */
     uint32_t      memory_kb;        /* INFO: external memory in use, 0 = none */
     uint32_t      seconds;          /* since start */
     uint32_t      dropped;          /* MIDI bytes lost */
@@ -227,6 +228,8 @@ typedef enum {
     UI_FILE,                        /* arg: row 0..5 of the page */
     UI_FILE_PAGE,
     UI_FILE_ACTION,                 /* arg: ui_file_action_t */
+    UI_IMPORT_PART,                 /* arg: part of the MIDI file 0..31 */
+    UI_IMPORT_OP,                   /* arg: 0 IMPORT, 1 all parts, 2 none, 3 back to the files */
     UI_VIEW,                        /* arg: 0..5, view of the SYSTEM tab */
     UI_MAP,                         /* arg: function 0..MAPPING_COUNT-1 */
     UI_MAP_ACTION,                  /* arg: 0 LEARN, 1 CLEAR, 2 CLEAR ALL */

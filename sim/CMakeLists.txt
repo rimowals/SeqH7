@@ -14,10 +14,12 @@ set(SHARED_SRC
     ${ROOT}/core/src/ins.c
     ${ROOT}/core/src/project.c
     ${ROOT}/core/src/song_edit.c
+    ${ROOT}/core/src/smf.c
     ${ROOT}/core/src/clip_job.c
     ${ROOT}/core/src/seq_record.c
     ${ROOT}/core/src/midi_in.c
     ${ROOT}/app/projects.c
+    ${ROOT}/app/import.c
     ${ROOT}/app/app.c
     ${ROOT}/app/sections.c
     ${ROOT}/app/parts.c

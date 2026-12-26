@@ -209,6 +209,9 @@ const seq_song_t *projects_empty(project_settings_t *set)
     return &song;
 }
 
+project_pool_t *projects_spare(void) { return &mem->pool[loaded]; }
+uint8_t *projects_buffer(size_t *size) { *size = sizeof mem->file; return mem->file; }
+
 void projects_use(void) { loaded ^= 1u; }
 
 bool projects_delete(const char *name)
