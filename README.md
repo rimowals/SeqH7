@@ -647,7 +647,7 @@ zmieniają się same, bez klawiatury. Słychać je tylko w sekcjach z włączon�
   lista). Wartość w nawiasie obowiązuje tu z wcześniejszego akordu. „N.C.” na liście ROOT znaczy: bez akordu, patterny grają jak nagrane.
 - **REC, gdy sekwencer stoi:** każdy akord zagrany na klawiaturze trafia w miejsce kursora, a kursor idzie dalej o STEP
   (1 lub 2 miary, 1 lub 2 takty). Klawiatura musi być źródłem akordów: patrz „Ekran INPUTS”.
-- **REC, gdy chain gra** (PLAY): akord trafia w miarę, od której go słychać, czyli w następną. Od pierwszego zagranego akordu do STOP chain nie gra swoich akordów,
+- **REC, gdy chain gra** (PLAY): akord trafia w miarę, od której go słychać: w następną, a zagrany do 100 ms po mierze w tę miarę. Od pierwszego zagranego akordu do STOP chain nie gra swoich akordów,
   a te, które miniesz, znikają. Całe nagranie cofa jedno UNDO. REC kończy się też po wyjściu z ekranu.
 - **MENU** (także przytrzymanie taktu): poprzedni i następny akord, „In every such section” (akordy z tego powtórzenia we wszystkich
   powtórzeniach tej samej sekcji), „Delete all chords”.
@@ -933,7 +933,8 @@ Akord zostaje po puszczeniu klawiszy, aż przyjdzie następny. Zmienia się od r
 naciśniętym klawiszu, bo palce nigdy nie trafiają równocześnie; puszczane klawisze liczą się tylko tuż po naciśnięciu innych (akordy
 łączone). Podczas grania nowy akord
 wchodzi dokładnie na najbliższej mierze: po wszystkich note off, przed nowymi nutami; do tego czasu jego nazwa na belce jest bursztynowa. Akord zagrany
-chwilę po mierze czeka więc do następnej. Nazwa akordu jest na górnej belce, na PLAY też dużą czcionką, a na INPUTS na dole. Otwarcie projektu albo wyłączenie
+do 100 ms po mierze (w szybkim tempie najwyżej ćwierć miary) liczy się jeszcze do niej: wchodzi od razu, a nuty, które zaczęły się na tej mierze
+i jeszcze brzmią, grają od nowa w nowym akordzie. Późniejszy czeka do następnej miary. Nazwa akordu jest na górnej belce, na PLAY też dużą czcionką, a na INPUTS na dole. Otwarcie projektu albo wyłączenie
 wszystkich źródeł kasuje akord. Za akordem idą tylko sekcje z włączoną harmonią i partie z regułą: patrz „Ekran HARMONY”.
 
 Ustawienia są w `inputs.txt` na karcie, wspólne dla projektów. Urządzenie rozpoznawane jest jak w DEVICES; odłączone zostaje na liście,

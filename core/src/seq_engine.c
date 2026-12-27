@@ -88,6 +88,7 @@ static volatile uint8_t  chord_head, chord_tail;
 #define CHORD_ON_US   8000u             /* no key has moved for so long */
 #define CHORD_OFF_US  40000u
 #define CHORD_BIND_US 300000u           /* so long after a key pressed those let go count */
+#define CHORD_LATE_US (100000u + CHORD_ON_US)   /* found so long after a beat it still belongs to it */
 static volatile uint32_t finger_set[SEQ_DEVICES];       /* bit 0 chords, 1 plays, then method, low, high; a byte each */
 typedef struct {
     uint32_t     set;                   /* as it is used now */
@@ -423,14 +424,24 @@ static void play_chord_note(uint8_t p, const seq_rule_t *rule, const seq_chord_t
     o->from = *from;
 }
 
+/* Nobody plays exactly on the beat: ticks from the beat that a chord found now belongs to, 0 = on it; -1 = too
+ * late, it waits for the next one. */
+static int32_t chord_late(void)
+{
+    uint32_t beat_len = (4u * SEQ_PPQN) / song->meter_den, late = sec_pos % beat_len;
+    return late <= beat_len / 4u && late * tick_us <= CHORD_LATE_US ? (int32_t)late : -1;
+}
+
 /* Another chord: what sounds goes with it. While it plays the change waits for a beat: it comes after the
- * note-offs of that tick and before its new notes. */
+ * note-offs of that tick and before its new notes. When it is a little late the notes of this beat start again. */
 static void take_chord(void)
 {
     static pending_off_t again[SEQ_MAX_PENDING_OFFS];
     uint32_t c = req_chord;
     uint16_t n = 0u;
-    if (c == chord_now || (running && sec_pos % ((4u * SEQ_PPQN) / song->meter_den) != 0u)) return;
+    if (c == chord_now) return;
+    int32_t late = running ? chord_late() : 0;
+    if (late < 0) return;
     chord_now = c;
     if (c == 0u) return;                                        /* what sounds ends as it is */
     chord = (seq_chord_t){ (uint8_t)(c >> 16 & 0xFFu), (uint8_t)(c >> 8), (uint8_t)c };
@@ -438,8 +449,11 @@ static void take_chord(void)
         pending_off_t *o = &offs[i];
         if (!o->active || !o->follows || o->part >= song->part_count) continue;
         if (!harm_plays(&o->rule, &chord)) { send_note_off(o); continue; }
-        if (o->rule.rule == HARM_OFF || o->rule.held == HARM_HELD_STAYS) continue;
-        if (o->rule.held == HARM_HELD_STOP) { send_note_off(o); continue; }
+        if (o->rule.rule == HARM_OFF) continue;
+        if (late == 0 || pos - o->born > (uint32_t)late) {      /* held from before the beat */
+            if (o->rule.held == HARM_HELD_STAYS) continue;
+            if (o->rule.held == HARM_HELD_STOP) { send_note_off(o); continue; }
+        }
         if (harm_note(&o->rule, &o->from, &chord, o->src) + song->parts[o->part].transpose == o->note) continue;
         if (o->due - pos < SEQ_PPQN / 16u) { send_note_off(o); continue; }      /* it is over anyway */
         again[n++] = *o;
@@ -772,7 +786,8 @@ static void keep_chord(const seq_chord_t *c)
     q->chain = chain_on && !chain_gone && !in_fill && ((running && chain_started) || counting);
     q->step = chain_step;
     q->pass = chain_pass;
-    q->pos = counting ? 0u : sec_pos;
+    int32_t late = running ? chord_late() : 0;
+    q->pos = counting ? 0u : late > 0 ? sec_pos - (uint32_t)late : sec_pos;     /* the beat it is heard from */
     if (q->chain) chord_mine = true;
     chord_head = next;
 }

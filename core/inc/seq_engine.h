@@ -203,7 +203,7 @@ typedef struct {
     seq_chord_t chord;
     bool     chain;         /* the chain plays (or counts in): the place is */
     uint8_t  step, pass;
-    uint32_t pos;           /* ticks from the beginning of the section */
+    uint32_t pos;           /* ticks from the beginning of the section; a little after a beat = on it */
 } seq_chord_played_t;
 void     seq_engine_record_chords(bool on);
 bool     seq_engine_chord_played(seq_chord_played_t *c);        /* false = no more */
@@ -228,7 +228,7 @@ int      seq_engine_picked(void);
  * stays in its source chord. */
 void     seq_engine_set_chord(const seq_chord_t *c);
 bool     seq_engine_chord(seq_chord_t *c);          /* false = none */
-bool     seq_engine_chord_waits(void);              /* that one is not used yet: while it plays it changes on a beat */
+bool     seq_engine_chord_waits(void);              /* that one is not used yet: while it plays it changes on a beat or up to 0.1 s after it */
 void     seq_engine_release_input(void);            /* note-offs for all keys held, e.g. the keyboard is gone */
 bool     seq_engine_key_held(uint8_t note);
 uint32_t seq_engine_input_count(void);              /* messages so far, for the display */

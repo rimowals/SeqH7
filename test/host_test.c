@@ -1989,8 +1989,8 @@ static void test_harmony(void)
 
     /* F before the bar, then Am7 in the middle of it: the notes that change start again */
     seq_engine_set_chord(&f); CHECK(seq_engine_chord(&c) && c.root == 5, "F");
-    run(2 * SEQ_PPQN + 10); HEARD("+60 +64 +65 +69 ", 0);
-    seq_engine_set_chord(&am); run(SEQ_PPQN - 10); HEARD("", 0); CHECK(seq_engine_chord_waits() && seq_engine_chord(&c) && c.root == 9, "it waits for the beat");
+    run(2 * SEQ_PPQN + 130); HEARD("+60 +64 +65 +69 ", 0);
+    seq_engine_set_chord(&am); run(SEQ_PPQN - 130); HEARD("", 0); CHECK(seq_engine_chord_waits() && seq_engine_chord(&c) && c.root == 9, "it waits for the beat");
     run(1); HEARD("-65 +67 ", 0); CHECK(!seq_engine_chord_waits(), "on the beat");
     run(SEQ_PPQN - 1); HEARD("-60 -64 -67 -69 ", 0);
     run(1); HEARD("+60 +64 +67 +69 ", 0);
@@ -2004,15 +2004,36 @@ static void test_harmony(void)
     int a, b, d; stop(); parse(0, &a, &b, &d); CHECK(count_on(9, 0, BAR, 38) == 1, "drums");
 
     /* held notes that stop or stay */
-    g.parts[0].harm.held = HARM_HELD_STOP; reset(&g); (void)heard_on(0); seq_engine_request_start(); seq_engine_set_chord(&f); run(100); (void)heard_on(0);
+    g.parts[0].harm.held = HARM_HELD_STOP; reset(&g); (void)heard_on(0); seq_engine_request_start(); seq_engine_set_chord(&f); run(150); (void)heard_on(0);
     seq_engine_set_chord(&am); to_beat(); HEARD("-60 -64 -65 -69 ", 0); stop();
-    g.parts[0].harm.held = HARM_HELD_STAYS; reset(&g); (void)heard_on(0); seq_engine_request_start(); seq_engine_set_chord(&f); run(100); (void)heard_on(0);
+    g.parts[0].harm.held = HARM_HELD_STAYS; reset(&g); (void)heard_on(0); seq_engine_request_start(); seq_engine_set_chord(&f); run(150); (void)heard_on(0);
     seq_engine_set_chord(&am); to_beat(); HEARD("", 0); stop(); HEARD("-60 -64 -65 -69 ", 0);
     g.parts[0].harm.held = HARM_HELD_AGAIN;
 
     /* the first chord comes in the middle of a note */
-    reset(&g); (void)heard_on(0); seq_engine_request_start(); run(100); HEARD("+60 +64 +67 +71 ", 0);
+    reset(&g); (void)heard_on(0); seq_engine_request_start(); run(150); HEARD("+60 +64 +67 +71 ", 0);
     seq_engine_set_chord(&f); to_beat(); HEARD("-67 -71 +65 +69 ", 0); stop();
+
+    /* a little after the beat: at once, and the notes of this beat are played again also when held ones stop or stay */
+    for (uint8_t held = HARM_HELD_AGAIN; held <= HARM_HELD_STAYS; held++) {
+        g.parts[0].harm.held = held;
+        reset(&g); (void)heard_on(0); seq_engine_request_start(); run(60); HEARD("+60 +64 +67 +71 ", 0);
+        seq_engine_set_chord(&f); run(1); CHECK(!seq_engine_chord_waits(), "not late"); HEARD("-67 -71 +65 +69 ", 0);
+        /* the same after a later beat: the chord is held from before */
+        run(SEQ_PPQN); seq_engine_set_chord(&am); run(1); CHECK(!seq_engine_chord_waits(), "beat 2");
+        HEARD(held == HARM_HELD_AGAIN ? "-65 +67 " : held == HARM_HELD_STOP ? "-60 -64 -65 -69 " : "", 0);
+        stop(); (void)heard_on(0);
+    }
+    g.parts[0].harm.held = HARM_HELD_AGAIN;
+    reset(&g); (void)heard_on(1); seq_engine_request_start(); run(50); HEARD("+36 ", 1); seq_engine_set_chord(&f); run(1); HEARD("-36 +41 ", 1); stop();
+    /* not longer than 0.1 s, and a quarter of a beat when it is fast */
+    for (int fast = 0; fast < 2; fast++) {
+        reset(&g); seq_engine_set_tempo(fast ? 24000 : 6000); seq_engine_request_start();
+        run(fast ? 119 : 50); seq_engine_set_chord(&f); run(1); CHECK(!seq_engine_chord_waits(), "in time");
+        run(fast ? 1 : 60); seq_engine_set_chord(&am); run(1); CHECK(seq_engine_chord_waits(), "too late"); to_beat(); CHECK(!seq_engine_chord_waits(), "the next beat");
+        stop();
+    }
+    seq_engine_set_tempo(12000); (void)heard_on(0);
 
     /* notes a little longer than their beat end with the old chord, before the new notes */
     static const seq_event_t lg[2] = { { 0, SEQ_PPQN + 20, 0x90, 67, 90 }, { SEQ_PPQN, SEQ_PPQN, 0x90, 67, 90 } };
@@ -2026,7 +2047,7 @@ static void test_harmony(void)
     static seq_rule_t own[1];
     memset(own, 0, sizeof own); own[0].rule = HARM_ROOT; own[0].high_root = 12; own[0].skip = 1u << CHORD_MIN7; own[0].from_root = 9; own[0].from_type = CHORD_MIN7 + 1;
     g.rules = own; g.rule_count = 1; sec[0].rule[0] = 1;
-    reset(&g); (void)heard_on(0); seq_engine_set_chord(&f); seq_engine_request_start(); run(100); HEARD("+56 +60 +63 +67 ", 0);
+    reset(&g); (void)heard_on(0); seq_engine_set_chord(&f); seq_engine_request_start(); run(150); HEARD("+56 +60 +63 +67 ", 0);
     seq_engine_set_chord(&am); to_beat(); HEARD("-56 -60 -63 -67 ", 0); run(BAR); HEARD("", 0); stop();
     sec[0].rule[0] = 0;
 
@@ -2301,7 +2322,9 @@ static void test_chord_track(void)
     KEY(2, 50, 0); KEY(2, 54, 0); KEY(2, 57, 0); run(2);
     seq_engine_chain(0); run(1); seq_engine_request_start(); run(bar + 10u); CHECK(track_chord("Am7"), "the chain has its own");
     KEY(2, 48, 90); KEY(2, 52, 90); KEY(2, 55, 90); run(few);
-    CHECK(seq_engine_chord_played(&p) && p.chain && p.step == 0 && p.pass == 1 && p.pos >= bar && p.pos < bar + 10u + few, "its place: %u", (unsigned)p.pos);
+    CHECK(seq_engine_chord_played(&p) && p.chain && p.step == 0 && p.pass == 1 && p.pos == bar, "on the beat: %u", (unsigned)p.pos);
+    KEY(2, 48, 0); KEY(2, 52, 0); KEY(2, 55, 0); run(beat / 2u); KEY(2, 48, 90); KEY(2, 52, 90); KEY(2, 55, 90); run(few);
+    CHECK(seq_engine_chord_played(&p) && p.pos > bar + beat / 2u && p.pos < bar + beat, "after it: %u", (unsigned)p.pos);
     run(3u * bar); CHECK(track_chord("C"), "none of the chain any more");
     stop(); seq_engine_record_chords(false); seq_engine_release_input(); run(2);
     seq_engine_chain(0); run(1); seq_engine_request_start(); run(2); CHECK(track_chord("Am7"), "played back"); stop();
