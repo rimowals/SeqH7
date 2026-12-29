@@ -18,6 +18,7 @@
 #include "midi_in.h"
 #include "board.h"
 #include "app.h"
+#include "usb_in.h"
 #include "lcd_h7s78.h"
 #include "usb_host.h"
 #include "audio_h7s78.h"
@@ -234,7 +235,7 @@ void HAL_UART_RxCpltCallback(UART_HandleTypeDef *huart)
 {
     uint8_t m[3];
     if (huart->Instance != UART7) return;
-    if (midi_parse(&rx_parser, rx_byte, m)) seq_engine_input_of(1u, SEQ_DEVICE_DIN, m[0], m[1], m[2]);
+    if (midi_parse(&rx_parser, rx_byte, m)) usb_in_din(m[0], m[1], m[2]);
     rx_next();
 }
 

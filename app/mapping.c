@@ -88,7 +88,8 @@ void mapping_info(int i, char port[24], char channel[8], char type[12], char num
     }
     const char *who = c->from.vid == CTL_OXYGEN_VID ? "M-Audio" : c->from.vid == 0x0944u ? "Korg" : "USB";
     unsigned hi = c->status & 0xF0u;
-    snprintf(port, 24, "%s %u", who, c->from.port + 1u);
+    if (c->from.vid == 0u && c->from.pid == MAPPING_DIN_PID) snprintf(port, 24, "MIDI IN");
+    else                                                     snprintf(port, 24, "%s %u", who, c->from.port + 1u);
     snprintf(channel, 8, "%u", (c->status & 0x0Fu) + 1u);
     snprintf(type, 12, "%s", hi == 0x90u ? "note" : hi == 0xB0u ? "CC" : "program");
     snprintf(number, 8, "%u", c->number);

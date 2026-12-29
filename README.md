@@ -864,7 +864,7 @@ Insert = nowa partia, Delete = usuń partię, `[` `]` i + − jak na SECTIONS.
 
 ### Ekran MAPPING (zakładka SYSTEM): MIDI learn
 
-Pad, przycisk albo klawisz dowolnego urządzenia USB-MIDI może dostać jedną z 48 funkcji: sekcje 1–8 banku, transport,
+Pad, przycisk albo klawisz dowolnego urządzenia USB-MIDI albo klawiatury na wejściu MIDI IN (DIN) może dostać jedną z 48 funkcji: sekcje 1–8 banku, transport,
 bank sekcji, FILL, CANCEL, SWITCH, CLICK, bank partii, UNDO, wszystkie nuty off, mute i wybór partii 1–8, prawa ręka R1–R4, One Touch 1–4.
 
 1. SYSTEM → MAPPING, dotknij funkcji, np. SECTION 1 (cyjan).
@@ -879,7 +879,9 @@ bank sekcji, FILL, CANCEL, SWITCH, CLICK, bank partii, UNDO, wszystkie nuty off,
 - Jeden pad ma jedną funkcję: nauczony ponownie przechodzi do nowej. CLEAR kasuje wybraną, CLEAR ALL wszystkie (pyta).
 - Zapis jest na karcie (`midimap.txt`), wspólny dla wszystkich projektów, sekundę po zmianie. Bez karty mapa działa do
   wyłączenia i zapisze się po jej włożeniu.
-- Symulator uczy się z wejścia kontrolera (`--in NAZWA`).
+- Wejście DIN nie wie, co jest do niego podłączone: funkcje zostają też po zmianie klawiatury (DEVICE pokazuje „MIDI IN”). To samo
+  urządzenie przełączone z DIN na USB trzeba nauczyć od nowa.
+- Symulator uczy się z wejścia kontrolera (`--in NAZWA`) i z klawiatury (`--keys NAZWA`).
 
 ### Ekran DEVICES (zakładka SYSTEM): urządzenia i instrumenty logiczne
 

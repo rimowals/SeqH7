@@ -1,5 +1,5 @@
 /*
- * usb_in.c - see usb_in.h. One writer (the interrupt), one reader (the main loop).
+ * usb_in.c - see usb_in.h. Each queue has one writer (its interrupt) and one reader (the main loop).
  */
 #include "usb_in.h"
 #include "app.h"
@@ -8,6 +8,7 @@
 #include "seq_engine.h"
 
 #define MAIN  0u                    /* sources of seq_engine_input() */
+#define DIN   1u
 #define USB   2u
 #define QUEUE 256u
 #define ROOM  32u                   /* of it kept free of packets: devices that come and go are never lost */
@@ -25,6 +26,34 @@ static volatile item_t   queue[QUEUE];
 static volatile uint32_t head, tail;                /* free-running */
 static uint32_t          behind[USB_IN_DEVICES];    /* the last packet of a device in the queue is before this */
 static device_info_t     info[USB_IN_DEVICES];
+
+#define DIN_QUEUE 128u
+static volatile struct { uint8_t m[3]; } din[DIN_QUEUE];        /* learned controls, and what came after them */
+static volatile uint32_t din_head, din_tail;        /* free-running */
+static const mapping_source_t din_from = { 0u, MAPPING_DIN_PID, 0u };
+
+void usb_in_din(uint8_t status, uint8_t d1, uint8_t d2)
+{
+    uint32_t n = din_head - din_tail;
+    if (n == 0u && !mapping_wants(&din_from, status, d1)) {
+        seq_engine_input_of(DIN, SEQ_DEVICE_DIN, status, d1, d2);
+        return;
+    }
+    if (n >= DIN_QUEUE) return;
+    din[din_head % DIN_QUEUE].m[0] = status;
+    din[din_head % DIN_QUEUE].m[1] = d1;
+    din[din_head % DIN_QUEUE].m[2] = d2;
+    din_head = din_head + 1u;
+}
+
+static void din_poll(void)
+{
+    for (uint32_t n = din_head - din_tail; n > 0u; n--) {
+        const uint8_t m[3] = { din[din_tail % DIN_QUEUE].m[0], din[din_tail % DIN_QUEUE].m[1], din[din_tail % DIN_QUEUE].m[2] };
+        if (!app_midi(din_from.vid, din_from.pid, din_from.port, m[0], m[1], m[2])) seq_engine_input_of(MAIN, SEQ_DEVICE_DIN, m[0], m[1], m[2]);
+        din_tail = din_tail + 1u;
+    }
+}
 
 static bool put(const item_t *it)
 {
@@ -108,6 +137,7 @@ static void packet(const item_t *it)
 
 void usb_in_poll(void)
 {
+    din_poll();
     for (uint32_t n = head - tail; n > 0u; n--) {           /* what comes meanwhile waits for the next pass */
         item_t it = queue[tail % QUEUE];
         switch ((kind_t)it.kind) {

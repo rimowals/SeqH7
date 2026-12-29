@@ -45,6 +45,7 @@
 #include "midi_out.h"
 #include "board.h"
 #include "app.h"
+#include "usb_in.h"
 #include "ctl_map.h"
 #include "ins.h"
 #include "mock_song.h"
@@ -423,14 +424,14 @@ static char    in_name[MAXPNAMELEN];
 static int     in_force;                    /* --nk1 / --nk2 */
 
 /* A MIDI keyboard on another MIDI IN: its messages go straight to the engine
- * from the driver's thread, like the DIN input on the board. */
+ * from the driver's thread (learned controls: through usb_in_poll()), like the DIN input on the board. */
 static HMIDIIN keys_handle;
 static char    keys_name[MAXPNAMELEN];
 
 static void CALLBACK keys_message(HMIDIIN h, UINT msg, DWORD_PTR user, DWORD_PTR m, DWORD_PTR t)
 {
     (void)h; (void)user; (void)t;
-    if (msg == MIM_DATA) seq_engine_input_of(1u, SEQ_DEVICE_DIN, (uint8_t)m, (uint8_t)(m >> 8), (uint8_t)(m >> 16));
+    if (msg == MIM_DATA) usb_in_din((uint8_t)m, (uint8_t)(m >> 8), (uint8_t)(m >> 16));
 }
 
 static void keys_open(int i)
@@ -887,6 +888,7 @@ static LRESULT CALLBACK wnd_proc(HWND w, UINT msg, WPARAM wp, LPARAM lp)
             midi_in_scan(w);
             return 0;
         }
+        usb_in_poll();
         app_poll();                         /* like the main loop on the board */
         InvalidateRect(w, NULL, FALSE);
         return 0;

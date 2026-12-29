@@ -1,5 +1,5 @@
 /*
- * usb_in.h - messages of USB devices, from the interrupt that receives them.
+ * usb_in.h - messages of USB devices and of the DIN MIDI IN, from the interrupts that receive them.
  *
  * What a MIDI keyboard plays goes to the sequencer at once, however long the
  * main loop draws. All the rest (buttons, learned pads, the USB keyboard) waits
@@ -28,6 +28,9 @@ void usb_in_key(uint8_t usage, uint8_t modifiers);     /* pressed on a USB keybo
 void usb_in_map(ctl_midi_map_t map);        /* a controller has come */
 void usb_in_attach(uint8_t idx, const device_info_t *d);       /* a device that plays: devices.h */
 void usb_in_detach(uint8_t idx);
+
+/* from the interrupt of MIDI IN (DIN): one channel message */
+void usb_in_din(uint8_t status, uint8_t d1, uint8_t d2);
 
 /* from the main loop */
 void usb_in_poll(void);

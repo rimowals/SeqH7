@@ -2706,6 +2706,27 @@ static void test_mapping_screen(void)
         tap(488, 450); tap(750, 280); tap(48, 180); tap(100, 370); CC(124, 0); CC(124, 127); tap(100, 370);
         CC(124, 0); run(5); CHECK(seq_engine_running(), "when pressed"); cmd(CTL_STOP, 0); run(5);
         mapping_clear_all(); poll(10);
+
+        /* the same keyboard on MIDI IN (DIN) */
+        #define DIN(a, b, c) do { usb_in_din(a, b, c); usb_in_poll(); poll(150); } while (0)
+        seq_engine_live_part(0); run(3);
+        key(0x4A, 0); tap(100, 370); CHECK(mapping_learning(), "LEARN");
+        DIN(0xB0, 55, 127); SAYS("SECTION 1: CC55 ch1"); DIN(0xB0, 56, 127); SAYS("SECTION 2: CC56 ch1");
+        run(2500); check_screen("m3-din"); resync();
+        tap(48, 180); DIN(0xB0, 124, 0); SAYS("PLAY: CC124 ch1"); DIN(0xB0, 124, 127); DIN(0xB0, 123, 0); SAYS("STOP: CC123 ch1"); DIN(0xB0, 123, 127);
+        tap(100, 370); CHECK(!mapping_learning() && mapping_used() == 4, "4: %d", mapping_used());
+        char who[24], ch[8], type[12], number[8];
+        mapping_info(0, who, ch, type, number); CHECK(!strcmp(who, "MIDI IN") && !strcmp(number, "55"), "%s", who);
+        DIN(0xB0, 56, 127); run(5); seq_engine_status(&st); CHECK(st.section == 1, "section 2: %u", st.section);
+        DIN(0xB0, 55, 127); run(5); seq_engine_status(&st); CHECK(st.section == 0, "section 1: %u", st.section);
+        DIN(0xB0, 124, 0); run(5); CHECK(seq_engine_running(), "PLAY"); DIN(0xB0, 124, 127); DIN(0xB0, 123, 0); run(5); CHECK(!seq_engine_running(), "STOP"); DIN(0xB0, 123, 127);
+        CHECK(!app_midi(0x1397, 0x0061, 0, 0xB0, 55, 127), "on USB it is another one");
+        /* keys do not wait for the main loop, only behind a learned control, in order */
+        usb_in_din(0x90, 60, 100); ticks(1); CHECK(seq_engine_key_held(60), "at once"); usb_in_din(0x80, 60, 0); ticks(1); CHECK(!seq_engine_key_held(60), "let go");
+        usb_in_din(0xB0, 55, 127); usb_in_din(0x90, 62, 100); usb_in_din(0x80, 62, 0); usb_in_din(0x90, 64, 100); ticks(1); CHECK(!seq_engine_key_held(64), "after the pad");
+        usb_in_poll(); ticks(1); CHECK(!seq_engine_key_held(62) && seq_engine_key_held(64), "in order");
+        usb_in_din(0x80, 64, 0); ticks(1); CHECK(!seq_engine_key_held(64), "at once again");
+        mapping_clear_all(); poll(10);
     }
     /* leaving the screen ends learning */
     tap(100, 370); CHECK(mapping_learning(), "on"); tap(48, 450); poll(10); CHECK(!mapping_learning(), "off");
