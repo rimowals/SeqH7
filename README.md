@@ -872,7 +872,8 @@ bank sekcji, FILL, CANCEL, SWITCH, CLICK, bank partii, UNDO, wszystkie nuty off,
 3. Naciskaj pady po kolei: każdy trafia do następnej funkcji, na końcu rzędu nauka sama się kończy. Można też dotknąć innej
    funkcji i nauczyć tylko ją. STOP LEARNING, BACK albo wyjście z ekranu kończy naukę.
 
-- Uczą się nuty, CC (przycisk: wartość od 64) i Program Change; liczy się też kanał, port i urządzenie. Pokręteł i suwaków
+- Uczą się nuty, CC (przycisk: wartość od 64) i Program Change; liczy się też kanał, port i urządzenie. Przycisk, który wysyła
+  odwrotnie, 0 przy naciśnięciu i 127 przy puszczeniu (transport Behringera MOTÖR), też działa od razu po naciśnięciu. Pokręteł i suwaków
   nauczyć się nie da.
 - Nauczony pad już nie gra i nie nagrywa się; pozostałe grają jak dotąd. Ma pierwszeństwo przed wbudowaną mapą.
 - Jeden pad ma jedną funkcję: nauczony ponownie przechodzi do nowej. CLEAR kasuje wybraną, CLEAR ALL wszystkie (pyta).
