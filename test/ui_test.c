@@ -612,6 +612,11 @@ static void test_projects(void)
         if (project_read(a, i, &pool, &t) == PROJECT_OK) accepted++;
     }
     CHECK(accepted == 0, "%d damaged files accepted", accepted);
+    static seq_song_t with_lock;
+    with_lock = *mock_song(20);
+    with_lock.parts[1].lock = true;
+    n = project_write(&with_lock, &s, a, sizeof a);
+    CHECK(n > 0u && project_read(a, n, &pool, &t) == PROJECT_OK && pool.song.parts[1].lock && !pool.song.parts[0].lock && !pool.song.parts[2].lock, "LOCK is saved");
 
     /* power lost at every step of a save: the old or the new version is there */
     n_fingers = 0;
@@ -3502,7 +3507,7 @@ static void test_mixer(void)
     app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
     tap(400, 450); tap(750, 184); poll(10);
     CHECK(ui_hit(48, 200, &arg) == UI_MIX && arg == 0, "MIXER is open");
-    CHECK(ui_hit(664 + 40, 200, &arg) == UI_MIX && arg == 7 && ui_hit(136, 370, &arg) == UI_MIX_MUTE && arg == 1, "columns");
+    CHECK(ui_hit(664 + 40, 200, &arg) == UI_MIX && arg == 7 && ui_hit(112, 370, &arg) == UI_MIX_MUTE && arg == 1 && ui_hit(156, 370, &arg) == UI_MIX_LOCK && arg == 1, "columns");
 #define MIXP(p) (&edit_song()->parts[p])
     check_screen("mixer"); resync();
 
@@ -3546,9 +3551,32 @@ static void test_mixer(void)
     hold(224, 80, 700); up(); poll(10);
     tap(750, 450); poll(10); CHECK(ui_hit(48, 200, &arg) == UI_MIX, "BACK closes the list only");
 
+    /* what the song or a keyboard sets is shown; the finger begins there */
+    v = *MIXP(2); v.volume = 81u; v.pan = 70u; v.reverb = 41u; v.chorus = 101u; CHECK(edit_set_part(2, &v, "x"), "set"); app_edited(); poll(30);
+    tap(224, 250); poll(10);
+#define KEYS_CC(cc, x) do { seq_engine_input(0, 0xB0, cc, x); ticks(2); poll(10); } while (0)
+    KEYS_CC(7, 20); KEYS_CC(10, 127); KEYS_CC(91, 77); KEYS_CC(93, 5);
+    CHECK(seq_engine_mix(2, SEQ_MIX_VOLUME) == 21u && MIXP(2)->volume == 81u, "the song is as it was: %u", seq_engine_mix(2, SEQ_MIX_VOLUME));
+    poll(300); check_screen("mixer_live"); resync();
+    down(0, 224, 200); down(0, 224, 190); down(0, 224, 180); up(); poll(50);
+    CHECK(MIXP(2)->volume > 21u && MIXP(2)->volume < 40u && seq_engine_mix(2, SEQ_MIX_VOLUME) == 0u, "from there: %u", MIXP(2)->volume);
+    ctl(CTL_KNOB, 2, 1); CHECK(MIXP(2)->chorus == 7u, "the knob too: %u", MIXP(2)->chorus);
+    /* LOCK keeps what is heard, then only the fader moves it */
+    KEYS_CC(7, 50); tap(244, 370); CHECK(MIXP(2)->lock && MIXP(2)->volume == 51u, "LOCK: %u, %s", MIXP(2)->volume, app_message());
+    KEYS_CC(7, 110); KEYS_CC(10, 3); CHECK(seq_engine_mix(2, SEQ_MIX_VOLUME) == 0u && seq_engine_mix(2, SEQ_MIX_PAN) == 4u, "the volume stays, pan does not");
+    poll(300); check_screen("mixer_lock"); resync();
+    cmd(CTL_UP, 100); CHECK(MIXP(2)->volume == 52u, "the fader: %u", MIXP(2)->volume);
+    tap(570, 450); tap(570, 450); CHECK(!MIXP(2)->lock, "UNDO: %s", app_message());
+    KEYS_CC(7, 110); CHECK(seq_engine_mix(2, SEQ_MIX_VOLUME) == 111u, "the song again");
+    /* RESET also when only the song has moved it */
+    v = *MIXP(2); v.volume = 101u; v.pan = 65u; v.reverb = 41u; v.chorus = 21u; CHECK(edit_set_part(2, &v, "x"), "set"); app_edited(); poll(30);
+    KEYS_CC(7, 9); tap(750, 374); poll(30); CHECK(seq_engine_mix(2, SEQ_MIX_VOLUME) == 0u, "RESET");
+    v.volume = 81u; v.pan = 70u; v.chorus = 101u; CHECK(edit_set_part(2, &v, "x"), "set"); app_edited(); poll(30);
+#undef KEYS_CC
+
     /* choose, mute, RESET */
     tap(224, 250); CHECK(!seq_engine_muted(2), "not muted");
-    tap(224, 370); CHECK(seq_engine_muted(2), "MUTE"); tap(224, 370); CHECK(!seq_engine_muted(2), "again");
+    tap(200, 370); CHECK(seq_engine_muted(2), "MUTE"); tap(200, 370); CHECK(!seq_engine_muted(2), "again");
     tap(750, 374); CHECK(MIXP(2)->volume == 101u && MIXP(2)->pan == 65u && MIXP(2)->reverb == 41u && MIXP(2)->chorus == 21u, "RESET: %s", app_message());
     tap(570, 450); CHECK(MIXP(2)->volume == 81u && MIXP(2)->pan == 70u, "UNDO of RESET");
 

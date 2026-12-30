@@ -183,6 +183,7 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
         w16(&o, g->parts[p].quantize);
         w8(&o, g->parts[p].swing);
         w8(&o, plays_on[p]);
+        w8(&o, g->parts[p].lock ? 1u : 0u);
         end(&o, r);
     }
     end(&o, c0);
@@ -500,6 +501,7 @@ static project_err_t read_parts(in_t c, project_pool_t *m)
             part->swing = (uint8_t)r8(&r);
         }
         m->plays_on[p] = r.n > 0u ? (uint8_t)(r8(&r) - 1u) : SEQ_NONE;
+        part->lock = r.n > 0u && r8(&r) != 0u;
         if (part->port > 1u) return PROJECT_DAMAGED;
         if (r.bad) return PROJECT_DAMAGED;
     }

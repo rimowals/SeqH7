@@ -117,6 +117,7 @@ typedef struct {
     /* SECTIONS */
     uint8_t       sel_section, sel_part;
     int           mix_param, mix_knobs;     /* MIXER: what + and - change, what the knobs do (UI_PP_...) */
+    uint8_t       mix_volume[8], mix_value[8];  /* now, the second one is of the knobs; value + 1, 0 = nobody knows */
     uint8_t       mix_fader[8];     /* position + 1 of a fader that must pass the volume first, 0 = none */
     bool          on_name;          /* the name of the section is chosen, not a pattern */
     int           param;            /* the active field, ui_param_t */
@@ -258,6 +259,7 @@ typedef enum {
     UI_PART_OP,                     /* arg: 0 NEW, 1 DELETE, 2 SEND, 3 UNMUTE ALL */
     UI_MIX,                         /* arg: 0..7 in the bank */
     UI_MIX_MUTE,                    /* the same */
+    UI_MIX_LOCK,                    /* the same */
     UI_MIX_OP,                      /* arg: 0 parameter of the knobs, 1 RESET */
     UI_HARM,                        /* PARTS / HARMONY, arg: 0..7 in the bank */
     UI_HARM_OP,                     /* arg: 0 harmony on, off, 1 USUAL */

@@ -10,7 +10,8 @@
  *           then (missing in older files) reverb, chorus, sound, msb, lsb, program,
  *           name of the list, name of the sound;
  *           then (missing in older files) u16 quantize, u8 swing;
- *           then (missing in older files) u8 number of its instrument in INST + 1, 0 = the port
+ *           then (missing in older files) u8 number of its instrument in INST + 1, 0 = the port;
+ *           then (missing in older files) u8 1 = its volume is locked
  *     CLIP  u16 count, records: u32 length, u16 events, 11 bytes per event
  *     SECT  u16 count, records: bars, fill, name, u8 parts, u16 clip per part (0xFFFF = none),
  *           u8 1 = a fill (missing in the first files), u8 kind, u8 next as in seq_section_t (missing in older files)

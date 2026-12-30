@@ -7,6 +7,7 @@
 #include <stdint.h>
 #include <stdbool.h>
 #include "seq_model.h"
+#include "seq_engine.h"
 
 void app_say(const char *fmt, ...);             /* message at the bottom of the screen */
 
@@ -25,5 +26,8 @@ uint8_t  app_edited_part(void);                 /* the one chosen on PATTERN and
 void     app_unsaved(void);                     /* something outside of the song has changed */
 void     app_show_part_bank(uint8_t bank);      /* without a message */
 void     app_start_section(uint8_t section);    /* request it; plays when stopped */
+
+/* The own volume, pan... of a part goes out again, although it did not change: the song has set another one. */
+void app_send_mix(uint8_t part, seq_mix_t what);
 
 #endif /* APP_PRIV_H */

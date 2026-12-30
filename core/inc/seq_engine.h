@@ -160,6 +160,13 @@ seq_switch_t seq_engine_switch_mode(void);
 void     seq_engine_set_mute(uint8_t part, bool mute);
 bool     seq_engine_muted(uint8_t part);
 
+/* What the channel of a part got last from somewhere else than its own settings: CC 7, 10, 91 and 93 of a
+ * pattern, an INIT change, a keyboard, or a part on the same channel. As value + 1; 0 = its own value holds.
+ * _own(): its own value is on the way. */
+typedef enum { SEQ_MIX_VOLUME = 0, SEQ_MIX_PAN, SEQ_MIX_REVERB, SEQ_MIX_CHORUS, SEQ_MIX_COUNT } seq_mix_t;
+uint8_t  seq_engine_mix(uint8_t part, seq_mix_t what);
+void     seq_engine_mix_own(uint8_t part, seq_mix_t what);
+
 /* Metronome settings; safe to change while playing. */
 void     seq_engine_set_click(const seq_click_t *c);
 void     seq_engine_get_click(seq_click_t *c);

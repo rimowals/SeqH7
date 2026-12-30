@@ -486,6 +486,11 @@ Osiem partii banku obok siebie. Bank zmienia pole PARTS w rogu, przesunięcie pa
 - **Suwak** to VOLUME (CC 7). Przeciągaj kolumnę w górę lub w dół z dowolnego miejsca: wartość rusza od obecnej, bez skoku.
   Można kilkoma palcami naraz. Pusty suwak i „—” = głośność nie jest wysyłana; pierwszy ruch zaczyna od 100.
   Pasek obok suwaka to aktywność MIDI partii.
+- **Suwaki i górny rząd pokazują to, co gra teraz**: gdy pattern (CC 7, 10, 91, 93), zmiana INIT w SONG albo klawiatura ustawi partii
+  inną wartość, widać ją od razu. Sama partia się nie zmienia (jej wartości są na PARTS i INIT), a ruch suwaka albo pokrętła zaczyna od tego, co widać.
+  Partie na tym samym wyjściu i kanale mają wspólne wartości.
+- **LOCK**: głośność partii zmienia tylko suwak (i pole VOLUME). CC 7 z patternów, zmiany INIT i klawiatury jest pomijane na całym kanale partii;
+  PAN, REVERB i CHORUS idą dalej. Włączony zostawia głośność, jaka jest w tej chwili. Zapisuje się w projekcie, UNDO go cofa; jest też w MENU.
 - **Górny rząd** to parametr pokręteł: PAN, REVERB albo CHORUS. Zmienia go przycisk pod HARMONY. Pole przeciąga się,
   a przytrzymanie otwiera listę (także „not sent”).
 - **MUTE** działa od razu, jak na PLAY. **RESET** ustawia wybranej partii VOLUME 100, PAN środek, REVERB 40 i CHORUS 20,

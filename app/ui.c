@@ -717,8 +717,7 @@ static void mix_param(int i)
     bool on = p == m->part && m->mix_param == m->mix_knobs, set = false;
     snprintf(t, sizeof t, "%s %d", ui_part_param_name[m->mix_knobs], p + 1);
     if (p < m->song->part_count) {
-        const seq_part_t *part = &m->song->parts[p];
-        uint8_t v = m->mix_knobs == UI_PP_PAN ? part->pan : m->mix_knobs == UI_PP_REVERB ? part->reverb : part->chorus;
+        uint8_t v = m->mix_value[i];
         set = v != 0u;
         if (set && m->mix_knobs == UI_PP_PAN) ui_pan_text(b, sizeof b, v - 1);
         else if (set)                         snprintf(b, sizeof b, "%u", v - 1u);
@@ -1456,7 +1455,7 @@ static void z_mix(int i)
         gfx_text(x + 6, 116, 16, sel ? C_CYAN : C_EMPTY, GFX_LEFT, 0, b);
         return;
     }
-    const seq_part_t *part = &m->song->parts[p];
+    int volume = m->mix_volume[i];
     gfx_rect(x, 112, 84, 232, C_PANEL1);
     if (sel) gfx_rect(x, 112, 84, 22, C_CYAN);
     snprintf(b, sizeof b, "%d", p + 1);
@@ -1465,11 +1464,11 @@ static void z_mix(int i)
     gfx_text(nx, 115, 16, sel ? C_BLACK : mute ? C_DIM : C_WHITE, GFX_LEFT, (x + 72 - nx) / 8, seq_part_name(m->song, (uint8_t)p));
 
     /* the scale, the way, the fader; hollow = not sent, 100 is only what it would start from */
-    int v = part->volume ? part->volume - 1 : 100, y = MIX_Y + UI_MIX_TRACK - v * UI_MIX_TRACK / 127;
+    int v = volume ? volume - 1 : 100, y = MIX_Y + UI_MIX_TRACK - v * UI_MIX_TRACK / 127;
     for (int k = 0; k <= 4; k++) gfx_rect(x + 14, MIX_Y + 7 + k * UI_MIX_TRACK / 4, 44, 1, C_LINE);
     gfx_rect(x + 34, MIX_Y + 7, 4, UI_MIX_TRACK, C_BG);
     bool on = sel && m->mix_param == UI_PP_VOLUME;
-    if (part->volume) {
+    if (volume) {
         gfx_rect(x + 34, y + 7, 4, MIX_Y + UI_MIX_TRACK - y, mute ? C_EMPTY : C_DATA);
         gfx_rect(x + 14, y, 44, 14, on ? C_CYAN : mute ? C_DIM : C_WHITE);
         gfx_rect(x + 14, y + 6, 44, 2, C_BLACK);
@@ -1481,9 +1480,9 @@ static void z_mix(int i)
         int f = MIX_Y + 7 + UI_MIX_TRACK - (m->mix_fader[i] - 1) * UI_MIX_TRACK / 127;
         for (int k = 0; k < 8; k++) gfx_rect(x + 2 + k, f - 7 + k, 1, 15 - 2 * k, C_CYAN);
     }
-    if (part->volume) snprintf(b, sizeof b, "%d", v);
-    else              snprintf(b, sizeof b, "—");
-    gfx_text(x + 36, 316, 24, !part->volume || mute ? C_DIM : C_WHITE, GFX_CENTER, 0, b);
+    if (volume) snprintf(b, sizeof b, "%d", v);
+    else        snprintf(b, sizeof b, "—");
+    gfx_text(x + 36, 316, 24, !volume || mute ? C_DIM : C_WHITE, GFX_CENTER, 0, b);
 }
 
 /* a strip of its own: it changes 20 times a second */
@@ -1497,13 +1496,24 @@ static void z_mix_level(int i)
     gfx_rect(x + 74, MIX_Y + 7 + UI_MIX_TRACK - h, 6, h, C_DATA);
 }
 
+static void mix_button(int x, bool there, bool on, const char *name)
+{
+    if (!there) { gfx_frame(x, 348, 40, 52, 1, C_PANEL1); return; }
+    gfx_rect(x, 348, 40, 52, on ? C_WHITE : C_PANEL2);
+    gfx_text(x + 20, 366, 16, on ? C_BLACK : C_DIM, GFX_CENTER, 0, name);
+}
+
 static void z_mix_mute(int i)
 {
-    int p = m->part_bank * 8 + i, x = col(i);
-    if (p >= m->song->part_count) { gfx_frame(x, 348, 84, 52, 1, C_PANEL1); return; }
-    bool on = part_muted(p);
-    gfx_rect(x, 348, 84, 52, on ? C_WHITE : C_PANEL2);
-    gfx_text(x + 42, 366, 16, on ? C_BLACK : C_DIM, GFX_CENTER, 0, "MUTE");
+    int p = m->part_bank * 8 + i;
+    mix_button(col(i), p < m->song->part_count, part_muted(p), "MUTE");
+}
+
+static void z_mix_lock(int i)
+{
+    int p = m->part_bank * 8 + i;
+    bool there = p < m->song->part_count;
+    mix_button(col(i) + 44, there, there && m->song->parts[p].lock, "LOCK");
 }
 
 static void z_mix_op(int i)
@@ -2447,8 +2457,8 @@ static int layout;
 #define N_LAYER   (9 + 32 + 4 + 4)
 /* PARTS: the same row, 8 parts, information, 4 buttons, 4 views */
 #define N_PARTS_SCREEN (9 + 8 + 1 + 4 + 4)
-/* MIXER: the same row, 8 columns, their levels, mutes, 4 views, 2 buttons */
-#define N_MIXER   (9 + 8 + 8 + 8 + 4 + 2)
+/* MIXER: the same row, 8 columns, their levels, mutes, locks, 4 views, 2 buttons */
+#define N_MIXER   (9 + 8 + 8 + 8 + 8 + 4 + 2)
 /* HARMONY: the same row, 8 parts, 4 views, 2 buttons */
 #define N_HARMONY (9 + 8 + 4 + 2)
 /* RIGHT HAND: the row, four cards, 3 buttons */
@@ -2615,7 +2625,8 @@ static zone_t sections_zone(int i, int *arg)
         i -= 9;
         if (i < 8)              { x = col(i); y = 112; w = 74; h = 236; draw = z_mix; }
         else if ((i -= 8) < 8)  { x = col(i) + 74; y = 112; w = 14; h = 236; draw = z_mix_level; }
-        else if ((i -= 8) < 8)  { x = col(i); y = 348; h = 56; draw = z_mix_mute; }
+        else if ((i -= 8) < 8)  { x = col(i); y = 348; w = 42; h = 56; draw = z_mix_mute; }
+        else if ((i -= 8) < 8)  { x = col(i) + 42; y = 348; w = 46; h = 56; draw = z_mix_lock; }
         else if ((i -= 8) < 4)  { x = 708; y = 112 + 48 * i; w = 92; h = 48; draw = z_part_view; }
         else                    { i -= 4; x = 708; y = 304 + 48 * i; w = 92; h = 48; draw = z_mix_op; }
     } else if (layout == L_HARMONY) {
@@ -2743,7 +2754,7 @@ static ui_target_t target_of(void (*draw)(int))
         { z_file_action, UI_FILE_ACTION }, { z_import_part, UI_IMPORT_PART }, { z_import_op, UI_IMPORT_OP }, { z_view, UI_VIEW }, { z_map, UI_MAP }, { z_map_action, UI_MAP_ACTION }, { z_instrument, UI_INSTRUMENT }, { z_dev_zone, UI_ZONE }, { z_type_key, UI_TYPE }, { z_confirm_button, UI_CONFIRM },
         { z_param, UI_PARAM }, { z_corner, UI_CORNER }, { z_cell, UI_CELL }, { z_layer_part, UI_LAYER_PART },
         { z_layer_bank, UI_PART_BANK }, { z_section_op, UI_SECTION_OP }, { z_menu_item, UI_MENU_ITEM },
-        { z_part_cell, UI_PART_CELL }, { z_part_op, UI_PART_OP }, { z_part_view, UI_PART_VIEW }, { z_hand, UI_HAND }, { z_one_touch, UI_ONE_TOUCH }, { z_hand_card, UI_HAND_CARD }, { z_input, UI_INPUT }, { z_hand_op, UI_HAND_OP }, { z_mix, UI_MIX }, { z_mix_level, UI_MIX }, { z_mix_mute, UI_MIX_MUTE }, { z_mix_op, UI_MIX_OP }, { z_harm, UI_HARM }, { z_harm_op, UI_HARM_OP },
+        { z_part_cell, UI_PART_CELL }, { z_part_op, UI_PART_OP }, { z_part_view, UI_PART_VIEW }, { z_hand, UI_HAND }, { z_one_touch, UI_ONE_TOUCH }, { z_hand_card, UI_HAND_CARD }, { z_input, UI_INPUT }, { z_hand_op, UI_HAND_OP }, { z_mix, UI_MIX }, { z_mix_level, UI_MIX }, { z_mix_mute, UI_MIX_MUTE }, { z_mix_lock, UI_MIX_LOCK }, { z_mix_op, UI_MIX_OP }, { z_harm, UI_HARM }, { z_harm_op, UI_HARM_OP },
         { z_sound_group, UI_SOUND_GROUP }, { z_sound, UI_SOUND }, { z_init_op, UI_INIT_OP },
         { z_pattern_view, UI_PATTERN_VIEW }, { z_key, UI_KEY }, { z_roll, UI_ROLL }, { z_lane, UI_LANE }, { z_step, UI_STEP }, { z_job, UI_JOB }, { z_execute, UI_EXECUTE }, { z_voice, UI_KEY }, { z_step_row, UI_STEP_ROW }, { z_ruler, UI_RULER }, { z_list_row, UI_LIST_ROW }, { z_list_button, UI_LIST_BUTTON },
         { z_chain_step, UI_CHAIN_STEP }, { z_track, UI_TRACK }, { z_control, UI_CONTROL }, { z_chord_bar, UI_CHORD_BAR }, { z_bar_step, UI_BAR_STEP }, { z_bar_page, UI_BAR_PAGE }, { z_song_view, UI_SONG_VIEW }, { z_song_op, UI_SONG_OP },

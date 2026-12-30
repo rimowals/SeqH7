@@ -26,6 +26,7 @@ void mixer_fader(int cell, uint8_t value);      /* of the controller: acts after
 void mixer_drag_begin(int cell, int x, int y);  /* a finger on a column */
 bool mixer_drag(int cell, int x, int y);        /* false: it has not moved up or down yet */
 
+void mixer_lock(uint8_t part);                  /* LOCK on or off: only the fader sets the volume, not the song */
 void mixer_defaults(uint8_t part);              /* RESET: usual values for what is sent */
 
 #endif /* MIXER_H */

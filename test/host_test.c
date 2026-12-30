@@ -589,6 +589,55 @@ static void test_mute_now(void)
     parse(0, &c, &a, &b);
 }
 
+/* What the song sets on a channel is known, and a locked part keeps its volume. */
+static void test_mix(void)
+{
+    static const seq_event_t ev[] = { { 0, 0, 0xB0, 7, 50 }, { 0, 0, 0xB0, 10, 20 }, { 0, 0, 0xB0, 91, 30 }, { 0, 0, 0xB0, 93, 40 }, { 0, 0, 0xB0, 1, 9 },
+                                      { STEP, 0, 0xB0, 7, 60 }, { 2u * STEP, 0, 0xB0, 7, 100 } };
+    static const seq_clip_t clip = { ev, 7, BAR };
+    static seq_section_t sec[1];
+    static seq_song_t s, moved;
+#define MIX(p) seq_engine_mix(p, SEQ_MIX_VOLUME), seq_engine_mix(p, SEQ_MIX_PAN), seq_engine_mix(p, SEQ_MIX_REVERB), seq_engine_mix(p, SEQ_MIX_CHORUS)
+#define MIXED(p, a, b, c, d) do { const uint8_t g_[4] = { MIX(p) }; CHECK(g_[0] == a && g_[1] == b && g_[2] == c && g_[3] == d, "part %d: %u %u %u %u", p, g_[0], g_[1], g_[2], g_[3]); } while (0)
+    memset(&s, 0, sizeof s);
+    sec[0].pattern[0] = &clip; sec[0].bars = 1; sec[0].fill = SEQ_NONE;
+    s.part_count = 3; s.sections = sec; s.section_count = 1; s.meter_num = 4; s.meter_den = 4;
+    s.parts[0].volume = 101; s.parts[1].channel = 1; s.parts[2].volume = 81;        /* the third one is on the channel of the first */
+    reset(&s);
+    seq_engine_request_start();
+    run(10); MIXED(0, 51, 21, 31, 41); MIXED(1, 0, 0, 0, 0); MIXED(2, 51, 21, 31, 41);
+    run(STEP); MIXED(0, 61, 21, 31, 41);
+    run(STEP); MIXED(0, 0, 21, 31, 41); MIXED(2, 101, 21, 31, 41);                  /* its own value again */
+    /* sent by the program */
+    CHECK(seq_engine_send_cc(0, 0, 7, 80), "queued"); run(5); MIXED(0, 81, 21, 31, 41); MIXED(2, 0, 21, 31, 41);
+    seq_engine_mix_own(0, SEQ_MIX_PAN); MIXED(0, 81, 0, 31, 41);
+    /* the parts change places */
+    uint8_t map[SEQ_MAX_SECTIONS], parts[SEQ_MAX_PARTS];
+    for (uint8_t i = 0; i < SEQ_MAX_SECTIONS; i++) map[i] = i;
+    for (uint8_t i = 0; i < SEQ_MAX_PARTS; i++) parts[i] = i == 0u ? 1u : i == 1u ? 0u : i;
+    moved = s; moved.parts[0] = s.parts[1]; moved.parts[1] = s.parts[0];
+    seq_engine_change_song(&moved, map, parts); run(1); MIXED(1, 81, 0, 31, 41); MIXED(0, 0, 0, 0, 0);
+    stop();
+
+    /* locked: also when another part of the channel is; everything else goes on */
+    for (int k = 0; k < 3; k += 2) {
+        s.parts[0].lock = k == 0; s.parts[2].lock = k == 2;
+        reset(&s);
+        seq_engine_request_start(); run(3u * BAR + 20u); MIXED(0, 0, 21, 31, 41);
+        const seq_hand_t h[SEQ_HANDS] = { { 1, true, 0, 0, 127 } };
+        seq_engine_hands(h);
+        seq_engine_input(0, 0xB0, 7, 33); seq_engine_input(0, 0xB0, 10, 99); run(3); MIXED(0, 0, 100, 31, 41);
+        int volume = 0, others = 0;
+        for (uint32_t i = 0; i + 2 < wire_len[0]; i++) if (wire[0][i].b == 0xB0) { if (wire[0][i + 1].b == 7) volume++; else others++; }
+        CHECK(volume == 0 && others >= 12, "locked: %d times volume, %d others", volume, others);
+        CHECK(seq_engine_send_cc(0, 0, 7, 70), "the fader"); run(5); MIXED(0, 71, 100, 31, 41);
+        stop();
+    }
+    s.parts[2].lock = false;
+#undef MIXED
+#undef MIX
+}
+
 static void test_panic(void)
 {
     reset(demo_song());
@@ -1754,6 +1803,14 @@ static void test_init_changes(void)
     seq_engine_request_stop(); run(2);
     SETUPS("0:P5 0:7=100 ");
 
+    /* locked: its volume stays, the sound changes; saved with the project */
+    seq_part_t locked = edit_song()->parts[0];
+    locked.lock = true;
+    CHECK(edit_set_part(0, &locked, "lock of"), "LOCK"); tempo_edit(); run(2); (void)setups(0);
+    seq_engine_request_start(); seq_engine_chain(0); run(4u * BAR); SETUPS("1:7=70 0:0=8 0:P12 n ");
+    seq_engine_request_stop(); run(2); SETUPS("0:P5 ");
+    CHECK(edit_undo(-1) && !edit_song()->parts[0].lock, "undo"); tempo_edit(); run(2); (void)setups(0);
+
     /* a later step begins with what the changes before it set */
     seq_engine_chain(1); run(2);
     SETUPS("0:0=8 0:P12 0:7=90 1:7=70 ");
@@ -2358,6 +2415,7 @@ int main(void)
     test_fill_on_demand();
     test_time_to_change();
     test_mute_now();
+    test_mix();
     test_panic();
     test_ctl_map();
     test_oxygen();

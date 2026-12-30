@@ -4,6 +4,7 @@
 #include "devices.h"
 #include "typing.h"
 #include "parts.h"
+#include "mixer.h"
 #include "devices.h"
 #include "app_priv.h"
 #include "song_edit.h"
@@ -173,6 +174,8 @@ void parts_do(part_op_t op)
         if (part->sound)  app_say("Sent: INIT of %s, %s", name(), part->sound_name);
         else if (part->volume || part->pan || part->reverb || part->chorus) app_say("Sent: INIT of %s, without a sound", name());
         else              app_say("%s: INIT is empty, nothing to send", name());
+    } else if (op == PART_LOCK) {
+        mixer_lock(sel);
     } else if (op == PART_NO_SOUND) {
         seq_part_t v = app_song()->parts[sel];
         if (v.sound == 0u) { app_say("%s has no sound set", name()); return; }
