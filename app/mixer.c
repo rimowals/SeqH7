@@ -17,7 +17,7 @@
 #define DRAG_PX   6                 /* so far a finger may tremble */
 
 static int  knobs = UI_PP_PAN;
-static bool on_volume = true;
+static bool on_volume = true, solos;
 
 /* values as in seq_part_t: 0 = not sent, otherwise value + 1 */
 static struct {
@@ -35,6 +35,7 @@ void mixer_forget(void) { memset(fader, 0, sizeof fader); }
 
 void mixer_reset(void)
 {
+    solos = false;                  /* the engine forgets them with the song */
     for (int i = 0; i < CELLS; i++) { fader[i].caught = false; fader[i].want = 0u; finger[i].moves = false; }
     last.param = -1;
 }
@@ -118,6 +119,25 @@ void mixer_lock(uint8_t part)
     app_edited();
     if (v.lock) app_send_mix(part, SEQ_MIX_VOLUME);
     app_say(v.lock ? "%s: only the fader sets the volume" : "%s: the song sets the volume too", seq_part_name(app_song(), part));
+}
+
+bool mixer_solos(void) { return solos; }
+
+void mixer_next_buttons(void)
+{
+    bool any = seq_engine_any_solo();
+    solos = !solos;
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) seq_engine_set_solo(p, false);
+    app_say(solos ? "Buttons: SOLO, only the chosen parts play" : any ? "Buttons: MUTE, solo is off" : "Buttons: MUTE");
+}
+
+void mixer_solo(uint8_t part)
+{
+    if (!exists(part)) return;
+    bool on = !seq_engine_solo(part);
+    solos = true;
+    seq_engine_set_solo(part, on);
+    app_say(on ? "Solo: %u %s" : seq_engine_any_solo() ? "Solo off: %u %s" : "Solo off: %u %s, all play but the muted ones", part + 1u, seq_part_name(app_song(), part));
 }
 
 void mixer_defaults(uint8_t part)
@@ -254,6 +274,7 @@ void mixer_model(ui_model_t *m)
 {
     m->mix_param = mixer_param();
     m->mix_knobs = knobs;
+    m->mix_solos = solos;
     for (int i = 0; i < CELLS; i++) {
         uint8_t part = part_of(i);
         bool there = part < app_song()->part_count && fader[i].pos != 0u;

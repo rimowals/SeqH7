@@ -116,6 +116,7 @@ typedef struct {
     bool          typing;           /* a name is typed over the screen: typing.h */
     /* SECTIONS */
     uint8_t       sel_section, sel_part;
+    bool          mix_solos;        /* MIXER: the MUTE buttons are SOLO */
     int           mix_param, mix_knobs;     /* MIXER: what + and - change, what the knobs do (UI_PP_...) */
     uint8_t       mix_volume[8], mix_value[8];  /* now, the second one is of the knobs; value + 1, 0 = nobody knows */
     uint8_t       mix_fader[8];     /* position + 1 of a fader that must pass the volume first, 0 = none */
@@ -212,7 +213,8 @@ typedef struct {
     seq_switch_t  switch_mode;
     seq_click_t   click;
     uint16_t      tempo_x100;
-    uint32_t      mute_mask;
+    uint32_t      mute_mask;        /* silent now: muted, or others are on solo */
+    uint32_t      own_mute, solo_mask;
     uint8_t       section_bank;     /* 0..7 */
     uint8_t       part_bank;        /* 0..3, the bank the controller and keys act on */
     uint8_t       level[SEQ_MAX_PARTS];  /* 0..UI_LEVEL_MAX */
@@ -260,7 +262,7 @@ typedef enum {
     UI_MIX,                         /* arg: 0..7 in the bank */
     UI_MIX_MUTE,                    /* the same */
     UI_MIX_LOCK,                    /* the same */
-    UI_MIX_OP,                      /* arg: 0 parameter of the knobs, 1 RESET */
+    UI_MIX_OP,                      /* arg: 0 parameter of the knobs, 1 MUTE or SOLO, 2 RESET */
     UI_HARM,                        /* PARTS / HARMONY, arg: 0..7 in the bank */
     UI_HARM_OP,                     /* arg: 0 harmony on, off, 1 USUAL */
     UI_HAND,                        /* PLAY: arg 0..3 = R1..R4, 4 = their screen */

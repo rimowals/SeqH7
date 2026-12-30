@@ -22,6 +22,7 @@
  * Mute acts at once: notes of the part that are sounding get their note-off
  * on the next tick and no new ones start. Controllers and Program Changes of
  * a muted part are still sent, so the sound is right after unmuting.
+ * While at least one part is on solo only those on solo play, muted or not.
  *
  * All seq_engine_* setters are safe to call from the main loop while the
  * timer interrupt runs; they take effect on the next tick.
@@ -158,7 +159,11 @@ void     seq_engine_set_switch_mode(seq_switch_t mode);
 seq_switch_t seq_engine_switch_mode(void);
 
 void     seq_engine_set_mute(uint8_t part, bool mute);
-bool     seq_engine_muted(uint8_t part);
+bool     seq_engine_muted(uint8_t part);                /* its own mute, whatever is on solo */
+void     seq_engine_set_solo(uint8_t part, bool solo);  /* goes off with seq_engine_set_song() */
+bool     seq_engine_solo(uint8_t part);
+bool     seq_engine_any_solo(void);
+bool     seq_engine_silent(uint8_t part);               /* the patterns of the part make no sound now */
 
 /* What the channel of a part got last from somewhere else than its own settings: CC 7, 10, 91 and 93 of a
  * pattern, an INIT change, a keyboard, or a part on the same channel. As value + 1; 0 = its own value holds.

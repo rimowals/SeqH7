@@ -300,7 +300,7 @@ static void set_mute(bool on)
 {
     if (part >= app_song()->part_count) { app_say("Part %d is empty", part + 1); return; }
     seq_engine_set_mute((uint8_t)part, on);
-    app_say("%s: %d %s", on ? "Mute" : "Unmute", part + 1, seq_part_name(app_song(), (uint8_t)part));
+    app_say("%s: %d %s%s", on ? "Mute" : "Unmute", part + 1, seq_part_name(app_song(), (uint8_t)part), seq_engine_any_solo() ? ", but SOLO is on" : "");
 }
 
 static void set_view(int v)

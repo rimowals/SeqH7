@@ -27,7 +27,7 @@ typedef struct {
 
 static const seq_song_t *song;
 static pending_off_t  offs[SEQ_MAX_PENDING_OFFS];
-static bool           mute[SEQ_MAX_PARTS];
+static bool           mute[SEQ_MAX_PARTS], solo[SEQ_MAX_PARTS];
 static uint16_t       ev_idx[SEQ_MAX_PARTS];   /* next event per part in its pattern */
 static uint16_t       note_idx[SEQ_MAX_PARTS]; /* with PLAY FX: the next note, ev_idx the next of the rest */
 
@@ -359,11 +359,20 @@ static void flush_note_offs(void)
     }
 }
 
+bool seq_engine_any_solo(void)
+{
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) if (solo[p]) return true;
+    return false;
+}
+
+bool seq_engine_silent(uint8_t p) { return p < SEQ_MAX_PARTS && (seq_engine_any_solo() ? !solo[p] : mute[p]); }
+
 static void process_note_offs(void)
 {
+    const bool *plays = seq_engine_any_solo() ? solo : NULL;
     for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) {
         pending_off_t *o = &offs[i];
-        if (o->active && ((int32_t)(pos - o->due) >= 0 || (o->part < SEQ_MAX_PARTS && mute[o->part]))) send_note_off(o);
+        if (o->active && ((int32_t)(pos - o->due) >= 0 || (o->part < SEQ_MAX_PARTS && (plays ? !plays[o->part] : mute[o->part])))) send_note_off(o);
     }
 }
 
@@ -601,9 +610,9 @@ static void take_song(void)
     new_taken = new_seq;
     const seq_song_t *old = song;
     const seq_section_t *was = &song->sections[cur];
-    bool m[SEQ_MAX_PARTS] = { false };
-    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) if (new_parts[p] < SEQ_MAX_PARTS) m[new_parts[p]] = mute[p];
-    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) mute[p] = m[p];
+    bool m[SEQ_MAX_PARTS] = { false }, alone[SEQ_MAX_PARTS] = { false };
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) if (new_parts[p] < SEQ_MAX_PARTS) { m[new_parts[p]] = mute[p]; alone[new_parts[p]] = solo[p]; }
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) { mute[p] = m[p]; solo[p] = alone[p]; }
     for (uint8_t k = 0; k < CONTROLS; k++) {
         uint32_t to = 0u;
         for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) if ((moved_on[k] >> p & 1u) != 0u && new_parts[p] < SEQ_MAX_PARTS) to |= 1ul << new_parts[p];
@@ -724,10 +733,10 @@ static void emit(const seq_part_t *part, uint8_t p, const seq_event_t *e)
         seq_rule_t rule = *seq_rule_of(song, sec, p);
         const seq_chord_t from = seq_source_chord(sec, &rule);
         if (sec->harmony == SEQ_HARMONY_ROOT && rule.rule != HARM_OFF) rule.rule = HARM_ROOT;
-        if (!mute[p] && harm_plays(&rule, chord_now ? &chord : &c_major)) play_chord_note(p, &rule, &from, chord_now ? &chord : &from, e->d1, e->d2, e->gate);
+        if (!seq_engine_silent(p) && harm_plays(&rule, chord_now ? &chord : &c_major)) play_chord_note(p, &rule, &from, chord_now ? &chord : &from, e->d1, e->d2, e->gate);
     } else if (hi == 0x90u && e->d2 != 0u) {
         int note = e->d1 + part->transpose;
-        if (!mute[p] && note >= 0 && note <= 127) play_note(p, part->port, ch, (uint8_t)note, e->d2, e->gate);
+        if (!seq_engine_silent(p) && note >= 0 && note <= 127) play_note(p, part->port, ch, (uint8_t)note, e->d2, e->gate);
     } else if (hi == 0xC0u || hi == 0xD0u) {
         uint8_t m[2] = { (uint8_t)(hi | ch), e->d1 };
         route_put(part->port, m, 2u);
@@ -1113,6 +1122,7 @@ bool seq_engine_set_song(const seq_song_t *s)
     bar_len = seq_song_bar_ticks(s);
     for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) {
         mute[p] = (p < s->part_count) ? s->parts[p].mute : false;
+        solo[p] = false;
     }
     start_section = cur = 0u;
     sec_len = seq_section_ticks(s, 0u);
@@ -1297,6 +1307,8 @@ void seq_engine_get_click(seq_click_t *c)
 
 void seq_engine_set_mute(uint8_t p, bool m) { if (p < SEQ_MAX_PARTS) mute[p] = m; }
 bool seq_engine_muted(uint8_t p)            { return p < SEQ_MAX_PARTS && mute[p]; }
+void seq_engine_set_solo(uint8_t p, bool s) { if (p < SEQ_MAX_PARTS) solo[p] = s; }
+bool seq_engine_solo(uint8_t p)             { return p < SEQ_MAX_PARTS && solo[p]; }
 
 uint8_t seq_engine_mix(uint8_t p, seq_mix_t k)      { return p < SEQ_MAX_PARTS ? mix[p][k] : 0u; }
 void    seq_engine_mix_own(uint8_t p, seq_mix_t k)  { if (p < SEQ_MAX_PARTS) mix[p][k] = 0u; }

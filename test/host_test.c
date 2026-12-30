@@ -638,6 +638,51 @@ static void test_mix(void)
 #undef MIX
 }
 
+/* Only the parts on solo play, also muted ones; the mutes are there again afterwards. */
+static void test_solo(void)
+{
+    static const seq_event_t ev[] = { { 0, BAR, 0x90, 60, 100 }, { STEP, 10, 0x90, 64, 100 }, { STEP, 0, 0xB0, 11, 90 } };
+    static const seq_clip_t clip = { ev, 3, BAR };
+    static seq_section_t sec[1];
+    static seq_song_t s, moved;
+    memset(&s, 0, sizeof s);
+    s.part_count = 3; s.sections = sec; s.section_count = 1; s.meter_num = 4; s.meter_den = 4;
+    sec[0].bars = 1; sec[0].fill = SEQ_NONE;
+    for (uint8_t p = 0; p < 3; p++) { sec[0].pattern[p] = &clip; s.parts[p].channel = p; }
+    s.parts[1].mute = true;
+    reset(&s);
+    int c, a, b;
+#define PLAYED(from, to, x, y, z) do { parse(0, &c, &a, &b); CHECK(count_on(0, from, to, 64) == x && count_on(1, from, to, 64) == y && count_on(2, from, to, 64) == z, \
+        "from %d: %d %d %d", (int)(from), count_on(0, from, to, 64), count_on(1, from, to, 64), count_on(2, from, to, 64)); } while (0)
+    seq_engine_request_start();
+    run(BAR + 5u);
+    CHECK(seq_engine_silent(1) && !seq_engine_silent(0) && !seq_engine_any_solo(), "no solo: the mute");
+    seq_engine_set_solo(1, true);
+    CHECK(!seq_engine_silent(1) && seq_engine_silent(0) && seq_engine_muted(1) && !seq_engine_muted(0), "solo is over the mute");
+    run(3);
+    int off = 0, cc = 0;
+    for (uint32_t i = 0; i + 1 < wire_len[0]; i++) if ((wire[0][i].b == 0x80 || wire[0][i].b == 0x82) && wire[0][i + 1].b == 60 && wire[0][i].tick >= BAR + 5u) off++;
+    CHECK(off == 2, "the others end at once: %d", off);
+    run(BAR - 8u);
+    seq_engine_set_solo(2, true); run(BAR);
+    seq_engine_set_solo(1, false); run(BAR);
+    /* parts change places: 2 -> 0 */
+    uint8_t map[SEQ_MAX_SECTIONS], parts[SEQ_MAX_PARTS];
+    for (uint8_t i = 0; i < SEQ_MAX_SECTIONS; i++) map[i] = i;
+    for (uint8_t i = 0; i < SEQ_MAX_PARTS; i++) parts[i] = i == 0u ? 2u : i == 2u ? 0u : i;
+    moved = s; moved.parts[0] = s.parts[2]; moved.parts[2] = s.parts[0];
+    seq_engine_change_song(&moved, map, parts); run(1);
+    CHECK(seq_engine_solo(0) && !seq_engine_solo(2) && !seq_engine_silent(0) && seq_engine_silent(2), "goes with its part");
+    seq_engine_set_solo(0, false); run(BAR - 1u);
+    stop();
+    PLAYED(0, BAR, 1, 0, 1); PLAYED(BAR, 2u * BAR, 0, 1, 0); PLAYED(2u * BAR, 3u * BAR, 0, 1, 1); PLAYED(3u * BAR, 4u * BAR, 0, 0, 1); PLAYED(4u * BAR, 5u * BAR, 1, 0, 1);
+    for (int i = 0; i < nmsgs; i++) if ((msgs[i].s & 0xF0) == 0xB0 && msgs[i].d1 == 11) cc++;
+    CHECK(cc == 15, "controllers go on: %d", cc);
+    seq_engine_set_solo(1, true);
+    CHECK(seq_engine_set_song(&s) && !seq_engine_any_solo() && seq_engine_muted(1), "another song: no solo");
+#undef PLAYED
+}
+
 static void test_panic(void)
 {
     reset(demo_song());
@@ -2416,6 +2461,7 @@ int main(void)
     test_time_to_change();
     test_mute_now();
     test_mix();
+    test_solo();
     test_panic();
     test_ctl_map();
     test_oxygen();

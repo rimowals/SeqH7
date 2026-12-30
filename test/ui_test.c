@@ -3577,6 +3577,20 @@ static void test_mixer(void)
     /* choose, mute, RESET */
     tap(224, 250); CHECK(!seq_engine_muted(2), "not muted");
     tap(200, 370); CHECK(seq_engine_muted(2), "MUTE"); tap(200, 370); CHECK(!seq_engine_muted(2), "again");
+    /* the same buttons as SOLO */
+    CHECK(ui_hit(750, 350, &arg) == UI_MIX_OP && arg == 1 && ui_hit(750, 380, &arg) == UI_MIX_OP && arg == 2, "three buttons");
+    tap(112, 370); CHECK(seq_engine_muted(1), "MUTE 2");
+    tap(750, 350); SAYS("Buttons: SOLO, only the chosen parts play"); CHECK(!seq_engine_any_solo(), "none yet");
+    tap(200, 370); SAYS("Solo: 3 Pad"); CHECK(seq_engine_solo(2) && !seq_engine_muted(2) && seq_engine_silent(0), "SOLO");
+    ctl(CTL_MUTE_TOGGLE, 0, 1); SAYS("Solo: 2 Lead"); CHECK(seq_engine_solo(1) && seq_engine_muted(1) && !seq_engine_silent(1), "the controller too");
+    poll(300); check_screen("mixer_solo"); resync();
+    tap(48, 450); poll(300); check_screen("play_solo"); resync();
+    tap(136, 290); SAYS("Unmute: 2 Lead, but SOLO is on"); tap(136, 290); CHECK(seq_engine_solo(1) && seq_engine_muted(1), "PLAY has MUTE");
+    tap(400, 450); poll(300); check_screen("parts_solo"); resync(); tap(750, 182);
+    CHECK(ui_hit(200, 370, &arg) == UI_MIX_MUTE, "MIXER again");
+    tap(112, 370); SAYS("Solo off: 2 Lead"); tap(200, 370); SAYS("Solo off: 3 Pad, all play but the muted ones"); CHECK(!seq_engine_silent(0) && seq_engine_silent(1), "as before");
+    tap(200, 370); tap(750, 350); SAYS("Buttons: MUTE, solo is off"); CHECK(!seq_engine_any_solo() && seq_engine_muted(1), "the mute has stayed");
+    tap(112, 370); SAYS("Unmute: 2 Lead"); tap(224, 250);
     tap(750, 374); CHECK(MIXP(2)->volume == 101u && MIXP(2)->pan == 65u && MIXP(2)->reverb == 41u && MIXP(2)->chorus == 21u, "RESET: %s", app_message());
     tap(570, 450); CHECK(MIXP(2)->volume == 81u && MIXP(2)->pan == 70u, "UNDO of RESET");
 

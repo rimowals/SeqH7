@@ -7,7 +7,7 @@
 #include "ui.h"
 #include "sections.h"                           /* value_source_t */
 
-typedef enum { PART_NEW = 0, PART_DELETE, PART_SEND, PART_UNMUTE_ALL, PART_MUTE, PART_NO_SOUND, PART_RENAME, PART_LOCK } part_op_t;
+typedef enum { PART_NEW = 0, PART_DELETE, PART_SEND, PART_UNMUTE_ALL, PART_MUTE, PART_NO_SOUND, PART_RENAME, PART_LOCK, PART_SOLO } part_op_t;
 
 void parts_reset(void);                         /* another song */
 void parts_model(ui_model_t *m);

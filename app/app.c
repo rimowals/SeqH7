@@ -413,15 +413,18 @@ static void cancel_request(void)
     seq_engine_cancel_request();
 }
 
+static bool on_mixer(void);
+
 static void mute_part(uint8_t p)
 {
     if (p >= song->part_count) {
         say("Part %u is empty", p + 1u);
         return;
     }
+    if (on_mixer() && mixer_solos()) { mixer_solo(p); return; }
     bool on = !seq_engine_muted(p);
     seq_engine_set_mute(p, on);
-    say("%s: %u %s", on ? "Mute" : "Unmute", p + 1u, seq_part_name(song, p));
+    say("%s: %u %s%s", on ? "Mute" : "Unmute", p + 1u, seq_part_name(song, p), seq_engine_any_solo() ? ", but SOLO is on" : "");
 }
 
 static void toggle_switch_mode(void)
@@ -993,7 +996,7 @@ static const struct { const char *name; part_op_t op; } part_menu[] = {
     { "New part", PART_NEW },               { "Delete part", PART_DELETE },
     { "Rename part", PART_RENAME },         { "Mute or unmute part", PART_MUTE },   { "Unmute all parts", PART_UNMUTE_ALL },
     { "Send INIT", PART_SEND },             { "No sound", PART_NO_SOUND },
-    { "Lock or unlock volume", PART_LOCK },
+    { "Lock or unlock volume", PART_LOCK }, { "Solo on or off", PART_SOLO },
 };
 #define PART_MENU (int)(sizeof part_menu / sizeof part_menu[0])
 
@@ -1264,7 +1267,7 @@ static void menu_do(int i)
     } else if (i == 7) {
         open_hands(-1);
     } else {
-        for (uint8_t p = 0; p < song->part_count; p++) seq_engine_set_mute(p, false);
+        for (uint8_t p = 0; p < song->part_count; p++) { seq_engine_set_mute(p, false); seq_engine_set_solo(p, false); }
         say("All parts play");
     }
 }
@@ -1941,7 +1944,7 @@ static void on_tap(ui_target_t target, int arg)
     case UI_MIX_LOCK:     mixer_lock((uint8_t)(part_bank * 8 + arg)); break;
     case UI_HARM:         if (part_bank * 8 + arg == model.part && model.part < song->part_count) (void)open_choices(HARMS_P_RULE); else if (part_bank * 8 + arg < song->part_count) parts_select((uint8_t)(part_bank * 8 + arg)); else say("Part %d is empty", part_bank * 8 + arg + 1); break;
     case UI_HARM_OP:      if (arg == 0) harms_switch(); else harms_usual(); break;
-    case UI_MIX_OP:       if (arg == 0) mixer_next_knobs(); else { parts_model(&model); mixer_defaults(model.part); } break;
+    case UI_MIX_OP:       if (arg == 0) mixer_next_knobs(); else if (arg == 1) mixer_next_buttons(); else { parts_model(&model); mixer_defaults(model.part); } break;
     case UI_PARAM:        if (on_mixer()) { parts_select((uint8_t)(part_bank * 8 + arg)); mixer_focus(false); } else if (on_harm()) harms_param(arg); else if (on_parts()) { if (part_field(arg) == UI_PP_NAME) parts_rename(); else parts_param(part_field(arg)); } else if (on_devices()) devices_tap_param(arg); else if (on_hands()) hands_param(arg); else if (on_inputs()) inputs_param(arg); else if (on_import()) import_param(arg); else if (on_pattern()) pattern_param(arg); else if (on_tracks()) tracks_param(arg); else if (on_control()) control_param(arg); else if (on_chords()) chords_param(arg); else if (on_song()) song_param(arg); else if (arg == UI_P_NAME) sections_rename(); else sections_param(arg); break;
     case UI_PATTERN_VIEW: pattern_view(arg); break;
     case UI_RULER:        pattern_page(arg < UI_ROLL_COLUMNS / 2 ? -1 : 1); break;
@@ -2441,10 +2444,12 @@ static void draw(uint32_t now)
     model.switch_mode = seq_engine_switch_mode();
     seq_engine_get_click(&model.click);
     model.tempo_x100 = model.st.tempo_x100;
-    model.mute_mask = 0u;
+    model.mute_mask = model.own_mute = model.solo_mask = 0u;
     for (uint8_t p = 0; p < song->part_count; p++) {
         const seq_part_t *part = &song->parts[p];
-        if (seq_engine_muted(p)) model.mute_mask |= 1ul << p;
+        if (seq_engine_silent(p)) model.mute_mask |= 1ul << p;
+        if (seq_engine_muted(p))  model.own_mute  |= 1ul << p;
+        if (seq_engine_solo(p))   model.solo_mask |= 1ul << p;
         model.level[p] = act_level[part->port][part->channel];
     }
     model.section_bank = section_bank;

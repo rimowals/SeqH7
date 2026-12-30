@@ -143,7 +143,7 @@ static void mute(void)
 {
     bool on = !seq_engine_muted(sel);
     seq_engine_set_mute(sel, on);
-    app_say("%s: %u %s", on ? "Mute" : "Unmute", sel + 1u, name());
+    app_say("%s: %u %s%s", on ? "Mute" : "Unmute", sel + 1u, name(), seq_engine_any_solo() ? ", but SOLO is on" : "");
 }
 
 void parts_do(part_op_t op)
@@ -161,7 +161,7 @@ void parts_do(part_op_t op)
         return;
     }
     if (op == PART_UNMUTE_ALL) {
-        for (uint8_t p = 0; p < app_song()->part_count; p++) seq_engine_set_mute(p, false);
+        for (uint8_t p = 0; p < app_song()->part_count; p++) { seq_engine_set_mute(p, false); seq_engine_set_solo(p, false); }
         app_say("All parts play");
         return;
     }
@@ -174,6 +174,8 @@ void parts_do(part_op_t op)
         if (part->sound)  app_say("Sent: INIT of %s, %s", name(), part->sound_name);
         else if (part->volume || part->pan || part->reverb || part->chorus) app_say("Sent: INIT of %s, without a sound", name());
         else              app_say("%s: INIT is empty, nothing to send", name());
+    } else if (op == PART_SOLO) {
+        mixer_solo(sel);
     } else if (op == PART_LOCK) {
         mixer_lock(sel);
     } else if (op == PART_NO_SOUND) {

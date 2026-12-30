@@ -26,6 +26,7 @@
 #define DRAW_BUDGET_MS 10u         /* past this, activity bars wait for the next frame */
 
 static const ui_model_t *m;
+static const char *why_silent(int p) { return m->solo_mask ? "NO SOLO" : (m->own_mute >> p) & 1u ? "MUTE" : ""; }
 static uint32_t tick;               /* the tick sounding now */
 static uint8_t  order[SEQ_MAX_SECTIONS];    /* SECTIONS: the list, fills at the end */
 static int      sel_row;                    /* the chosen section in it */
@@ -334,7 +335,7 @@ static void z_part(int i)
     int nx = x + 4 + (p >= 9 ? 18 : 10);
     gfx_text(nx, y + 1, 16, sel ? C_BLACK : mute ? C_DIM : C_WHITE, GFX_LEFT, (x + 82 - nx) / 8, seq_part_name(m->song, (uint8_t)p));
     if (mute) {
-        gfx_text(x + 42, y + 14, 16, C_DIM, GFX_CENTER, 0, "MUTE");
+        gfx_text(x + 42, y + 14, 16, C_DIM, GFX_CENTER, 0, why_silent(p));
     } else {
         gfx_rect(x + 4, y + 19, 76, 6, C_PANEL1);
         gfx_rect(x + 4, y + 19, m->level[p], 6, C_DATA);
@@ -676,7 +677,7 @@ static void part_param(int c, int i)
         case UI_PP_VOLUME:  if (p->volume) snprintf(b, sizeof b, "%u", p->volume - 1u); else dim = true; break;
         case UI_PP_PAN:     if (p->pan) ui_pan_text(b, sizeof b, p->pan - 1); else dim = true; break;
         case UI_PP_TRANSP:  snprintf(b, sizeof b, p->transpose ? "%+d" : "%d", p->transpose); break;
-        case UI_PP_MUTE:    snprintf(b, sizeof b, "%s", part_muted(m->part) ? "yes" : "no"); break;
+        case UI_PP_MUTE:    snprintf(b, sizeof b, "%s", (m->own_mute >> m->part) & 1u ? "yes" : "no"); break;
         case UI_PP_REVERB:  if (p->reverb) snprintf(b, sizeof b, "%u", p->reverb - 1u); else dim = true; break;
         case UI_PP_CHORUS:  if (p->chorus) snprintf(b, sizeof b, "%u", p->chorus - 1u); else dim = true; break;
         case UI_PP_LIST:    snprintf(b, sizeof b, "%s", sounds_list_name(sounds_opened())); break;
@@ -1362,12 +1363,12 @@ static void z_part_cell(int i)
     gfx_text(x + 8, y + 6, 24, sel ? C_BLACK : mute ? C_DIM : C_WHITE, GFX_LEFT, 13, b);
     snprintf(b, sizeof b, " ch. %u", part->channel + 1u);
     bool own = !devices_part_channel(part->port);
-    int room = (mute ? 14 : 19) - (own ? 0 : gfx_len(b)), len = gfx_len(devices_name(part->port));
+    int room = (mute ? m->solo_mask ? 11 : 14 : 19) - (own ? 0 : gfx_len(b)), len = gfx_len(devices_name(part->port));
     uint16_t c = sel ? C_BLACK : devices_ready(part->port) ? C_DIM : C_RED;
     gfx_text(x + 8, y + 36, 16, c, GFX_LEFT, room, devices_name(part->port));
     if (!own) gfx_text(x + 8 + 8 * (len < room ? len : room), y + 36, 16, c, GFX_LEFT, 0, b);
     if (mute) {
-        gfx_text(x + 164, y + 36, 16, sel ? C_BLACK : C_WHITE, GFX_RIGHT, 0, "MUTE");
+        gfx_text(x + 164, y + 36, 16, sel ? C_BLACK : C_WHITE, GFX_RIGHT, 0, why_silent(p));
     } else {
         gfx_rect(x + 8, y + 58, 152, 4, sel ? C_BG : C_PANEL1);
         gfx_rect(x + 8, y + 58, m->level[p] * 2, 4, C_DATA);
@@ -1506,7 +1507,7 @@ static void mix_button(int x, bool there, bool on, const char *name)
 static void z_mix_mute(int i)
 {
     int p = m->part_bank * 8 + i;
-    mix_button(col(i), p < m->song->part_count, part_muted(p), "MUTE");
+    mix_button(col(i), p < m->song->part_count, ((m->mix_solos ? m->solo_mask : m->own_mute) >> p) & 1u, m->mix_solos ? "SOLO" : "MUTE");
 }
 
 static void z_mix_lock(int i)
@@ -1518,9 +1519,11 @@ static void z_mix_lock(int i)
 
 static void z_mix_op(int i)
 {
-    bool off = i == 1 && m->part >= m->song->part_count;
-    gfx_frame(708, 304 + 48 * i, 84, 44, 2, off ? C_PANEL2 : C_DIM);
-    gfx_text(750, 318 + 48 * i, 16, off ? C_EMPTY : C_WHITE, GFX_CENTER, 0, i ? "RESET" : ui_part_param_name[m->mix_knobs]);
+    bool off = i == 2 && m->part >= m->song->part_count, on = i == 1 && m->mix_solos;
+    int y = 304 + 32 * i;
+    if (on) gfx_rect(708, y, 84, 28, C_WHITE);
+    else    gfx_frame(708, y, 84, 28, 2, off ? C_PANEL2 : C_DIM);
+    gfx_text(750, y + 6, 16, on ? C_BLACK : off ? C_EMPTY : C_WHITE, GFX_CENTER, 0, i == 0 ? ui_part_param_name[m->mix_knobs] : i == 2 ? "RESET" : on ? "SOLO" : "MUTE");
 }
 
 /* ---- HARMONY ----------------------------------------------------------------------------- */
@@ -2133,6 +2136,8 @@ static void z_ribbon(int arg)
                                   : "knobs: row NAME–INPUT | upper: SECTIONS | lower: MUTE | knob 9: TEMPO";
     if (mix) t = m->controller2 ? "faders: VOLUME | knobs: the upper row | S: SECTIONS | M: MUTE | TRACK: next parts"
                                 : "faders: VOLUME | knobs: the upper row | upper: SECTIONS | lower: MUTE | knob 9: TEMPO";
+    if (mix && m->mix_solos) t = m->controller2 ? "faders: VOLUME | knobs: the upper row | S: SECTIONS | M: SOLO | TRACK: next parts"
+                                                : "faders: VOLUME | knobs: the upper row | upper: SECTIONS | lower: SOLO | knob 9: TEMPO";
     if (init) t = m->controller2 ? "knobs: row LIST–TRANSP. | S: SECTIONS | M: MUTE | TRACK: next parts"
                                  : "knobs: row LIST–TRANSP. | upper: SECTIONS | lower: MUTE | knob 9: TEMPO";
     if (chain) t = m->controller2 ? "knobs: row SECTION–AT END | S: SECTIONS | M: MUTE | SET + knob 8: TEMPO"
@@ -2457,8 +2462,8 @@ static int layout;
 #define N_LAYER   (9 + 32 + 4 + 4)
 /* PARTS: the same row, 8 parts, information, 4 buttons, 4 views */
 #define N_PARTS_SCREEN (9 + 8 + 1 + 4 + 4)
-/* MIXER: the same row, 8 columns, their levels, mutes, locks, 4 views, 2 buttons */
-#define N_MIXER   (9 + 8 + 8 + 8 + 8 + 4 + 2)
+/* MIXER: the same row, 8 columns, their levels, mutes, locks, 4 views, 3 buttons */
+#define N_MIXER   (9 + 8 + 8 + 8 + 8 + 4 + 3)
 /* HARMONY: the same row, 8 parts, 4 views, 2 buttons */
 #define N_HARMONY (9 + 8 + 4 + 2)
 /* RIGHT HAND: the row, four cards, 3 buttons */
@@ -2628,7 +2633,7 @@ static zone_t sections_zone(int i, int *arg)
         else if ((i -= 8) < 8)  { x = col(i); y = 348; w = 42; h = 56; draw = z_mix_mute; }
         else if ((i -= 8) < 8)  { x = col(i) + 42; y = 348; w = 46; h = 56; draw = z_mix_lock; }
         else if ((i -= 8) < 4)  { x = 708; y = 112 + 48 * i; w = 92; h = 48; draw = z_part_view; }
-        else                    { i -= 4; x = 708; y = 304 + 48 * i; w = 92; h = 48; draw = z_mix_op; }
+        else                    { i -= 4; x = 708; y = 304 + 32 * i; w = 92; h = i == 2 ? 36 : 32; draw = z_mix_op; }
     } else if (layout == L_HARMONY) {
         i -= 9;
         if (i < 8)      { x = 4; y = 112 + 36 * i; w = 704; h = 36; draw = z_harm; }
