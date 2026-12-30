@@ -151,6 +151,7 @@ static setup_t        setup[SEQ_MAX_PARTS];
 #define SETUP_CHORUS 8u
 #define SETUP_SOUND  16u
 static uint8_t        setup_send[SEQ_MAX_PARTS];            /* still to be sent */
+static volatile uint8_t mix[SEQ_MAX_PARTS][SEQ_MIX_COUNT];  /* see seq_engine_mix() */
 static volatile uint8_t tempo_check;          /* look for the changes again: 1 the song changed, 2 another place */
 static volatile bool  clock_out[SEQ_MIDI_PORTS];
 static bool           clock_runs[SEQ_MIDI_PORTS];     /* it has got Start and no Stop yet */
@@ -226,10 +227,39 @@ static void take_setup(const seq_tempo_t *at, bool on_beat)
     }
 }
 
+/* This went out to a channel: what do its parts have now? */
+static void note_mix(uint8_t port, uint8_t channel, uint8_t cc, uint8_t value)
+{
+    int k = cc == 7u ? SEQ_MIX_VOLUME : cc == 10u ? SEQ_MIX_PAN : cc == 91u ? SEQ_MIX_REVERB : cc == 93u ? SEQ_MIX_CHORUS : -1;
+    if (k < 0 || song == NULL) return;
+    for (uint8_t p = 0; p < song->part_count; p++) {
+        const seq_part_t *t = &song->parts[p];
+        if (t->port != port || t->channel != channel) continue;
+        uint8_t own = k == SEQ_MIX_VOLUME ? t->volume : k == SEQ_MIX_PAN ? t->pan : k == SEQ_MIX_REVERB ? t->reverb : t->chorus;
+        mix[p][k] = own == value + 1u ? 0u : (uint8_t)(value + 1u);
+    }
+}
+
+/* CC 7 of this channel is left out: a part there is locked. */
+static bool locked(uint8_t port, uint8_t channel, uint8_t cc)
+{
+    if (cc != 7u || song == NULL) return false;
+    for (uint8_t p = 0; p < song->part_count; p++) if (song->parts[p].lock && song->parts[p].port == port && song->parts[p].channel == channel) return true;
+    return false;
+}
+
+static bool song_cc(const seq_part_t *part, uint8_t cc, uint8_t value)
+{
+    if (locked(part->port, part->channel, cc)) return true;
+    if (!route_put3(part->port, (uint8_t)(0xB0u | part->channel), cc, value)) return false;
+    note_mix(part->port, part->channel, cc, value);
+    return true;
+}
+
 static bool setup_cc(const seq_part_t *part, uint8_t cc, uint8_t value, uint8_t own)
 {
     if (value == 0u) value = own;
-    return value == 0u || route_put3(part->port, (uint8_t)(0xB0u | part->channel), cc, (uint8_t)(value - 1u));
+    return value == 0u || song_cc(part, cc, (uint8_t)(value - 1u));
 }
 
 /* Before the notes of the tick; what finds no room in the output waits for the next one. */
@@ -263,7 +293,11 @@ static void send_setup(void)
 static void forget_setup(void)
 {
     static const setup_t none = { 0u };
-    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) { setup[p] = none; setup_send[p] = 0u; }
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) {
+        setup[p] = none;
+        setup_send[p] = 0u;
+        for (int k = 0; k < SEQ_MIX_COUNT; k++) mix[p][k] = 0u;
+    }
 }
 
 /* the chord of the chain at a place; one that is played stays until the next change */
@@ -576,11 +610,18 @@ static void take_song(void)
         moved_on[k] = to;
     }
     setup_t had[SEQ_MAX_PARTS] = { { 0u } };
-    uint8_t waits[SEQ_MAX_PARTS] = { 0u };
+    uint8_t waits[SEQ_MAX_PARTS] = { 0u }, mixed[SEQ_MAX_PARTS][SEQ_MIX_COUNT] = { { 0u } };
     for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) {
-        if (new_parts[p] < SEQ_MAX_PARTS) { had[new_parts[p]] = setup[p]; waits[new_parts[p]] = setup_send[p]; }
+        if (new_parts[p] >= SEQ_MAX_PARTS) continue;
+        had[new_parts[p]] = setup[p];
+        waits[new_parts[p]] = setup_send[p];
+        for (int k = 0; k < SEQ_MIX_COUNT; k++) mixed[new_parts[p]][k] = mix[p][k];
     }
-    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) { setup[p] = had[p]; setup_send[p] = waits[p]; }
+    for (uint8_t p = 0; p < SEQ_MAX_PARTS; p++) {
+        setup[p] = had[p];
+        setup_send[p] = waits[p];
+        for (int k = 0; k < SEQ_MIX_COUNT; k++) mix[p][k] = mixed[p][k];
+    }
     for (uint16_t i = 0; i < SEQ_MAX_PENDING_OFFS; i++) {
         pending_off_t *o = &offs[i];
         if (o->active && o->part < SEQ_MAX_PARTS) {
@@ -690,6 +731,8 @@ static void emit(const seq_part_t *part, uint8_t p, const seq_event_t *e)
     } else if (hi == 0xC0u || hi == 0xD0u) {
         uint8_t m[2] = { (uint8_t)(hi | ch), e->d1 };
         route_put(part->port, m, 2u);
+    } else if (hi == 0xB0u) {
+        (void)song_cc(part, e->d1, e->d2);
     } else if (hi != 0x80u && hi != 0x90u) {
         route_put3(part->port, (uint8_t)(hi | ch), e->d1, e->d2);
     }
@@ -740,6 +783,7 @@ static void live_control(uint8_t hi, uint8_t d1, uint8_t d2)
         bool twice = false;
         for (uint8_t q = 0; q < p; q++) if ((to >> q & 1u) != 0u && song->parts[q].port == part->port && song->parts[q].channel == part->channel) twice = true;
         if (twice) continue;
+        if (hi == 0xB0u) { (void)song_cc(part, d1, d2); continue; }
         uint8_t m[3] = { (uint8_t)(hi | part->channel), d1, d2 };
         route_put(part->port, m, hi == 0xD0u ? 2u : 3u);
     }
@@ -1133,6 +1177,7 @@ static void send_waiting_cc(void)
     if (i == cc_head || route_pending(cc_queue[i].port) != 0u) return;
     uint8_t m[3] = { cc_queue[i].status, cc_queue[i].d1, cc_queue[i].d2 };
     route_put(cc_queue[i].port, m, (m[0] & 0xF0u) == 0xC0u ? 2u : 3u);
+    if ((m[0] & 0xF0u) == 0xB0u) note_mix(cc_queue[i].port, m[0] & 0x0Fu, m[1], m[2]);
     cc_tail = (uint16_t)((i + 1u) % CC_QUEUE);
 }
 
@@ -1252,6 +1297,9 @@ void seq_engine_get_click(seq_click_t *c)
 
 void seq_engine_set_mute(uint8_t p, bool m) { if (p < SEQ_MAX_PARTS) mute[p] = m; }
 bool seq_engine_muted(uint8_t p)            { return p < SEQ_MAX_PARTS && mute[p]; }
+
+uint8_t seq_engine_mix(uint8_t p, seq_mix_t k)      { return p < SEQ_MAX_PARTS ? mix[p][k] : 0u; }
+void    seq_engine_mix_own(uint8_t p, seq_mix_t k)  { if (p < SEQ_MAX_PARTS) mix[p][k] = 0u; }
 
 void seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2) { seq_engine_input_of(source, SEQ_DEVICE_NONE, status, d1, d2); }
 

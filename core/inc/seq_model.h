@@ -64,6 +64,7 @@ typedef struct {
     uint16_t quantize;  /* ticks of the grid the notes go to, 0 = as recorded */
     uint8_t  swing;     /* % of two grid steps (1/16 without QUANTIZE) where the second one plays; 0 or 50 = none, up to 75 */
     seq_rule_t harm;    /* how its patterns follow the chord; all 0 = they do not */
+    bool    lock;       /* only `volume` sets the volume: CC 7 of patterns, INIT changes and keyboards is left out */
 } seq_part_t;
 
 typedef enum {

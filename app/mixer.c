@@ -49,10 +49,17 @@ static uint8_t *field(seq_part_t *p, int param)
 /* what a part starts from: nobody knows what the instrument has now */
 static uint8_t usual(int param) { return param == UI_PP_PAN ? 65u : param == UI_PP_REVERB ? 41u : param == UI_PP_CHORUS ? 21u : 101u; }
 
+static seq_mix_t cc_of(int param)
+{
+    return param == UI_PP_PAN ? SEQ_MIX_PAN : param == UI_PP_REVERB ? SEQ_MIX_REVERB : param == UI_PP_CHORUS ? SEQ_MIX_CHORUS : SEQ_MIX_VOLUME;
+}
+
+/* What the instrument has now: the song may have set another value than the one of the part. */
 static uint8_t value_of(uint8_t part, int param)
 {
+    uint8_t live = seq_engine_mix(part, cc_of(param));
     seq_part_t v = app_song()->parts[part];
-    return *field(&v, param);
+    return live ? live : *field(&v, param);
 }
 
 static void told(uint8_t part, int param)
@@ -79,7 +86,7 @@ static void put(uint8_t part, int param, uint8_t value)
         last.param = param;
         last.song = app_song();
         last.at = now;
-    }
+    } else if (seq_engine_mix(part, cc_of(param)) != 0u) app_send_mix(part, cc_of(param));
     told(part, param);
 }
 
@@ -101,18 +108,31 @@ void mixer_change(int cell, int param, int steps)
 
 void mixer_knob(int cell, int steps) { mixer_change(cell, knobs, steps); }
 
+void mixer_lock(uint8_t part)
+{
+    if (!exists(part)) return;
+    seq_part_t v = app_song()->parts[part];
+    v.lock = !v.lock;
+    if (v.lock && value_of(part, UI_PP_VOLUME)) v.volume = value_of(part, UI_PP_VOLUME);      /* the fader stays where it is */
+    if (!edit_set_part(part, &v, "lock of")) { app_say("LOCK: %s", edit_error()); return; }
+    app_edited();
+    if (v.lock) app_send_mix(part, SEQ_MIX_VOLUME);
+    app_say(v.lock ? "%s: only the fader sets the volume" : "%s: the song sets the volume too", seq_part_name(app_song(), part));
+}
+
 void mixer_defaults(uint8_t part)
 {
     static const int all[4] = { UI_PP_VOLUME, UI_PP_PAN, UI_PP_REVERB, UI_PP_CHORUS };
     if (!exists(part)) return;
     const char *name = seq_part_name(app_song(), part);
     seq_part_t v = app_song()->parts[part];
-    bool sent = false, other = false;
+    bool sent = false, other = false, moved = false;
     for (int i = 0; i < 4; i++) {
         uint8_t *f = field(&v, all[i]);
         if (*f == 0u) continue;                 /* the instrument keeps its own */
         sent = true;
         if (*f != usual(all[i])) other = true;
+        if (seq_engine_mix(part, cc_of(all[i])) != 0u) moved = true;
         *f = usual(all[i]);
     }
     if (!sent) { app_say("%s: nothing is sent, nothing to reset", name); return; }
@@ -120,6 +140,7 @@ void mixer_defaults(uint8_t part)
         if (!edit_set_part(part, &v, "mix of")) { app_say("RESET: %s", edit_error()); return; }
         app_edited();
     }
+    if (moved) for (int i = 0; i < 4; i++) app_send_mix(part, cc_of(all[i]));
     app_say("%s: usual volume, pan and effects", seq_part_name(app_song(), part));
 }
 
@@ -237,6 +258,8 @@ void mixer_model(ui_model_t *m)
         uint8_t part = part_of(i);
         bool there = part < app_song()->part_count && fader[i].pos != 0u;
         bool caught = there && fader[i].caught && fader[i].part == part && fader[i].mine == volume_now(i, part);
+        m->mix_volume[i] = part < app_song()->part_count ? value_of(part, UI_PP_VOLUME) : 0u;
+        m->mix_value[i] = part < app_song()->part_count ? value_of(part, knobs) : 0u;
         m->mix_fader[i] = there && !caught ? fader[i].pos : 0u;
     }
 }

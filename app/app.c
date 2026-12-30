@@ -145,9 +145,19 @@ uint8_t app_edited_part(void)
     return p;
 }
 
-static void send_cc(const seq_part_t *p, uint8_t cc, uint8_t value, int before)
+static void send_cc(const seq_part_t *p, seq_mix_t what, uint8_t value, int before)
 {
-    if (value != 0u && value != before) seq_engine_send_cc(p->port, p->channel, cc, (uint8_t)(value - 1u));
+    static const uint8_t cc[SEQ_MIX_COUNT] = { 7u, 10u, 91u, 93u };
+    if (value == before || (value == 0u && before < 0)) return;      /* the instrument keeps what it has */
+    seq_engine_mix_own((uint8_t)(p - song->parts), what);
+    if (value != 0u) seq_engine_send_cc(p->port, p->channel, cc[what], (uint8_t)(value - 1u));
+}
+
+void app_send_mix(uint8_t part, seq_mix_t what)
+{
+    if (part >= song->part_count) return;
+    const seq_part_t *p = &song->parts[part];
+    send_cc(p, what, what == SEQ_MIX_PAN ? p->pan : what == SEQ_MIX_REVERB ? p->reverb : what == SEQ_MIX_CHORUS ? p->chorus : p->volume, -1);
 }
 
 /* Sends what is set in INIT of a part and differs from `was` (0 = all of it). */
@@ -159,10 +169,10 @@ static void send_init(const seq_part_t *p, const seq_part_t *was)
         if (p->sound & SEQ_SOUND_LSB) seq_engine_send_cc(p->port, p->channel, 32u, p->lsb);
         seq_engine_send_program(p->port, p->channel, p->program);
     }
-    send_cc(p, 7u, p->volume, was ? was->volume : -1);
-    send_cc(p, 10u, p->pan, was ? was->pan : -1);
-    send_cc(p, 91u, p->reverb, was ? was->reverb : -1);
-    send_cc(p, 93u, p->chorus, was ? was->chorus : -1);
+    send_cc(p, SEQ_MIX_VOLUME, p->volume, was ? was->volume : -1);
+    send_cc(p, SEQ_MIX_PAN, p->pan, was ? was->pan : -1);
+    send_cc(p, SEQ_MIX_REVERB, p->reverb, was ? was->reverb : -1);
+    send_cc(p, SEQ_MIX_CHORUS, p->chorus, was ? was->chorus : -1);
 }
 
 void app_edited(void)
@@ -983,6 +993,7 @@ static const struct { const char *name; part_op_t op; } part_menu[] = {
     { "New part", PART_NEW },               { "Delete part", PART_DELETE },
     { "Rename part", PART_RENAME },         { "Mute or unmute part", PART_MUTE },   { "Unmute all parts", PART_UNMUTE_ALL },
     { "Send INIT", PART_SEND },             { "No sound", PART_NO_SOUND },
+    { "Lock or unlock volume", PART_LOCK },
 };
 #define PART_MENU (int)(sizeof part_menu / sizeof part_menu[0])
 
@@ -1853,6 +1864,7 @@ static bool on_down(ui_target_t target, int arg)
         return true;
     }
     if (target == UI_MIX_MUTE) { mute_part((uint8_t)(part_bank * 8 + arg)); return true; }
+    if (target == UI_MIX_LOCK) { mixer_lock((uint8_t)(part_bank * 8 + arg)); return true; }
     if (target == UI_MIX) {
         int x, y;
         touch_point(&x, &y);
@@ -1926,6 +1938,7 @@ static void on_tap(ui_target_t target, int arg)
     case UI_SONG_OP:      if (on_chords()) { if (chords_has()) chords_delete(); else (void)chords_add(); } else if (on_tracks()) leave_tracks(true); else if (on_control()) { if (control_has()) control_delete(); else (void)control_add(); } else song_add(); break;
     case UI_MIX:          mixer_focus(true); parts_select((uint8_t)(part_bank * 8 + arg)); break;
     case UI_MIX_MUTE:     mute_part((uint8_t)(part_bank * 8 + arg)); break;       /* the encoder */
+    case UI_MIX_LOCK:     mixer_lock((uint8_t)(part_bank * 8 + arg)); break;
     case UI_HARM:         if (part_bank * 8 + arg == model.part && model.part < song->part_count) (void)open_choices(HARMS_P_RULE); else if (part_bank * 8 + arg < song->part_count) parts_select((uint8_t)(part_bank * 8 + arg)); else say("Part %d is empty", part_bank * 8 + arg + 1); break;
     case UI_HARM_OP:      if (arg == 0) harms_switch(); else harms_usual(); break;
     case UI_MIX_OP:       if (arg == 0) mixer_next_knobs(); else { parts_model(&model); mixer_defaults(model.part); } break;
