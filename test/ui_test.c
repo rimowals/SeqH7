@@ -2678,6 +2678,56 @@ static void test_mapping_screen(void)
     tap(48, 130); tap(300, 370); SAYS("SECTION 1: cleared");
     tap(500, 370); poll(10); CHECK(ui_hit(500, 300, &arg) == UI_CONFIRM, "asks"); key(0x4C, 0);
     SAYS("MAPPING: all cleared"); CHECK(!midi(0, 0x99, 0x24, 100), "the pad plays again");
+
+    /* Behringer MOTOR 61 as it was read from it: the transport sends 0 when pressed and 127 when let go, the pads only 127 */
+    {
+        const usb_in_device_t motor = { .vid = 0x1397, .pid = 0x0061, .keys = true };
+        #define CC(n, v) do { PKT(2, motor, 0x0B, 0xB0, n, v); usb_in_poll(); poll(150); } while (0)
+        key(0x4A, 0); tap(100, 370);
+        CC(55, 127); SAYS("SECTION 1: CC55 ch1"); CC(55, 127); SAYS("SECTION 1 has this one, press another for SECTION 2");
+        CC(56, 127); SAYS("SECTION 2: CC56 ch1");
+        tap(48, 180);
+        CC(124, 0); SAYS("PLAY: CC124 ch1"); CHECK(mapping_selected() == 9, "STOP is next"); CC(124, 127); CHECK(mapping_selected() == 9, "let go");
+        CC(123, 0); SAYS("STOP: CC123 ch1"); CC(123, 127); CHECK(mapping_used() == 4 && mapping_learning(), "4: %d", mapping_used());
+        tap(100, 370); CHECK(!mapping_learning(), "the end");
+        for (int pass = 0; pass < 2; pass++) {
+            cmd(CTL_STOP, 0); run(5); CC(56, 127); run(5); seq_engine_status(&st); CHECK(st.section == 1, "pad: section 2, is %u, pending %u, runs %d: %s", st.section, st.pending, st.running, app_message());
+            CC(55, 127); run(5); seq_engine_status(&st); CHECK(st.section == 0, "pad: section 1");
+            CC(124, 0); run(5); CHECK(seq_engine_running(), "PLAY when pressed"); CC(124, 127); run(5); CHECK(seq_engine_running(), "let go: nothing");
+            CC(123, 0); run(5); CHECK(!seq_engine_running(), "STOP when pressed"); CC(123, 127);
+            if (pass) break;
+            poll(1200); n = storage_read("midimap.txt", f, sizeof f - 1u); f[n > 0 ? n : 0] = 0;
+            CHECK(strstr((char *)f, "PLAY=1397:0061 0 B0 7C 1\r\n") && strstr((char *)f, "SECTION 1=1397:0061 0 B0 37\r\n"), "file: %s", f);
+            app_init_song(mock_song(10)); run(20); CHECK(mapping_used() == 4, "read back");     /* and once more */
+        }
+        /* learned before as let go: learning it again puts it right */
+        static const char old[] = "PLAY=1397:0061 0 B0 7C\r\n";
+        storage_write("midimap.txt", (const uint8_t *)old, sizeof old - 1u); app_init_song(mock_song(10)); run(20);
+        tap(488, 450); tap(750, 280); tap(48, 180); tap(100, 370); CC(124, 0); CC(124, 127); tap(100, 370);
+        CC(124, 0); run(5); CHECK(seq_engine_running(), "when pressed"); cmd(CTL_STOP, 0); run(5);
+        mapping_clear_all(); poll(10);
+
+        /* the same keyboard on MIDI IN (DIN) */
+        #define DIN(a, b, c) do { usb_in_din(a, b, c); usb_in_poll(); poll(150); } while (0)
+        seq_engine_live_part(0); run(3);
+        key(0x4A, 0); tap(100, 370); CHECK(mapping_learning(), "LEARN");
+        DIN(0xB0, 55, 127); SAYS("SECTION 1: CC55 ch1"); DIN(0xB0, 56, 127); SAYS("SECTION 2: CC56 ch1");
+        run(2500); check_screen("m3-din"); resync();
+        tap(48, 180); DIN(0xB0, 124, 0); SAYS("PLAY: CC124 ch1"); DIN(0xB0, 124, 127); DIN(0xB0, 123, 0); SAYS("STOP: CC123 ch1"); DIN(0xB0, 123, 127);
+        tap(100, 370); CHECK(!mapping_learning() && mapping_used() == 4, "4: %d", mapping_used());
+        char who[24], ch[8], type[12], number[8];
+        mapping_info(0, who, ch, type, number); CHECK(!strcmp(who, "MIDI IN") && !strcmp(number, "55"), "%s", who);
+        DIN(0xB0, 56, 127); run(5); seq_engine_status(&st); CHECK(st.section == 1, "section 2: %u", st.section);
+        DIN(0xB0, 55, 127); run(5); seq_engine_status(&st); CHECK(st.section == 0, "section 1: %u", st.section);
+        DIN(0xB0, 124, 0); run(5); CHECK(seq_engine_running(), "PLAY"); DIN(0xB0, 124, 127); DIN(0xB0, 123, 0); run(5); CHECK(!seq_engine_running(), "STOP"); DIN(0xB0, 123, 127);
+        CHECK(!app_midi(0x1397, 0x0061, 0, 0xB0, 55, 127), "on USB it is another one");
+        /* keys do not wait for the main loop, only behind a learned control, in order */
+        usb_in_din(0x90, 60, 100); ticks(1); CHECK(seq_engine_key_held(60), "at once"); usb_in_din(0x80, 60, 0); ticks(1); CHECK(!seq_engine_key_held(60), "let go");
+        usb_in_din(0xB0, 55, 127); usb_in_din(0x90, 62, 100); usb_in_din(0x80, 62, 0); usb_in_din(0x90, 64, 100); ticks(1); CHECK(!seq_engine_key_held(64), "after the pad");
+        usb_in_poll(); ticks(1); CHECK(!seq_engine_key_held(62) && seq_engine_key_held(64), "in order");
+        usb_in_din(0x80, 64, 0); ticks(1); CHECK(!seq_engine_key_held(64), "at once again");
+        mapping_clear_all(); poll(10);
+    }
     /* leaving the screen ends learning */
     tap(100, 370); CHECK(mapping_learning(), "on"); tap(48, 450); poll(10); CHECK(!mapping_learning(), "off");
     poll(1200); storage_remove("midimap.txt");

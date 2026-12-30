@@ -1,6 +1,6 @@
 /*
  * mapping.h - SYSTEM / MAPPING: functions of the sequencer on buttons and pads of
- * any USB-MIDI device, taught by pressing them (MIDI learn).
+ * any USB-MIDI device or of what plays on MIDI IN (DIN), taught by pressing them (MIDI learn).
  *
  * What is learned goes before the built-in maps of ctl_map.h. It belongs to the
  * device (USB vendor and product, port), not to the project, and is a file on
@@ -18,6 +18,7 @@
 #define MAPPING_COUNT   48          /* functions: rows of 8 */
 
 typedef struct { uint16_t vid, pid; uint8_t port; } mapping_source_t;      /* port: USB-MIDI cable, 0 = the first */
+#define MAPPING_DIN_PID 1u          /* with vendor 0: MIDI IN (DIN), whatever is connected there */
 
 typedef enum { MAPPING_PASS, MAPPING_TAKEN, MAPPING_COMMAND } mapping_result_t;
 
