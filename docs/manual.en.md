@@ -1,6 +1,6 @@
 # SeqH7 – User Manual
 
-Software version: 1.0.0-beta.9 · [Wersja polska](instrukcja.pl.md)
+Software version: 1.0.0-beta.10 · [Wersja polska](instrukcja.pl.md)
 
 ![Start screen](img/start.png)
 

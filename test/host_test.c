@@ -2186,6 +2186,25 @@ static void test_harmony(void)
         /* bound: F comes while a part of C is still held */
         KEY(2, 48, 90); KEY(2, 52, 90); KEY(2, 55, 90); run(late); CHORD_IS("C");
         KEY(2, 53, 90); KEY(2, 57, 90); run(1); KEY(2, 52, 0); KEY(2, 55, 0); run(some); CHORD_IS("F"); KEY(2, 48, 0); KEY(2, 53, 0); KEY(2, 57, 0); run(late); CHORD_IS("F");
+        /* a short chord: whichever finger goes first, it is not looked for again among those left */
+        for (int first = 0; first < 3; first++) {
+            static const uint8_t gm[3] = { 55, 58, 50 };
+            KEY(2, 48, 90); KEY(2, 52, 90); KEY(2, 55, 90); run(late); KEY(2, 48, 0); KEY(2, 52, 0); KEY(2, 55, 0); run(some); CHORD_IS("C");
+            for (int i = 0; i < 3; i++) { KEY(2, gm[i], 90); run(few / 4u); }
+            run(3u * some); CHORD_IS("Gm");
+            KEY(2, gm[first], 0); run(some); CHORD_IS("Gm"); KEY(2, gm[(first + 1) % 3], 0); run(some); KEY(2, gm[(first + 2) % 3], 0); run(some); CHORD_IS("Gm");
+        }
+        /* the same bound to the one before: the old keys go in the middle of it */
+        KEY(2, 48, 90); KEY(2, 52, 90); run(1); KEY(2, 57, 90); run(late); CHORD_IS("Am");
+        KEY(2, 55, 90); KEY(2, 58, 90); KEY(2, 50, 90); run(few); KEY(2, 48, 0); KEY(2, 52, 0); KEY(2, 57, 0); run(few); KEY(2, 58, 0); run(some); CHORD_IS("Gm");
+        KEY(2, 55, 0); KEY(2, 50, 0); run(late); CHORD_IS("Gm");
+        /* the third comes late: no fifth in between, but a fifth that stays is one */
+        KEY(2, 48, 90); KEY(2, 55, 90); run(2u * few); CHORD_IS("Gm"); KEY(2, 52, 90); run(few); CHORD_IS("C"); KEY(2, 48, 0); KEY(2, 52, 0); KEY(2, 55, 0); run(late);
+        KEY(2, 50, 90); KEY(2, 57, 90); run(some); CHORD_IS("D5"); KEY(2, 50, 0); KEY(2, 57, 0); run(late);
+        KEY(2, 48, 90); KEY(2, 55, 90); run(few); KEY(2, 48, 0); KEY(2, 55, 0); run(some); CHORD_IS("C5"); run(late);
+        /* a key hit by mistake that made no chord */
+        KEY(2, 55, 90); KEY(2, 58, 90); KEY(2, 59, 90); KEY(2, 50, 90); run(some); CHORD_IS("C5"); KEY(2, 59, 0); run(some); CHORD_IS("Gm");
+        KEY(2, 55, 0); KEY(2, 58, 0); KEY(2, 50, 0); run(late); CHORD_IS("Gm");
         /* bass, single, also played */
         in.method = CHORD_ON_BASS; in.plays = true; seq_engine_chord_input(2, &in); run(1);
         KEY(2, 40, 90); KEY(2, 48, 90); KEY(2, 55, 90); run(few); CHORD_IS("C/E"); HEARD("+40 +48 +55 ", 0); KEY(2, 40, 0); KEY(2, 48, 0); KEY(2, 55, 0); run(2); HEARD("-40 -48 -55 ", 0);

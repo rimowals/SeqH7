@@ -1,6 +1,6 @@
 # SeqH7 – instrukcja użytkownika
 
-Wersja programu: 1.0.0-beta.9 · [English version](manual.en.md)
+Wersja programu: 1.0.0-beta.10 · [English version](manual.en.md)
 
 ![Ekran startowy](img/start.png)
 

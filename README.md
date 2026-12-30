@@ -955,8 +955,8 @@ być **źródłem harmonii**: jego klawisze wybierają wtedy akord, za którym i
 | full | akordy z całej klawiatury; ustaw zakres na całość i KEYS na „play” |
 
 Akord zostaje po puszczeniu klawiszy, aż przyjdzie następny. Zmienia się od razu, także w środku nuty. Jest szukany 8 ms po ostatnim
-naciśniętym klawiszu, bo palce nigdy nie trafiają równocześnie; puszczane klawisze liczą się tylko tuż po naciśnięciu innych (akordy
-łączone). Podczas grania nowy akord
+naciśniętym klawiszu, bo palce nigdy nie trafiają równocześnie; puszczane klawisze liczą się tylko tuż po naciśnięciu innych i tylko
+te z poprzedniego akordu (akordy łączone): palec, który zejdzie z Gm pierwszy, nie zrobi z niego G5. Sama kwinta albo oktawa czeka 40 ms, bo tercja może się spóźnić. Podczas grania nowy akord
 wchodzi dokładnie na najbliższej mierze: po wszystkich note off, przed nowymi nutami; do tego czasu jego nazwa na belce jest bursztynowa. Akord zagrany
 do 100 ms po mierze (w szybkim tempie najwyżej ćwierć miary) liczy się jeszcze do niej: wchodzi od razu, a nuty, które zaczęły się na tej mierze
 i jeszcze brzmią, grają od nowa w nowym akordzie. Późniejszy czeka do następnej miary. Nazwa akordu jest na górnej belce, na PLAY też dużą czcionką, a na INPUTS na dole. Otwarcie projektu albo wyłączenie
