@@ -2,6 +2,8 @@
 
 Nazwa robocza, łatwo ją zmienić.
 
+Instrukcja użytkownika: [po polsku](docs/instrukcja.pl.md) · [in English](docs/manual.en.md)
+
 ## Stan: beta
 
 Od wersji 1.0.0-beta.1 dochodzą tylko poprawki błędów, a nowe funkcje czekają na wersję po 1.0.
