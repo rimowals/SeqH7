@@ -200,8 +200,9 @@ void     seq_engine_input(uint8_t source, uint8_t status, uint8_t d1, uint8_t d2
 #define SEQ_DEVICES     10u
 void     seq_engine_input_of(uint8_t source, uint8_t device, uint8_t status, uint8_t d1, uint8_t d2);
 /* Its keys from `low` to `high` choose the chord (seq_engine_set_chord()), which stays when they are let go.
- * Fingers never land together: the chord is looked for when no key has moved for a few ms, and keys let go
- * count only soon after others were pressed (one chord bound to the next). */
+ * Fingers never land together: the chord is looked for when no key has moved for a few ms (a fifth or an
+ * octave alone waits longer for its third). Keys let go count only soon after others were pressed, and only
+ * those of the chord before (one bound to the next): the fingers of one chord do not leave together either. */
 typedef struct {
     bool    chords;
     bool    plays;                                  /* these keys are also played and recorded */

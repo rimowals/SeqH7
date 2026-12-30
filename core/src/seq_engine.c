@@ -87,12 +87,16 @@ static volatile uint8_t  chord_head, chord_tail;
 /* the keys that give it */
 #define CHORD_ON_US   8000u             /* no key has moved for so long */
 #define CHORD_OFF_US  40000u
+#define CHORD_OPEN_US 32000u            /* two keys that make a fifth or an octave: so much longer, the third may come late */
+#define CHORD_GROUP_US 100000u          /* keys pressed no further apart are one chord */
 #define CHORD_BIND_US 300000u           /* so long after a key pressed those let go count */
 #define CHORD_LATE_US (100000u + CHORD_ON_US)   /* found so long after a beat it still belongs to it */
 static volatile uint32_t finger_set[SEQ_DEVICES];       /* bit 0 chords, 1 plays, then method, low, high; a byte each */
 typedef struct {
     uint32_t     set;                   /* as it is used now */
     chord_keys_t keys, silent;          /* held in the range; those that were not played */
+    chord_keys_t look, fresh;           /* the chord is looked for among these; those of the last one pressed */
+    bool         found, open;           /* they made a chord; a fifth has waited for its third */
     uint32_t     wait, age;             /* us until the chord is looked for, 0 = not; since the last key pressed */
 } fingers_t;
 static fingers_t         fingers[SEQ_DEVICES];
@@ -812,16 +816,24 @@ static bool chord_key(uint8_t device, uint8_t key, bool on)
     fingers_t *f = &fingers[device];
     if (on) {
         if ((f->set & 1u) == 0u || key < (f->set >> 16 & 0xFFu) || key > f->set >> 24) return false;
+        if (!any_key(&f->keys) || f->age >= CHORD_GROUP_US) memset(&f->fresh, 0, sizeof f->fresh);
         set_key(&f->keys, key, true);
+        set_key(&f->fresh, key, true);
+        f->look = f->keys;
         f->wait = CHORD_ON_US;
         f->age = 0u;
+        f->found = f->open = false;
         if ((f->set & 2u) == 0u) set_key(&f->silent, key, true);
         return (f->set & 2u) == 0u;
     }
     if (has_key(&f->keys, key)) {
         set_key(&f->keys, key, false);
-        if (!any_key(&f->keys))           f->wait = 0u;
-        else if (f->age < CHORD_BIND_US)  f->wait = CHORD_OFF_US;
+        /* Fingers do not leave together either: a key of the chord just played still counts, or Gm would
+         * become G5. The keys of the one before it go, and one hit by mistake that made no chord. */
+        if (!has_key(&f->fresh, key) || (!f->found && f->wait == 0u)) {
+            set_key(&f->look, key, false);
+            if (f->age < CHORD_BIND_US) { f->wait = CHORD_OFF_US; f->open = true; }
+        }
     }
     bool was = has_key(&f->silent, key);
     set_key(&f->silent, key, false);
@@ -854,13 +866,19 @@ static void look_for_chord(void)
         if (s != f->set) {
             f->set = s;
             f->wait = 0u;
-            for (uint8_t i = 0; i < 4u; i++) f->keys.bit[i] = 0u;
+            memset(&f->keys, 0, sizeof f->keys);
         }
         if (f->age < CHORD_BIND_US) f->age += tick_us;
         if (f->wait == 0u) continue;
         if (f->wait > tick_us) { f->wait -= tick_us; continue; }
         f->wait = 0u;
-        if (chord_find((chord_method_t)(s >> 8 & 0xFFu), &f->keys, &c)) {
+        f->found = chord_find((chord_method_t)(s >> 8 & 0xFFu), &f->look, &c);
+        if (f->found && !f->open && (c.type == CHORD_FIFTH || c.type == CHORD_OCTAVE)) {
+            f->open = true;
+            f->wait = CHORD_OPEN_US;
+            continue;
+        }
+        if (f->found) {
             seq_engine_set_chord(&c);
             if (chord_rec) keep_chord(&c);
         }
