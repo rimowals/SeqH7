@@ -21,6 +21,7 @@ const char *const import_param_name[IMPORT_PARAMS] = { "OUTPUT", "SPLIT", "SOUND
 static memory_t          *mem;
 static int                count;
 static bool               styles;               /* the list shows them */
+static char               folder[2][STORAGE_FOLDER_BYTES] = { STORAGE_MIDI, STORAGE_STYLES };     /* the open one, [styles] */
 
 static char               file_name[STORAGE_NAME_BYTES];
 static bool               style;                /* this file is one */
@@ -39,6 +40,8 @@ void import_init(void *memory)
 {
     mem = memory;
     count = 0;
+    strcpy(folder[0], STORAGE_MIDI);
+    strcpy(folder[1], STORAGE_STYLES);
     file_name[0] = 0;
     result = SMF_NO_NOTES;
 }
@@ -69,15 +72,48 @@ int import_list(bool of_styles)
     styles = of_styles;
     if (mem == 0) return -1;
     storage_file_t *list = mem->list;
-    int n = storage_list(styles ? STORAGE_STYLES : STORAGE_MIDI, mem->all, IMPORT_MAX);
+    char *f = folder[styles];
+    int n = storage_list(f, mem->all, IMPORT_MAX - 1), from = 0;
+    if (n < 0 && strchr(f, '/')) {               /* another card, or the folder has another name now */
+        strcpy(f, styles ? STORAGE_STYLES : STORAGE_MIDI);
+        n = storage_list(f, mem->all, IMPORT_MAX - 1);
+    }
     if (n < 0) return -1;
-    for (int i = 0; i < n; i++) {
-        if (extension(mem->all[i].name, styles) == 0) continue;
-        int k = count++;
-        while (k > 0 && compare(list[k - 1].name, mem->all[i].name) > 0) { list[k] = list[k - 1]; k--; }
-        list[k] = mem->all[i];
+    if (strchr(f, '/')) {
+        list[0] = (storage_file_t){ "..", 0u, true };
+        from = count = 1;
+    }
+    for (int files = 0; files < 2; files++, from = count) {
+        for (int i = 0; i < n; i++) {
+            const storage_file_t *a = &mem->all[i];
+            if (a->folder == (files != 0) || (a->folder ? a->name[0] == '.' : extension(a->name, styles) == 0)) continue;
+            int k = count++;
+            while (k > from && compare(list[k - 1].name, a->name) > 0) { list[k] = list[k - 1]; k--; }
+            list[k] = *a;
+        }
     }
     return count;
+}
+
+const char *import_folder(void) { return folder[styles]; }
+
+int import_up(void)
+{
+    char left[STORAGE_NAME_BYTES];
+    if (mem == 0 || !folder_up(folder[styles], left)) return -1;
+    (void)import_list(styles);
+    for (int i = 0; i < count; i++) if (mem->list[i].folder && compare(mem->list[i].name, left) == 0) return i;
+    return 0;
+}
+
+int import_enter(int i)
+{
+    const storage_file_t *f = import_file(i);
+    if (f == 0 || !f->folder) return -1;
+    if (strcmp(f->name, "..") == 0) return import_up();
+    if (!folder_enter(folder[styles], f->name)) return -1;
+    (void)import_list(styles);
+    return 0;
 }
 
 int import_count(void) { return count; }
@@ -104,11 +140,11 @@ const char *import_open(int i, uint8_t output)
     size_t cap;
     char path[STORAGE_PATH_BYTES];
     if (mem == 0) return "no memory";
-    if (f == 0) return "no file chosen";
+    if (f == 0 || f->folder) return "no file chosen";
     uint8_t *b = projects_buffer(&cap);
     file_name[0] = 0;
     if (f->size > cap) return "the file is too big";
-    snprintf(path, sizeof path, "%s/%s", styles ? STORAGE_STYLES : STORAGE_MIDI, f->name);
+    snprintf(path, sizeof path, "%s/%s", folder[styles], f->name);
     int32_t n = storage_read(path, b, (uint32_t)cap);
     if (n < 0) return "cannot read the file";
     style = styles;

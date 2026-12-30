@@ -704,6 +704,16 @@ do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przen
   drugie naciśnięcie style Yamahy, trzecie wraca do projektów. Patrz niżej.
 - EXPORT oraz widok METRONOME: „Coming soon”.
 
+**Podfoldery.** W `projects`, `midi` i `ymstyle` można na komputerze założyć własne foldery, także jeden w drugim, i rozłożyć w nich pliki
+(projekt przenosi się razem z jego `.bak`). Płytka sama folderów nie zakłada ani nie przenosi plików.
+
+- Foldery są na początku listy, z ikoną. Dotknięcie wybiera, drugie (albo OPEN, Enter) otwiera. Wiersz „..” i BACK (Esc) wracają o jeden folder
+  wyżej. PATH pokazuje całą ścieżkę. RENAME, COPY i DELETE działają tylko na projektach.
+- Projekty, pliki MIDI i style pamiętają każde swój otwarty folder. Po włączeniu otwarty jest folder ostatniego projektu.
+- **SAVE** zapisuje projekt tam, skąd go otwarto, bez względu na to, co pokazuje FILES. Nowy plik (SAVE AS, COPY, pierwszy SAVE po NEW albo
+  IMPORT) powstaje w folderze, który pokazuje FILES.
+- Ścieżka może mieć do 159 bajtów, nazwa folderu do 63; lista pokazuje do 128 wierszy projektów i 640 plików MIDI albo stylów. Foldery ukryte i z kropką na początku są pomijane.
+
 #### Import pliku MIDI
 
 Pliki `.mid`, `.midi` i `.kar` (format 0 i 1, do około 800 KB) kopiuje się do folderu `/seqh7/midi` na karcie. IMPORT… pokazuje ich listę;

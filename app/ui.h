@@ -136,6 +136,8 @@ typedef struct {
     int           pat_selected;     /* notes chosen at once in ROLL, 0 = none */
     const uint32_t *pat_marked;     /* bit per event of pat_clip: chosen */
     bool          midi;             /* FILES shows the MIDI files */
+    const char   *folder;           /* the one FILES shows, "projects/Jazz" */
+    bool          here;             /* the open project is in it */
     bool          styles;           /* and these are Yamaha styles */
     uint32_t      memory_kb;        /* INFO: external memory in use, 0 = none */
     uint32_t      seconds;          /* since start */

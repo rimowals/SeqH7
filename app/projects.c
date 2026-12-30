@@ -29,12 +29,41 @@ size_t projects_memory_size(void) { return (sizeof(memory_t) + 31u) & ~(size_t)3
 void projects_init(void *memory)
 {
     mem = memory;
+    projects_go(STORAGE_PROJECTS);
     loaded = 0u;
     count = 0;
 }
 
-/* "" while projects from before /seqh7/projects are looked at */
-static const char *where = STORAGE_PROJECTS "/";
+static char folder[STORAGE_FOLDER_BYTES] = STORAGE_PROJECTS;         /* the one that is open */
+static char here[STORAGE_FOLDER_BYTES + 1u] = STORAGE_PROJECTS "/";
+/* before each name; "" while projects from before /seqh7/projects are looked at */
+static const char *where = here;
+
+const char *projects_folder(void) { return folder; }
+
+void projects_go(const char *to)
+{
+    if (to != folder) snprintf(folder, sizeof folder, "%s", to);
+    snprintf(here, sizeof here, "%s/", folder);
+}
+
+bool folder_enter(char f[STORAGE_FOLDER_BYTES], const char *name)
+{
+    size_t n = strlen(f), k = strlen(name);
+    if (n + 1u + k >= STORAGE_FOLDER_BYTES) return false;
+    f[n] = '/';
+    memcpy(f + n + 1u, name, k + 1u);
+    return true;
+}
+
+bool folder_up(char f[STORAGE_FOLDER_BYTES], char left[STORAGE_NAME_BYTES])
+{
+    char *slash = strrchr(f, '/');
+    if (slash == 0) return false;
+    snprintf(left, STORAGE_NAME_BYTES, "%s", slash + 1);
+    *slash = 0;
+    return true;
+}
 
 static const char *with_ext(char out[STORAGE_PATH_BYTES], const char *name, const char *ext)
 {
@@ -112,18 +141,18 @@ static int compare(const char *a, const char *b)        /* capital letters like 
 }
 
 /* The files of a folder in mem->files, after interrupted saves in it are put right. */
-static int list_files(const char *folder)
+static int list_files(const char *of)
 {
     char name[PROJECT_NAME_BYTES];
     static const char *const ext[2] = { EXT_TMP, EXT_BAK };         /* .tmp first, then a .bak that still has no .sq7 */
-    int n = storage_list(folder, mem->files, MAX_FILES);
+    int n = storage_list(of, mem->files, MAX_FILES);
     bool changed = false;
     for (int e = 0; e < 2; e++) {
         for (int i = 0; i < n; i++) {
-            if (base_name(mem->files[i].name, ext[e], name) && repair(mem->files[i].name)) changed = true;
+            if (!mem->files[i].folder && base_name(mem->files[i].name, ext[e], name) && repair(mem->files[i].name)) changed = true;
         }
     }
-    return changed ? storage_list(folder, mem->files, MAX_FILES) : n;
+    return changed ? storage_list(of, mem->files, MAX_FILES) : n;
 }
 
 static bool same_files(const char *a, const char *b)                /* the contents stay in mem->file */
@@ -149,19 +178,35 @@ static bool move_file(const char *name, const char *to, const char *ext)
 static bool move_old(void)
 {
     char name[PROJECT_NAME_BYTES], to[PROJECT_NAME_BYTES], a[STORAGE_PATH_BYTES], b[STORAGE_PATH_BYTES];
-    const char *projects = where;
+    bool ok = true;
     where = "";
     int n = list_files("");
-    where = projects;
-    for (int i = 0; i < n; i++) {
-        if (!base_name(mem->files[i].name, EXT, name)) continue;
+    where = STORAGE_PROJECTS "/";
+    for (int i = 0; i < n && ok; i++) {
+        if (mem->files[i].folder || !base_name(mem->files[i].name, EXT, name)) continue;
         strcpy(to, name);
         snprintf(a, sizeof a, "%s", mem->files[i].name);
         if (storage_exists(with_ext(b, name, EXT)) && !same_files(a, b)) projects_free_name(name, false, to);
         /* .bak first: left alone it would be taken for the project */
-        if (!move_file(name, to, EXT_BAK) || !move_file(name, to, EXT)) return false;
+        ok = move_file(name, to, EXT_BAK) && move_file(name, to, EXT);
     }
-    return n >= 0;
+    where = here;
+    return ok && n >= 0;
+}
+
+static int find(const char *name, bool is_folder)
+{
+    for (int i = 0; i < count; i++) if (list[i].folder == is_folder && compare(list[i].name, name) == 0) return i;
+    return -1;
+}
+
+static void add(const char *name, uint32_t size, bool is_folder, int from)     /* sorted from this row on */
+{
+    int k = count++;
+    while (k > from && compare(list[k - 1].name, name) > 0) { list[k] = list[k - 1]; k--; }
+    snprintf(list[k].name, sizeof list[k].name, "%s", name);
+    list[k].size = size;
+    list[k].folder = is_folder;
 }
 
 int projects_list(void)
@@ -170,14 +215,20 @@ int projects_list(void)
     count = 0;
     if (mem == 0) return -1;
     /* after an error a .bak may be there before its .sq7: only look */
-    int n = move_old() ? list_files(STORAGE_PROJECTS) : storage_list(STORAGE_PROJECTS, mem->files, MAX_FILES);
+    bool moved = move_old();
+    int n = moved ? list_files(folder) : storage_list(folder, mem->files, MAX_FILES);
+    if (n < 0 && strchr(folder, '/')) {          /* another card, or the folder has another name now */
+        projects_go(STORAGE_PROJECTS);
+        n = moved ? list_files(folder) : storage_list(folder, mem->files, MAX_FILES);
+    }
     if (n < 0) return -1;
+    if (strchr(folder, '/')) add("..", 0u, true, 0);
+    for (int i = 0, from = count; i < n && count < PROJECTS_MAX; i++) {
+        if (mem->files[i].folder && mem->files[i].name[0] != '.') add(mem->files[i].name, 0u, true, from);
+    }
+    int from = count;
     for (int i = 0; i < n && count < PROJECTS_MAX; i++) {
-        if (!base_name(mem->files[i].name, EXT, name)) continue;
-        int k = count++;
-        while (k > 0 && compare(list[k - 1].name, name) > 0) { list[k] = list[k - 1]; k--; }
-        memcpy(list[k].name, name, sizeof name);
-        list[k].size = mem->files[i].size;
+        if (!mem->files[i].folder && base_name(mem->files[i].name, EXT, name)) add(name, mem->files[i].size, false, from);
     }
     return count;
 }
@@ -185,10 +236,30 @@ int projects_list(void)
 int projects_count(void) { return count; }
 const projects_entry_t *projects_entry(int i) { return i >= 0 && i < count ? &list[i] : 0; }
 
-int projects_find(const char *name)
+int projects_find(const char *name) { return find(name, false); }
+
+int projects_up(void)
 {
-    for (int i = 0; i < count; i++) if (compare(list[i].name, name) == 0) return i;
-    return -1;
+    char left[STORAGE_NAME_BYTES], f[STORAGE_FOLDER_BYTES];
+    strcpy(f, folder);
+    if (!folder_up(f, left)) return -1;
+    projects_go(f);
+    (void)projects_list();
+    int i = find(left, true);
+    return i < 0 ? 0 : i;
+}
+
+int projects_enter(int i)
+{
+    const projects_entry_t *e = projects_entry(i);
+    char f[STORAGE_FOLDER_BYTES];
+    if (e == 0 || !e->folder) return -1;
+    if (strcmp(e->name, "..") == 0) return projects_up();
+    strcpy(f, folder);
+    if (!folder_enter(f, e->name)) return -1;
+    projects_go(f);
+    (void)projects_list();
+    return 0;
 }
 
 bool projects_same_name(const char *a, const char *b) { return compare(a, b) == 0; }
@@ -357,20 +428,28 @@ void projects_free_name(const char *name, bool always, char out[PROJECT_NAME_BYT
     } while (projects_exists(out) && num < 999u);
 }
 
-bool projects_last(char name[PROJECT_NAME_BYTES])
+/* last.txt: "Bossa 01", or "Jazz/Slow/Bossa 01" when it is in a folder of projects */
+bool projects_last(char in[STORAGE_FOLDER_BYTES], char name[PROJECT_NAME_BYTES])
 {
-    uint8_t b[PROJECT_NAME_BYTES];
-    int32_t n = storage_read(LAST, b, sizeof b - 1u);
+    char b[STORAGE_PATH_BYTES];
+    int32_t n = storage_read(LAST, (uint8_t *)b, sizeof b - 1u);
     if (n <= 0) return false;
-    memcpy(name, b, (size_t)n);
-    name[n] = 0;
-    name[strcspn(name, "\r\n")] = 0;
-    return name[0] != 0;
+    b[n] = 0;
+    b[strcspn(b, "\r\n")] = 0;
+    char *slash = strrchr(b, '/');
+    const char *file = slash ? slash + 1 : b;
+    if (file[0] == 0 || strlen(file) >= PROJECT_NAME_BYTES) return false;
+    strcpy(name, file);
+    strcpy(in, STORAGE_PROJECTS);
+    if (slash) *slash = 0;
+    return slash == 0 || folder_enter(in, b);
 }
 
-void projects_set_last(const char *name)
+void projects_set_last(const char *in, const char *name)
 {
-    char old[PROJECT_NAME_BYTES];
-    if (projects_last(old) && strcmp(old, name) == 0) return;
-    (void)storage_write(LAST, (const uint8_t *)name, (uint32_t)strlen(name));
+    char old[PROJECT_NAME_BYTES], old_in[STORAGE_FOLDER_BYTES], b[STORAGE_PATH_BYTES];
+    if (projects_last(old_in, old) && strcmp(old, name) == 0 && strcmp(old_in, in) == 0) return;
+    const char *inside = strchr(in, '/');
+    snprintf(b, sizeof b, "%s%s%s", inside ? inside + 1 : "", inside ? "/" : "", name);
+    (void)storage_write(LAST, (const uint8_t *)b, (uint32_t)strlen(b));
 }

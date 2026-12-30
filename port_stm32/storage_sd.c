@@ -68,8 +68,9 @@ int storage_list(const char *folder, storage_file_t *f, int max)
     FRESULT r = f_opendir(&dir, folder[0] ? path(folder, p) : STORAGE_FOLDER);
     if (r != FR_OK) return -1;
     while ((r = f_readdir(&dir, &info)) == FR_OK && info.fname[0] != 0) {
-        if (n >= max || (info.fattrib & AM_DIR) || strlen(info.fname) >= STORAGE_NAME_BYTES) continue;
+        if (n >= max || (info.fattrib & (AM_HID | AM_SYS) && info.fattrib & AM_DIR) || strlen(info.fname) >= STORAGE_NAME_BYTES) continue;
         strcpy(f[n].name, info.fname);
+        f[n].folder = (info.fattrib & AM_DIR) != 0;
         f[n++].size = (uint32_t)info.fsize;
     }
     (void)f_closedir(&dir);

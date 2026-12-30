@@ -22,10 +22,14 @@ extern const char *const import_param_name[IMPORT_PARAMS];
 size_t import_memory_size(void);
 void   import_init(void *memory);               /* NULL: no import */
 
-/* The list of files, sorted by name. */
+/* The list: ".." in a folder of these, then folders and files, each sorted by name. Each of the
+ * two kinds remembers its folder. */
 int  import_list(bool styles);                  /* reads it again; -1 = card error */
 int  import_count(void);
 const storage_file_t *import_file(int i);
+const char *import_folder(void);                /* "midi", "ymstyle/Ballads" */
+int  import_enter(int i);                       /* as projects_enter() */
+int  import_up(void);
 
 /* Reads file i for the screen. NULL = it is there, otherwise what went wrong. `output`: the
  * instrument the parts will play on, until another one is chosen. */
