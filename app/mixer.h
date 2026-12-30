@@ -27,6 +27,9 @@ void mixer_drag_begin(int cell, int x, int y);  /* a finger on a column */
 bool mixer_drag(int cell, int x, int y);        /* false: it has not moved up or down yet */
 
 void mixer_lock(uint8_t part);                  /* LOCK on or off: only the fader sets the volume, not the song */
+bool mixer_solos(void);                         /* the MUTE buttons of the screen are SOLO buttons now */
+void mixer_next_buttons(void);                  /* MUTE or SOLO; back to MUTE ends every solo */
+void mixer_solo(uint8_t part);                  /* on or off, the buttons become SOLO */
 void mixer_defaults(uint8_t part);              /* RESET: usual values for what is sent */
 
 #endif /* MIXER_H */

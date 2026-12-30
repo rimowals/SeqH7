@@ -493,7 +493,12 @@ Osiem partii banku obok siebie. Bank zmienia pole PARTS w rogu, przesunięcie pa
   PAN, REVERB i CHORUS idą dalej. Włączony zostawia głośność, jaka jest w tej chwili. Zapisuje się w projekcie, UNDO go cofa; jest też w MENU.
 - **Górny rząd** to parametr pokręteł: PAN, REVERB albo CHORUS. Zmienia go przycisk pod HARMONY. Pole przeciąga się,
   a przytrzymanie otwiera listę (także „not sent”).
-- **MUTE** działa od razu, jak na PLAY. **RESET** ustawia wybranej partii VOLUME 100, PAN środek, REVERB 40 i CHORUS 20,
+- **MUTE** działa od razu, jak na PLAY.
+- **SOLO**: przycisk MUTE pod PAN przełącza osiem klawiszy MUTE na SOLO (i z powrotem). Słychać wtedy tylko partie zaznaczone, może być ich kilka,
+  także te z MUTE; gdy żadna nie jest zaznaczona, gra to, co zwykle. Na ekranie MIXER przełącza też klawisze M kontrolera. Powrót na MUTE wyłącza wszystkie SOLO,
+  a wcześniejsze MUTE zostają. Na innych ekranach uciszone partie mają napis „NO SOLO”. SOLO działa na patterny, nie na prawą rękę, i nie zapisuje się
+  w projekcie. Wyłącza je też „Unmute all parts”.
+- **RESET** ustawia wybranej partii VOLUME 100, PAN środek, REVERB 40 i CHORUS 20,
   ale tylko tam, gdzie coś jest wysyłane. UNDO cofa RESET i cały ruch suwaka jednym krokiem.
 - **Suwaki 1–8 kontrolera** to głośność, **pokrętła 1–8** górny rząd. Suwak trzeba „złapać”: głośność rusza dopiero,
   gdy suwak minie jej obecną wartość. Błękitny trójkąt pokazuje, gdzie stoi prawdziwy suwak, a pasek na dole podpowiada kierunek.
