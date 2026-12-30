@@ -480,7 +480,21 @@ static void z_file_params(int arg)
     (void)arg;
     char b[24];
     param(0, "TYPE", m->midi ? m->styles ? "style" : "MIDI" : "project", false);
-    param(1, "FOLDER", m->midi ? m->styles ? STORAGE_STYLES : STORAGE_MIDI : STORAGE_PROJECTS, false);
+    const char *last = strrchr(m->folder, '/');
+    param(1, "FOLDER", last ? last + 1 : m->folder, false);
+    if (last) {                                         /* all of it, or the end when it is long */
+        char path[48];
+        const char *t = m->folder;
+        size_t n = strlen(t);
+        if (n > 41u) {
+            t += n - 38u;
+            while (((uint8_t)*t & 0xC0u) == 0x80u) t++;
+        }
+        snprintf(path, sizeof path, "%s%s", t == m->folder ? "" : "...", t);
+        gfx_rect(col(4), 56, 348, 48, C_PANEL2);
+        gfx_text(col(4) + 8, 60, 16, C_DIM, GFX_LEFT, 0, "PATH");
+        gfx_text(col(4) + 8, 82, 16, C_WHITE, GFX_LEFT, 42, path);
+    } else gfx_rect(col(4), 56, 348, 48, C_BG);
     param(2, "SORT", "name", false);
     if (m->card != STORAGE_READY)  snprintf(b, sizeof b, "-");
     else if (m->free_mb >= 102400u) snprintf(b, sizeof b, "%lu GB", (unsigned long)(m->free_mb / 1024u));
@@ -507,6 +521,7 @@ static void z_file(int row)
     const storage_file_t *f = m->card == STORAGE_READY && m->midi ? import_file(i) : 0;
     if (e == 0 && f == 0) {
         gfx_frame(4, y, 524, 44, 1, C_PANEL1);
+        if (i == 1 && strchr(m->folder, '/') && m->card == STORAGE_READY) gfx_text(12, y + 14, 16, C_DIM, GFX_LEFT, 0, "Nothing in this folder");
         if (row != 0) return;
         gfx_text(12, y + 14, 16, m->card == STORAGE_ERROR ? C_RED : C_DIM, GFX_LEFT, 0,
                  m->card == STORAGE_READY && m->midi && m->styles ? "No styles: copy .sty to seqh7/ymstyle on the card"
@@ -515,7 +530,18 @@ static void z_file(int row)
                  : m->card == STORAGE_ERROR ? "The card cannot be read (FAT32 or exFAT needed)" : "No card: insert a microSD card");
         return;
     }
-    bool sel = i == m->file, open = e && m->saved && strcmp(e->name, m->project) == 0;
+    if (e ? e->folder : f->folder) {
+        const char *name = e ? e->name : f->name;
+        bool up = strcmp(name, "..") == 0;
+        uint16_t t = i == m->file ? C_BLACK : C_WHITE;
+        gfx_rect(4, y, 524, 44, i == m->file ? C_CYAN : C_PANEL1);
+        gfx_rect(14, y + 12, 12, 4, t);
+        gfx_rect(14, y + 16, 26, 16, t);
+        gfx_text(52, y + 10, 24, t, GFX_LEFT, 32, name);
+        gfx_text(520, y + 14, 16, t, GFX_RIGHT, 0, up ? "one up" : "folder");
+        return;
+    }
+    bool sel = i == m->file, open = e && m->saved && m->here && strcmp(e->name, m->project) == 0;
     uint16_t c = sel ? C_BLACK : C_WHITE;
     gfx_rect(4, y, 524, 44, sel ? C_CYAN : C_PANEL1);
     gfx_text(12, y + 10, 24, c, GFX_LEFT, open ? 28 : 35, e ? e->name : f->name);
@@ -527,7 +553,10 @@ static void z_file(int row)
 static void z_file_action(int i)
 {
     int x = 532 + 88 * (i % 2), y = 112 + 56 * (i / 2);
-    bool file = m->card == STORAGE_READY && (m->midi ? import_file(m->file) != 0 : projects_entry(m->file) != 0);
+    const projects_entry_t *e = m->midi ? 0 : projects_entry(m->file);
+    const storage_file_t *f = m->midi ? import_file(m->file) : 0;
+    bool folder = (e && e->folder) || (f && f->folder);
+    bool file = m->card == STORAGE_READY && (e || f) && (!folder || i == UI_OPEN);
     if (i == UI_IMPORT && m->midi) {                    /* the other list is open */
         gfx_rect(x, y, 84, 52, C_WHITE);
         gfx_text(x + 42, y + 18, 16, C_BLACK, GFX_CENTER, 0, m->styles ? "STYLES" : "MIDI");
@@ -536,7 +565,7 @@ static void z_file_action(int i)
     bool on = i == UI_NEW || i == UI_IMPORT ? i == UI_NEW || m->card == STORAGE_READY : (i == UI_DELETE || i == UI_RENAME || i == UI_COPY) && m->midi ? false : i == UI_OPEN || i == UI_DELETE || i == UI_RENAME || i == UI_COPY ? file : (i == UI_SAVE || i == UI_SAVE_AS) && m->card == STORAGE_READY;
     uint16_t c = !on ? C_EMPTY : i == UI_DELETE ? C_RED : C_WHITE;
     gfx_frame(x, y, 84, 52, 2, !on ? C_PANEL2 : i == UI_DELETE ? C_RED : C_DIM);
-    gfx_text(x + 42, y + 18, 16, c, GFX_CENTER, 0, i == UI_OPEN && m->midi ? "LOOK IN" : ui_file_action_name[i]);
+    gfx_text(x + 42, y + 18, 16, c, GFX_CENTER, 0, i == UI_OPEN && m->midi && !folder ? "LOOK IN" : ui_file_action_name[i]);
 }
 
 static void z_view(int i)
@@ -2041,6 +2070,7 @@ static void z_ribbon(int arg)
         return;
     }
     if (m->confirm.title || m->typing || m->screen == UI_SCREEN_INFO || m->screen == UI_SCREEN_IMPORT || m->screen == UI_SCREEN_HANDS || m->screen == UI_SCREEN_INPUTS || m->screen == UI_SCREEN_DEVICES || m->screen == UI_SCREEN_FILES || m->screen == UI_SCREEN_MAPPING) {
+        bool deep = strchr(m->folder, '/') != 0;
         const char *k = !m->confirm.title && m->typing
                       ? m->keyboard ? "type the name | Enter: OK | Esc: CANCEL" : "tap the letters, then OK | BACK: CANCEL"
                       : !m->confirm.title && m->screen == UI_SCREEN_HANDS && m->hands_pick
@@ -2066,12 +2096,17 @@ static void z_ribbon(int arg)
                       ? m->keyboard ? "Enter: IMPORT | arrows, Insert, Delete: parts | [ ]: field | + -: change | Esc: FILES"
                                     : "tap a part: take it or not | field: drag or hold | IMPORT: a new project | BACK: FILES"
                       : !m->confirm.title && m->screen == UI_SCREEN_FILES && m->midi
-                      ? m->keyboard ? "Up/Down: choose | Enter: look into the file | Esc: projects"
+                      ? m->keyboard ? deep ? "Up/Down: choose | Enter: look into the file, open the folder | Esc: one folder up"
+                                         : "Up/Down: choose | Enter: look into the file, open the folder | Esc: projects"
+                                    : deep ? "tap: choose | tap again: look into the file, open the folder | BACK: one folder up"
                                     : m->styles ? "tap: choose | tap again: look into the file | STYLES, BACK: projects"
                                                 : "tap: choose | tap again: look into the file | MIDI: Yamaha styles | BACK: projects"
                       : !m->confirm.title && m->screen == UI_SCREEN_INFO
                       ? m->keyboard ? "Esc: FILES" : "BACK: FILES"
-                      : !m->confirm.title ? (m->keyboard ? "Up/Down: choose | Enter: OPEN | Delete: DELETE | Ctrl+S: SAVE | Esc: PLAY"
+                      : !m->confirm.title ? deep && m->screen == UI_SCREEN_FILES
+                                                         ? (m->keyboard ? "Up/Down: choose | Enter: OPEN | Delete: DELETE | Ctrl+S: SAVE | Esc: one folder up"
+                                                                        : "tap: choose | tap again: OPEN | BACK: one folder up")
+                                          : (m->keyboard ? "Up/Down: choose | Enter: OPEN | Delete: DELETE | Ctrl+S: SAVE | Esc: PLAY"
                                                          : "tap: choose | tap again: OPEN | BACK: PLAY")
                       : m->confirm.destructive ? "Esc = CANCEL | Delete = confirm | Enter does nothing here"
                                                : "Esc = CANCEL | Enter = confirm";
@@ -2388,7 +2423,7 @@ enum {
 typedef struct { zone_t z; int arg; } zone_arg_t;
 
 static const zone_arg_t files_zones[] = {
-    { {   4,  56, 356, 52, z_file_params }, 0 }, { { 708,  56, 92, 52, z_file_page }, 0 },
+    { {   4,  56, 704, 52, z_file_params }, 0 }, { { 708,  56, 92, 52, z_file_page }, 0 },
     { {   4, 112, 528, 48, z_file }, 0 }, { {   4, 160, 528, 48, z_file }, 1 }, { {   4, 208, 528, 48, z_file }, 2 },
     { {   4, 256, 528, 48, z_file }, 3 }, { {   4, 304, 528, 48, z_file }, 4 }, { {   4, 352, 528, 48, z_file }, 5 },
     { { 532, 112, 88, 56, z_file_action }, 0 }, { { 620, 112, 88, 56, z_file_action }, 1 },

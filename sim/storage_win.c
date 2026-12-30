@@ -53,8 +53,10 @@ int storage_list(const char *folder_name, storage_file_t *f, int max)
     HANDLE h = FindFirstFileW(path(all, p), &d);
     if (h == INVALID_HANDLE_VALUE) return -1;
     do {
-        if (n >= max || (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY)) continue;
+        bool is_folder = (d.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY) != 0;
+        if (n >= max || (is_folder && ((d.dwFileAttributes & (FILE_ATTRIBUTE_HIDDEN | FILE_ATTRIBUTE_SYSTEM)) || !wcscmp(d.cFileName, L".") || !wcscmp(d.cFileName, L"..")))) continue;
         if (WideCharToMultiByte(CP_UTF8, 0, d.cFileName, -1, f[n].name, STORAGE_NAME_BYTES, NULL, NULL) == 0) continue;
+        f[n].folder = is_folder;
         f[n++].size = d.nFileSizeLow;
     } while (FindNextFileW(h, &d));
     FindClose(h);

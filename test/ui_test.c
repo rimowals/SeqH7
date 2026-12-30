@@ -106,14 +106,37 @@ static int slot(const char *n) { for (int i = 0; i < 40; i++) if (disk[i].data &
 static bool alive(void) { if (power < 0) return true; if (power == 0) return false; power--; return true; }
 storage_state_t storage_state(void) { return card_state; }
 uint32_t storage_free_mb(void) { return 7372; }
-bool storage_exists(const char *n) { return slot(n) >= 0; }
+static char made[4][STORAGE_FOLDER_BYTES];                   /* folders with nothing in them */
+static bool is_folder(const char *n)
+{
+    size_t k = strlen(n);
+    for (int i = 0; i < 4; i++) if (made[i][0] && !strcmp(made[i], n)) return true;
+    for (int i = 0; i < 40; i++) if (disk[i].data && !strncmp(disk[i].name, n, k) && disk[i].name[k] == '/') return true;
+    return false;
+}
+bool storage_exists(const char *n) { return slot(n) >= 0 || is_folder(n); }
 int storage_list(const char *folder, storage_file_t *f, int max)
 {
     int n = 0;
     size_t k = strlen(folder) + (folder[0] != 0);
+    if (strchr(folder, '/') && !is_folder(folder)) return -1;
+    for (int i = 0; i < 44 && n < max; i++) {
+        const char *p = i < 4 ? made[i] : disk[i - 4].data ? disk[i - 4].name : "";
+        if (!p[0] || strncmp(p, folder, strlen(folder)) || strlen(p) <= k || (k && p[k - 1] != '/')) continue;
+        const char *end = strchr(p + k, '/');
+        if (i >= 4 && !end) continue;
+        size_t len = end ? (size_t)(end - p) - k : strlen(p + k);
+        bool twice = false;
+        for (int j = 0; j < n; j++) if (strlen(f[j].name) == len && !strncmp(f[j].name, p + k, len)) twice = true;
+        if (twice) continue;
+        snprintf(f[n].name, sizeof f[n].name, "%.*s", (int)len, p + k);
+        f[n].size = 0u;
+        f[n++].folder = true;
+    }
     for (int i = 0; i < 40 && n < max; i++) {
         if (!disk[i].data || strncmp(disk[i].name, folder, strlen(folder)) || (k && disk[i].name[k - 1] != '/') || strchr(disk[i].name + k, '/')) continue;
         strcpy(f[n].name, disk[i].name + k);
+        f[n].folder = false;
         f[n++].size = disk[i].size;
     }
     return n;
@@ -681,7 +704,7 @@ static void test_projects(void)
     card_state = STORAGE_READY; poll(300);
 
     /* after power-up the last project is open and waits */
-    projects_set_last("Bossa 02");
+    projects_set_last("projects", "Bossa 02");
     app_init(); run(20); SAYS("Opened: Bossa 02");
     seq_engine_status(&st);
     CHECK(!st.running && app_tempo() == tempo && app_track_count() == 12, "opened after power-up");
@@ -702,7 +725,7 @@ static void test_projects(void)
     key(0x16, 0x01); SAYS("Saved: New project");
     tap(660, 190); run(20); SAYS("New project 01: empty, SAVE makes the file");
     app_init(); run(20); SAYS("Opened: New project"); CHECK(app_track_count() == 8, "opened again");
-    projects_delete("New project"); projects_set_last("Bossa 02");
+    projects_delete("New project"); projects_set_last("projects", "Bossa 02");
     card_state = STORAGE_NO_CARD;
 }
 
@@ -3270,7 +3293,7 @@ static void test_names(void)
     tap(488, 450); if (ui_hit(100, 130, &arg) != UI_FILE) tap(750, 130);
     tap(570, 306); check_screen("rename"); resync(); type_name("My song/1"); SAYS("Renamed: My song-1");
     CHECK(projects_list() == 1 && projects_find("My song-1") == 0 && storage_exists("projects/My song-1.bak"), "one file with its backup");
-    char last[PROJECT_NAME_BYTES]; CHECK(projects_last(last) && !strcmp(last, "My song-1"), "opened after power-up: %s", last);
+    char last[PROJECT_NAME_BYTES], in[STORAGE_FOLDER_BYTES]; CHECK(projects_last(in, last) && !strcmp(in, "projects") && !strcmp(last, "My song-1"), "opened after power-up: %s", last);
     key(0x16, 0x01); SAYS("Saved: My song-1");
     tap(660, 306); SAYS("Copied: My song-1 01"); CHECK(projects_list() == 2, "a copy");
     /* a name that is taken: asked again */
@@ -3727,6 +3750,107 @@ static void test_import(void)
     card_state = STORAGE_NO_CARD; poll(300);
 }
 
+/* ---- folders in FILES ---- */
+
+static const char *row_name(int i) { const projects_entry_t *e = projects_entry(i); return e ? e->name : "-"; }
+static const char *last_text(void)
+{
+    static char t[STORAGE_PATH_BYTES];
+    int32_t n = storage_read("last.txt", (uint8_t *)t, sizeof t - 1u);
+    t[n > 0 ? n : 0] = 0;
+    return t;
+}
+
+static void test_folders(void)
+{
+    static uint8_t a[PROJECT_MAX_FILE], b[PROJECT_MAX_FILE];
+    make_midi();
+    n_fingers = 0;
+    card_state = STORAGE_READY;
+    storage_remove("last.txt");
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    while (projects_list() > 0) projects_delete(row_name(0));
+    strcpy(made[0], "projects/Jazz"); strcpy(made[1], "projects/ballads"); strcpy(made[2], "projects/Jazz/Slow"); strcpy(made[3], "projects/.hidden");
+    key(0x16, 0x01); tap(488, 450); tap(570, 190); type_name("Bossa"); SAYS("Saved: Bossa"); key(0x16, 0x01);
+    projects_delete("Bossa 01"); tap(48, 450);
+    CHECK(!strcmp(last_text(), "Bossa"), "last: %s", last_text());
+
+    /* folders come first; a tap chooses, another one opens */
+    tap(488, 450); run(5);
+    CHECK(projects_list() == 3 && !strcmp(row_name(0), "ballads") && !strcmp(row_name(1), "Jazz") && !strcmp(row_name(2), "Bossa"), "%s %s %s", row_name(0), row_name(1), row_name(2));
+    tap(100, 180); check_screen("folders-root"); resync();
+    tap(570, 306); SAYS("RENAME is only for projects"); tap(660, 306); SAYS("COPY is only for projects"); tap(570, 360); SAYS("DELETE is only for projects");
+    CHECK(!strcmp(projects_folder(), "projects"), "still there");
+    tap(100, 180); CHECK(!strcmp(projects_folder(), "projects/Jazz") && projects_count() == 2 && !strcmp(row_name(0), "..") && !strcmp(row_name(1), "Slow"), "in %s", projects_folder());
+    key(0x51, 0); key(0x28, 0); run(5); CHECK(!strcmp(projects_folder(), "projects/Jazz/Slow") && projects_count() == 1, "Enter: %s", projects_folder());
+    check_screen("folders-empty"); resync();
+
+    /* SAVE stays with the file it has, SAVE AS makes one here */
+    key(0x16, 0x01); SAYS("Saved: Bossa"); CHECK(!strcmp(projects_folder(), "projects/Jazz/Slow") && !storage_exists("projects/Jazz/Slow/Bossa.sq7"), "SAVE: %s", projects_folder());
+    tap(570, 190); check_screen("folders-save-as"); resync(); type_name("Bossa"); SAYS("Saved: Jazz/Slow/Bossa");
+    CHECK(storage_exists("projects/Jazz/Slow/Bossa.sq7") && storage_exists("projects/Bossa.sq7") && !strcmp(last_text(), "Jazz/Slow/Bossa"), "two of one name; last: %s", last_text());
+    check_screen("folders-deep"); resync();
+    int32_t n = storage_read("projects/Bossa.sq7", a, sizeof a);
+    cmd(CTL_TEMPO_DELTA, 500);
+
+    /* Esc and ".." go up to the folder one was in */
+    key(0x29, 0); run(5); CHECK(!strcmp(projects_folder(), "projects/Jazz") && !strcmp(row_name(1), "Slow"), "Esc: %s", projects_folder());
+    key(0x28, 0); run(5); CHECK(!strcmp(projects_folder(), "projects/Jazz/Slow"), "Slow was chosen: %s", projects_folder());
+    tap(100, 130); tap(100, 130); if (!strcmp(projects_folder(), "projects/Jazz/Slow")) tap(100, 130);
+    CHECK(strcmp(projects_folder(), "projects/Jazz/Slow") != 0, "..: %s", projects_folder());
+    while (strchr(projects_folder(), '/')) { key(0x29, 0); run(5); }
+    int arg; CHECK(ui_hit(100, 130, &arg) == UI_FILE, "still FILES");
+
+    /* the open one is saved in its folder, the other of this name stays as it was */
+    key(0x16, 0x01); SAYS("Saved: Jazz/Slow/Bossa");
+    CHECK(!strcmp(projects_folder(), "projects") && storage_read("projects/Bossa.sq7", b, sizeof b) == n && !memcmp(a, b, (size_t)n), "the other one is untouched");
+    CHECK(storage_exists("projects/Jazz/Slow/Bossa.bak"), "with a backup");
+    tap(100, 230); tap(100, 230); check_screen("folders-other"); resync();
+    while (projects_folder()[8]) { key(0x29, 0); run(5); }
+
+    /* power-up: the last project and its folder, also after a save that was cut */
+    projects_set_last("projects/Jazz/Slow", "Bossa");
+    CHECK(storage_rename("projects/Jazz/Slow/Bossa.sq7", "projects/Jazz/Slow/Bossa.tmp"), "cut");
+    app_init(); run(20); SAYS("Opened: Bossa"); CHECK(!strcmp(projects_folder(), "projects/Jazz/Slow") && storage_exists("projects/Jazz/Slow/Bossa.sq7") && !storage_exists("projects/Jazz/Slow/Bossa.tmp"), "in %s", projects_folder());
+    tap(488, 450); run(5); tap(570, 306); if (typing_on()) { type_name("Tune"); SAYS("Renamed: Tune"); } else CHECK(false, "RENAME: %s", app_message());
+    CHECK(!strcmp(last_text(), "Jazz/Slow/Tune") && storage_exists("projects/Bossa.sq7"), "last: %s", last_text());
+    key(0x16, 0x01); SAYS("Saved: Jazz/Slow/Tune");
+
+    /* the folder is gone: back to the first one, and SAVE does not touch a file of the same name */
+    CHECK(storage_rename("projects/Jazz/Slow/Tune.sq7", "projects/Tune.sq7") && storage_remove("projects/Jazz/Slow/Tune.bak"), "moved");
+    made[0][0] = made[2][0] = 0;
+    card_state = STORAGE_NO_CARD; poll(300); card_state = STORAGE_READY; poll(300); run(5);
+    CHECK(!strcmp(projects_folder(), "projects"), "back in %s", projects_folder());
+    key(0x16, 0x01); SAYS("Saved: Tune 01"); CHECK(!strcmp(last_text(), "Tune 01"), "last: %s", last_text());
+    projects_set_last("projects/Gone", "Tune");
+    app_init(); run(20); SAYS("Tune: cannot read the file"); CHECK(!strcmp(projects_folder(), "projects"), "in %s", projects_folder());
+
+    /* MIDI files and styles have their own folders */
+    storage_write("midi/Pop/one.mid", midi_bytes, midi_n); storage_write("midi/two.mid", midi_bytes, midi_n); storage_write("midi/Pop/Old/three.mid", midi_bytes, midi_n);
+    cmd(CTL_STOP, 0); run(20);
+    tap(488, 450); tap(570, 250); run(5); CHECK(import_count() == 2 && import_file(0)->folder && !strcmp(import_file(1)->name, "two.mid"), "%d rows", import_count());
+    tap(100, 130); run(5); if (!strcmp(import_folder(), "midi")) tap(100, 130);
+    CHECK(!strcmp(import_folder(), "midi/Pop") && import_count() == 3 && !strcmp(import_file(1)->name, "Old") && !strcmp(import_file(2)->name, "one.mid"), "in %s", import_folder());
+    check_screen("folders-midi"); resync();
+    tap(100, 230); tap(100, 230); run(5); CHECK(ui_hit(100, 130, &arg) == UI_IMPORT_PART && import_parts() == 2, "the file: %s", app_message());
+    key(0x29, 0); run(5); CHECK(!strcmp(import_folder(), "midi/Pop") && ui_hit(100, 130, &arg) == UI_FILE, "back in the folder");
+    tap(570, 250); run(5); CHECK(!strcmp(import_folder(), "ymstyle"), "styles: %s", import_folder());
+    tap(570, 250); tap(570, 250); run(5); CHECK(!strcmp(import_folder(), "midi/Pop"), "MIDI again: %s", import_folder());
+    key(0x29, 0); run(5); CHECK(!strcmp(import_folder(), "midi"), "Esc: %s", import_folder());
+    key(0x29, 0); run(5); check_screen("folders-back"); resync(); CHECK(!strcmp(projects_folder(), "projects"), "the projects");
+
+    /* a path that is too long */
+    char deep[STORAGE_FOLDER_BYTES] = "projects", name[60];
+    memset(name, 'x', 59); name[59] = 0;
+    CHECK(folder_enter(deep, name) && folder_enter(deep, name) && !folder_enter(deep, name) && strlen(deep) == 128, "%d", (int)strlen(deep));
+
+    storage_remove("midi/Pop/one.mid"); storage_remove("midi/two.mid"); storage_remove("midi/Pop/Old/three.mid");
+    memset(made, 0, sizeof made);
+    projects_go("projects");
+    projects_delete("Tune"); projects_delete("Tune 01"); projects_delete("Bossa"); storage_remove("last.txt");
+    card_state = STORAGE_NO_CARD; poll(300);
+}
+
 /* ---- the picture at start, SYSTEM / INFO ---- */
 
 void board_info(board_info_t *i)
@@ -3910,6 +4034,7 @@ int main(int argc, char **argv)
     test_harms();
     test_chords();
     test_import();
+    test_folders();
     test_import_style();
     test_splash();
     test_transport();

@@ -82,6 +82,7 @@ static bool         error_recent;
 
 /* project */
 static char         project[PROJECT_NAME_BYTES];    /* its name = name of the file */
+static char         project_in[STORAGE_FOLDER_BYTES]; /* the folder of that file */
 static bool         saved;                          /* it is a file on the card */
 static bool         unsaved;                        /* tempo, switch mode or metronome changed since then */
 static storage_state_t card;
@@ -93,6 +94,7 @@ static bool         styles;                         /* and these are Yamaha styl
 
 /* a project read from the card waits for the engine to stop */
 static const seq_song_t  *opening;
+static char               opening_in[STORAGE_FOLDER_BYTES];
 static project_settings_t opening_set;
 static enum { FROM_CARD = 0, FROM_NOTHING, FROM_MIDI } opening_from;
 
@@ -468,6 +470,9 @@ static void failed(const char *what, const char *why)
     error_recent = true;
 }
 
+/* The folder FILES shows is the one of the open project. */
+static bool project_here(void) { return projects_same_name(project_in, projects_folder()); }
+
 static void read_list(const char *select)
 {
     if (projects_list() < 0) failed("Card", "cannot read the folder");
@@ -513,6 +518,15 @@ static void save_project(const char *as)
     seq_engine_get_click(&set.click);
     hands_get(&set);
 
+    /* A new file goes to the folder FILES shows, one that is a file already stays in its own. Not
+     * on this card: like a new one. */
+    char shown[STORAGE_FOLDER_BYTES];
+    strcpy(shown, projects_folder());
+    if (!as && saved && !project_here()) {
+        if (storage_exists(project_in)) projects_go(project_in);
+        else                            saved = false;
+    }
+
     /* a project that is not a file yet never replaces one that is */
     if (as)         strcpy(name, as);
     else if (saved) strcpy(name, project);
@@ -525,11 +539,14 @@ static void save_project(const char *as)
         return;
     }
     strcpy(project, name);
+    strcpy(project_in, projects_folder());
     saved = true;
     unsaved = false;
-    projects_set_last(project);
-    read_list(project);
-    say("Saved: %s", project);
+    projects_set_last(project_in, project);
+    projects_go(shown);
+    read_list(project_here() ? project : "");
+    const char *in = strchr(project_in, '/');
+    say("Saved: %.40s%s%s", in ? in + 1 : "", in ? "/" : "", project);
 }
 
 static char old_name[PROJECT_NAME_BYTES];      /* the file RENAME is for */
@@ -561,13 +578,16 @@ static void save_as(void)
 {
     char name[PROJECT_NAME_BYTES];
     if (opening || !card_ready("SAVE AS")) return;
+    char title[64];
+    const char *in = strrchr(projects_folder(), '/');
     projects_free_name(project, saved, name);
-    type_file_name("Save as a new project, its name", name, save_as_done);
+    if (in) snprintf(title, sizeof title, "Save as a new project in %.24s, its name", in + 1);
+    type_file_name(in ? title : "Save as a new project, its name", name, save_as_done);
 }
 
 static void rename_done(const char *text)
 {
-    char name[PROJECT_NAME_BYTES], last[PROJECT_NAME_BYTES];
+    char name[PROJECT_NAME_BYTES], last[PROJECT_NAME_BYTES], in[STORAGE_FOLDER_BYTES];
     if (opening || !card_ready("RENAME")) return;
     projects_clean_name(text, name);
     if (strcmp(name, old_name) == 0) return;
@@ -578,8 +598,8 @@ static void rename_done(const char *text)
         failed("RENAME", error);
         return;
     }
-    if (projects_last(last) && strcmp(last, old_name) == 0) projects_set_last(name);
-    if (saved && strcmp(project, old_name) == 0) strcpy(project, name);     /* the one that is open */
+    if (projects_last(in, last) && strcmp(last, old_name) == 0 && projects_same_name(in, projects_folder())) projects_set_last(in, name);
+    if (saved && project_here() && strcmp(project, old_name) == 0) strcpy(project, name);     /* the one that is open */
     read_list(name);
     say("Renamed: %s", name);
 }
@@ -589,7 +609,7 @@ static void rename_file(void)
     const projects_entry_t *e = projects_entry(file_sel);
     if (opening || !card_ready("RENAME")) return;
     if (e == 0) { say("RENAME: no project chosen"); return; }
-    snprintf(old_name, sizeof old_name, "%s", e->name);
+    snprintf(old_name, sizeof old_name, "%.47s", e->name);
     type_file_name("New name of the project", old_name, rename_done);
 }
 
@@ -599,7 +619,7 @@ static void copy_file(void)
     char from[PROJECT_NAME_BYTES], to[PROJECT_NAME_BYTES];
     if (opening || !card_ready("COPY")) return;
     if (e == 0) { say("COPY: no project chosen"); return; }
-    snprintf(from, sizeof from, "%s", e->name);
+    snprintf(from, sizeof from, "%.47s", e->name);
     projects_free_name(from, true, to);
     const char *error = projects_copy(from, to);
     read_list(error ? from : to);
@@ -612,6 +632,7 @@ static void open_project(const char *name)
     const char *error;
     const seq_song_t *s = projects_load(name, &opening_set, &error);
     if (s == 0) { failed(name, error); return; }
+    strcpy(opening_in, projects_folder());
     opening = s;                            /* finish_open() goes on when the engine has stopped */
     opening_from = FROM_CARD;
 }
@@ -675,6 +696,7 @@ static void finish_open(void)
     menu_open = false;
     use_settings(&opening_set);
     snprintf(project, sizeof project, "%s", s->name);
+    if (opening_from == FROM_CARD) strcpy(project_in, opening_in);
     saved = opening_from == FROM_CARD;
     unsaved = opening_from == FROM_MIDI;
     section_bank = part_bank = 0u;
@@ -691,7 +713,7 @@ static void finish_open(void)
         return;
     }
     if (opening_from == FROM_NOTHING) { say("%s: empty, SAVE makes the file", project); return; }
-    projects_set_last(project);
+    projects_set_last(project_in, project);
     say("Opened: %s", project);
 }
 
@@ -704,7 +726,7 @@ static void ask_open(void)
         open_project(e->name);
         return;
     }
-    snprintf(ask_name, sizeof ask_name, "%s", e->name);
+    snprintf(ask_name, sizeof ask_name, "%.47s", e->name);
     snprintf(ask_title, sizeof ask_title, "Open \"%s\"?", ask_name);
     ask_line1 = unsaved ? "Changes of the project that is open now are not saved and will be lost." : "The song will stop.";
     ask_line2 = unsaved && seq_engine_running() ? "The song will stop." : "";
@@ -748,6 +770,7 @@ static void look_in(void)                       /* the file chosen in the list *
 
 static void show_midi_files(bool on, bool of_styles)
 {
+    if (on && opening) return;                  /* reading the list uses the memory it is in */
     if (on && !card_ready("IMPORT")) return;
     if (on && styles != of_styles) midi_sel = 0;
     if (on) styles = of_styles;
@@ -772,7 +795,7 @@ static void ask_delete(void)
     const projects_entry_t *e = projects_entry(file_sel);
     if (opening || !card_ready("DELETE")) return;
     if (e == 0) { say("DELETE: no project chosen"); return; }
-    snprintf(ask_name, sizeof ask_name, "%s", e->name);
+    snprintf(ask_name, sizeof ask_name, "%.47s", e->name);
     snprintf(ask_title, sizeof ask_title, "Delete file \"%s\"?", ask_name);
     ask_line1 = "UNDO cannot restore a deleted file.";
     ask_line2 = "The backup of its previous version (.bak) is deleted too.";
@@ -797,7 +820,7 @@ static void answer(bool yes)
         if (card_ready("OPEN")) open_project(ask_name);
     } else if (card_ready("DELETE")) {
         bool ok = projects_delete(ask_name);
-        if (strcmp(ask_name, project) == 0) {       /* still in memory, SAVE brings it back */
+        if (project_here() && strcmp(ask_name, project) == 0) {       /* still in memory, SAVE brings it back */
             saved = false;
             unsaved = true;
         }
@@ -849,8 +872,38 @@ static void next_page(void)
     *sel = i < (midi_files ? import_count() : projects_count()) ? i : 0;
 }
 
+/* The row chosen in FILES is a folder, or "..". */
+static bool on_folder(void)
+{
+    const projects_entry_t *e = midi_files ? 0 : projects_entry(file_sel);
+    const storage_file_t *f = midi_files ? import_file(midi_sel) : 0;
+    return card == STORAGE_READY && ((e && e->folder) || (f && f->folder));
+}
+
+static void enter_folder(void)
+{
+    if (opening) return;                        /* reading the list uses the memory it is in */
+    int row = midi_files ? import_enter(midi_sel) : projects_enter(file_sel);
+    if (row < 0) { say("This folder is too deep"); return; }
+    if (midi_files) midi_sel = row; else file_sel = row;
+}
+
+/* false: it is the first one */
+static bool leave_folder(void)
+{
+    if (screen != UI_SCREEN_FILES || card != STORAGE_READY || !strchr(midi_files ? import_folder() : projects_folder(), '/')) return false;
+    if (opening) return true;
+    int row = midi_files ? import_up() : projects_up();
+    if (row >= 0) { if (midi_files) midi_sel = row; else file_sel = row; }
+    return true;
+}
+
 static void file_action(int a)
 {
+    if (on_folder()) {
+        if (a == UI_OPEN) { enter_folder(); return; }
+        if (!midi_files && (a == UI_RENAME || a == UI_COPY || a == UI_DELETE)) { say("%s is only for projects", a == UI_RENAME ? "RENAME" : a == UI_COPY ? "COPY" : "DELETE"); return; }
+    }
     switch (a) {
     case UI_OPEN:    if (midi_files) look_in(); else ask_open(); break;
     case UI_IMPORT:  show_midi_files(!midi_files || !styles, midi_files); break;
@@ -879,7 +932,7 @@ static void check_card(uint32_t now)
         if (lists_trouble[0]) failed("Lists", lists_trouble);
         else if (n)           say("Card ready: %d list%s of sounds", n, n == 1 ? "" : "s");
         else                  say("Card ready");
-        read_list(project);
+        read_list(project_here() ? project : "");
         mapping_card();
         devices_card();
         inputs_card();
@@ -1221,7 +1274,7 @@ static void show_tab(int tab)
     menu_open = false;
     midi_files = tab == 5 && on_import();               /* back to their list */
     if (tab == 5 && screen != UI_SCREEN_FILES && card == STORAGE_READY) {
-        int i = projects_find(project);
+        int i = project_here() ? projects_find(project) : -1;
         if (i >= 0) file_sel = i;
     }
     if (on_parts() && tab != 4 && (tab == 2 || !pattern_armed())) {      /* one chosen part on all screens */
@@ -1278,6 +1331,7 @@ static void back(void)
     else if (menu_open)     menu_open = false;
     else if (typing_on())   typing_cancel();
     else if (screen == UI_SCREEN_MAPPING && mapping_learning()) mapping_learn(false);
+    else if (leave_folder()) { }
     else                    show_tab(screen == UI_SCREEN_SECTION ? 1 : screen == UI_SCREEN_INIT || on_mixer() || on_harm() ? 4 : screen == UI_SCREEN_MAPPING || screen == UI_SCREEN_INFO || on_import() || (screen == UI_SCREEN_FILES && midi_files) || on_devices() || on_inputs() ? 5 : screen == UI_SCREEN_TRACKS || screen == UI_SCREEN_CONTROL || on_chords() ? 3 : 0);
 }
 
@@ -2364,6 +2418,8 @@ static void draw(uint32_t now)
     for (uint8_t p = 0; p < SEQ_MIDI_PORTS; p++) model.dropped += midi_out_dropped(p);
     model.file = midi_files ? midi_sel : file_sel;
     model.midi = midi_files;
+    model.folder = midi_files ? import_folder() : projects_folder();
+    model.here = project_here();
     model.styles = styles;
     model.song = song;
     seq_engine_status(&model.st);
@@ -2456,7 +2512,10 @@ static void setup_card(void)
     card = storage_state();
     card_at = board_millis();
     lists_trouble[0] = 0;
+    strcpy(project_in, STORAGE_PROJECTS);
     if (card == STORAGE_READY) {
+        char name[PROJECT_NAME_BYTES], in[STORAGE_FOLDER_BYTES];
+        if (projects_last(in, name) && storage_exists(in)) projects_go(in);
         read_list("");
         (void)read_lists();
         mapping_card();
@@ -2474,12 +2533,12 @@ void app_init_song(const seq_song_t *s)
 
 void app_init(void)
 {
-    char name[PROJECT_NAME_BYTES];
+    char name[PROJECT_NAME_BYTES], in[STORAGE_FOLDER_BYTES];
     project_settings_t set;
-    const char *error = 0;
+    const char *error = "cannot read the file";
     setup_card();
-    bool last = card == STORAGE_READY && projects_last(name);
-    const seq_song_t *s = last ? projects_load(name, &set, &error) : 0;
+    bool last = card == STORAGE_READY && projects_last(in, name);
+    const seq_song_t *s = last && projects_same_name(in, projects_folder()) ? projects_load(name, &set, &error) : 0;
     if (s == 0) {
         setup(demo_song());
         seq_engine_request_start();         /* play at power-up */
@@ -2490,6 +2549,7 @@ void app_init(void)
     projects_use();
     setup(s);
     use_settings(&set);
+    strcpy(project_in, in);
     saved = true;
     file_sel = projects_find(project);
     if (file_sel < 0) file_sel = 0;

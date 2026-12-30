@@ -15,20 +15,34 @@
 #define PROJECTS_MAX 128
 
 typedef struct {
-    char     name[PROJECT_NAME_BYTES];      /* without .sq7 */
+    char     name[STORAGE_NAME_BYTES];      /* of a project without .sq7, shorter than PROJECT_NAME_BYTES */
     uint32_t size;
+    bool     folder;                        /* ".." = back to the one this folder is in */
 } projects_entry_t;
 
 /* The module needs this much memory (see board_memory()); NULL: no projects. */
 size_t projects_memory_size(void);
 void projects_init(void *memory);
 
-/* Finishes interrupted saves and reads the list, sorted by name.
- * Returns the number of projects, -1 on a card error. */
+/* The folder everything here works in: "projects" or one in it, "projects/Jazz". projects_list()
+ * goes back to "projects" when it is not on the card (any more). */
+const char *projects_folder(void);
+void projects_go(const char *folder);
+/* Goes into the folder i of the list, or out of the one that is open, and reads the list.
+ * Returns the row to choose, -1 = it did not go: no folder, the path is too long, or nothing to go out of. */
+int  projects_enter(int i);
+int  projects_up(void);
+
+/* The same for any folder in its text: false = as it was. `left`: the one that was open. */
+bool folder_enter(char folder[STORAGE_FOLDER_BYTES], const char *name);
+bool folder_up(char folder[STORAGE_FOLDER_BYTES], char left[STORAGE_NAME_BYTES]);
+
+/* Finishes interrupted saves in the folder and reads the list: ".." first, then folders and projects, each sorted by name.
+ * Returns how many rows it has, -1 on a card error. */
 int  projects_list(void);
 int  projects_count(void);
 const projects_entry_t *projects_entry(int i);
-int  projects_find(const char *name);       /* index in the list, -1 = none */
+int  projects_find(const char *name);       /* a project: index in the list, -1 = none */
 
 /* NULL = saved, otherwise what went wrong (text for a message). */
 const char *projects_save(const char *name, const seq_song_t *song, const project_settings_t *set);
@@ -64,8 +78,8 @@ void projects_clean_name(const char *name, char out[PROJECT_NAME_BYTES]);   /* w
  * ("Bossa 01" -> "Bossa 02", "Demo" -> "Demo 01"). always = also when free. */
 void projects_free_name(const char *name, bool always, char out[PROJECT_NAME_BYTES]);
 
-/* The project to open after power-up; false when there is none. */
-bool projects_last(char name[PROJECT_NAME_BYTES]);
-void projects_set_last(const char *name);
+/* The project to open after power-up and its folder; false when there is none. */
+bool projects_last(char folder[STORAGE_FOLDER_BYTES], char name[PROJECT_NAME_BYTES]);
+void projects_set_last(const char *folder, const char *name);
 
 #endif /* PROJECTS_H */
