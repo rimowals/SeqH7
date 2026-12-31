@@ -155,6 +155,7 @@ bool ctl_from_hid_key(uint8_t usage, uint8_t modifiers, ctl_cmd_t *cmd)
     case K_R:              return set(cmd, CTL_RECORD, 0);
     case K_T:              return set(cmd, CTL_SWITCH_MODE, 0);
     case K_K:              return set(cmd, CTL_CLICK_TOGGLE, 0);
+    case K_C:              return set(cmd, CTL_CHORDS_TOGGLE, 0);
     case K_L:              return set(cmd, CTL_CLICK_OUTPUT, 0);
     case K_ESC:            return set(cmd, CTL_BACK, 0);
     default:               return none(cmd);
@@ -417,6 +418,7 @@ const char *ctl_action_name(ctl_action_t a)
     case CTL_SELECT_ALL:    return "SELECT ALL";
     case CTL_HAND:          return "RIGHT HAND";
     case CTL_ONE_TOUCH:     return "ONE TOUCH";
+    case CTL_CHORDS_TOGGLE: return "CHORDS";
     default:                return "-";
     }
 }

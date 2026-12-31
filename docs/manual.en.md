@@ -1,6 +1,6 @@
 # SeqH7 – User Manual
 
-Software version: 1.0.0-beta.10 · [Wersja polska](instrukcja.pl.md)
+Software version: 1.0.0-beta.11 · [Wersja polska](instrukcja.pl.md)
 
 ![Start screen](img/start.png)
 
@@ -57,7 +57,7 @@ The letters in the top right corner show what is present (filled = yes):
 **Check that the synthesizer plays**
 
 1. Connect a synthesizer to MIDI OUT, set it to channel 1 and switch SeqH7 on.
-2. Without a card the built-in demo starts at once. With a card, the last project opens and waits for **PLAY** in the top left corner.
+2. With a card the last project opens, without one the built-in demo. Press **PLAY** in the top left corner.
 
 **Record your first pattern**
 
@@ -318,6 +318,9 @@ Patterns can follow a chord that you play with your left hand or one that is sto
 | **on bass** | like fingered, and the lowest key is the bass (C/E) |
 | **full** | chords from the whole keyboard |
 
+**Recording with the whole keyboard:** the **C** key or a pad with the function **CHORDS** (SYSTEM → MAPPING) switches the chord zone off.
+All keys then play and are recorded, and the patterns play as they were recorded. Press it again to bring the chords back.
+
 **2. How the parts follow the chord: PARTS → HARMONY**
 
 ![HARMONY screen](img/harmony.png)
@@ -453,7 +456,7 @@ SeqH7 remembers devices and returns to them when they are connected again. To re
 
 ![MAPPING screen](img/mapping.png)
 
-**SYSTEM → MAPPING** assigns pads and buttons to 48 functions: sections, transport, fill, mute, right hand, One Touch.
+**SYSTEM → MAPPING** assigns pads and buttons to 49 functions: sections, transport, fill, mute, right hand, One Touch, chords.
 
 1. Tap a function, for example **SECTION 1**.
 2. **LEARN**: the field turns amber.
@@ -489,6 +492,7 @@ A fader has to “catch” the value: the volume moves only after the fader has 
 | ↑ ↓ (PLAY) | tempo; Shift ×10, Ctrl 0.01 |
 | R | recording |
 | T, K, L | SWITCH, metronome, metronome outputs |
+| C | chord zone: off, on |
 | Shift+1–4, Shift+5–8 | R1–R4, One Touch 1–4 |
 | Ctrl+S, Ctrl+Z, Ctrl+Y | save, undo, redo |
 | Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste a pattern (SECTIONS) |

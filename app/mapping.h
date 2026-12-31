@@ -15,7 +15,9 @@
 #include "ctl_map.h"
 
 #define MAPPING_COLUMNS 8
-#define MAPPING_COUNT   48          /* functions: rows of 8 */
+#define MAPPING_COUNT   49          /* functions: rows of 8, the last ones beside the buttons */
+#define MAPPING_GRID    48
+#define MAPPING_ASIDE   6           /* column of the first one beside the buttons */
 
 typedef struct { uint16_t vid, pid; uint8_t port; } mapping_source_t;      /* port: USB-MIDI cable, 0 = the first */
 #define MAPPING_DIN_PID 1u          /* with vendor 0: MIDI IN (DIN), whatever is connected there */

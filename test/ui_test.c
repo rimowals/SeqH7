@@ -2602,6 +2602,13 @@ static void test_mapping_screen(void)
     CHECK(!midi(0, 0x99, 40, 100), "nothing learned: the pad plays");
     tap(488, 450); tap(750, 280); poll(10);                        /* SYSTEM, MAPPING */
     CHECK(ui_hit(100, 130, &arg) == UI_MAP && arg == 1 && ui_hit(690, 300, &arg) == UI_MAP && arg == 39 && ui_hit(300, 340, &arg) == UI_MAP && arg == 43 && ui_hit(700, 340, &arg) == UI_MAP && arg == 47, "the functions");
+    CHECK(ui_hit(560, 370, &arg) == UI_MAP && arg == 48 && ui_hit(660, 370, &arg) != UI_MAP, "the one beside the buttons");
+    key(0x4D, 0); CHECK(mapping_selected() == 48, "End"); key(0x52, 0); CHECK(mapping_selected() == 46, "up: %d", mapping_selected());
+    key(0x51, 0); CHECK(mapping_selected() == 48, "down"); key(0x51, 0); key(0x50, 0); key(0x4F, 0); CHECK(mapping_selected() == 48, "no further: %d", mapping_selected());
+    mapping_select(40); key(0x51, 0); CHECK(mapping_selected() == 48, "down from the left: %d", mapping_selected()); mapping_select(47); key(0x51, 0); CHECK(mapping_selected() == 48, "and the right");
+    tap(560, 370); CHECK(mapping_learning() && midi(0, 0x99, 50, 90) && !mapping_learning(), "learned, the last one"); SAYS("CHORDS: n50 ch10");
+    CHECK(midi(0, 0x89, 50, 0) && midi(0, 0x99, 50, 90), "pressed"); SAYS("CHORDS on: MIDI IN"); CHECK(midi(0, 0x89, 50, 0) && midi(0, 0x99, 50, 90), "again"); SAYS("CHORDS off: all keys play, the patterns as recorded");
+    mapping_clear_all(); poll(10);
     CHECK(ui_hit(100, 370, &arg) == UI_MAP_ACTION && arg == 0 && ui_hit(500, 370, &arg) == UI_MAP_ACTION && arg == 2, "the buttons");
     run(2500); check_screen("m0-mapping"); resync();
 
@@ -2908,6 +2915,13 @@ static void test_inputs(void)
     ctl(CTL_KNOB, INPUTS_P_METHOD, -40); CHECK(inputs_at(1)->method == CHORD_FINGER_SINGLE, "knob"); ctl(CTL_KNOB, INPUTS_P_METHOD, 12); CHECK(inputs_at(1)->method == CHORD_ON_BASS, "on bass: %d", inputs_at(1)->method);
     press(SEQ_DEVICE_USB, 3, 40, 48, 55); CHECK(chord_is("C/E"), "C/E");
     tap(48 + 88 * INPUTS_P_KEYS, 80); CHECK(inputs_at(1)->plays, "%s", app_message()); tap(48 + 88 * INPUTS_P_KEYS, 80); CHECK(!inputs_at(1)->plays, "%s", app_message());
+    /* one key: all keys play, and back as it was */
+    key(0x06, 0); SAYS("CHORDS off: all keys play, the patterns as recorded"); run(5); CHECK(!inputs_at(1)->chords && !inputs_at(0)->chords && inputs_at(1)->low == 36 && chord_is(""), "off");
+    press(SEQ_DEVICE_USB, 3, 40, 48, 55); CHECK(chord_is(""), "no chord from the left hand");
+    key(0x06, 0); SAYS("CHORDS on: Oxygen Pro Mini"); CHECK(inputs_at(1)->chords && !inputs_at(0)->chords && inputs_at(1)->high == 59 && inputs_at(1)->method == CHORD_ON_BASS, "on, the same settings");
+    inputs_select(0); tap(48 + 88 * INPUTS_P_CHORDS, 80); key(0x06, 0); CHECK(!inputs_at(0)->chords && !inputs_at(1)->chords, "both off"); key(0x06, 0); CHECK(inputs_at(0)->chords && inputs_at(1)->chords, "both on");
+    inputs_select(0); tap(48 + 88 * INPUTS_P_CHORDS, 80); CHECK(!inputs_at(0)->chords, "one off by hand");
+    press(SEQ_DEVICE_USB, 3, 40, 48, 55); CHECK(chord_is("C/E"), "C/E again");
     key(0x51, 0); key(0x52, 0); poll(10); CHECK(inputs_selected() == 0, "arrows");
     /* seen on PLAY and elsewhere */
     key(0x29, 0); poll(10); CHECK(ui_hit(100, 130, &arg) == UI_FILE, "Esc: FILES"); tap(48, 450); poll(2500); check_screen("inputs4-play"); resync(); tap(136, 450); poll(2500); check_screen("inputs5-sections"); resync();
@@ -2919,6 +2933,8 @@ static void test_inputs(void)
     CHECK(chord_is(""), "a new song has no chord");
     keys.place = 5; inputs_attach(3, &keys); run(5); press(SEQ_DEVICE_USB + 3, 3, 40, 48, 55); CHECK(inputs_count() == 2 && chord_is("C/E"), "the same one");
     tap(488, 450); tap(750, 230); poll(10); tap(100, 180); tap(100, 180); SAYS("Oxygen Pro Mini gives no chords"); CHECK(chord_is(""), "nobody gives chords: none");
+    poll(1500); app_init_song(mock_song(10)); run(20); keys.place = 5; inputs_attach(3, &keys); key(0x06, 0); SAYS("CHORDS on: Oxygen Pro Mini"); CHECK(inputs_at(1)->chords && !inputs_at(0)->chords, "after power-up: the one that was set up");
+    tap(488, 450); tap(750, 230); poll(10); inputs_select(1); key(0x06, 0); CHECK(!inputs_at(1)->chords, "off");
     ctl(CTL_KNOB, INPUTS_P_METHOD, -4); ctl(CTL_KNOB, INPUTS_P_METHOD, -4); ctl(CTL_KNOB, INPUTS_P_LOW, -40); ctl(CTL_KNOB, INPUTS_P_HIGH, -5); inputs_detach(3); poll(10); CHECK(inputs_count() == 1, "the usual settings are not kept: %d %d %d", inputs_count(), inputs_at(1)->method, inputs_at(1)->high);
     storage_write("inputs.txt", (const uint8_t *)"K|a|b|1\r\nK|x|X|0|1|9|0|127|0\r\nK|y|Y|0|1|1|60|20|0\r\nzz\r\nK|z|Z|0|1|4|0|127|1", 74);
     app_init_song(mock_song(10)); run(20); CHECK(inputs_count() == 2 && !strcmp(inputs_name(1), "Z"), "only what is right: %d", inputs_count());
@@ -3865,7 +3881,7 @@ static void test_folders(void)
     CHECK(!strcmp(projects_folder(), "projects"), "back in %s", projects_folder());
     key(0x16, 0x01); SAYS("Saved: Tune 01"); CHECK(!strcmp(last_text(), "Tune 01"), "last: %s", last_text());
     projects_set_last("projects/Gone", "Tune");
-    app_init(); run(20); SAYS("Tune: cannot read the file"); CHECK(!strcmp(projects_folder(), "projects"), "in %s", projects_folder());
+    app_init(); run(20); SAYS("Tune: cannot read the file"); CHECK(!seq_engine_running(), "the demo waits for PLAY"); cmd(CTL_START, 0); run(5); CHECK(seq_engine_running(), "and plays"); cmd(CTL_STOP, 0); run(5); CHECK(!strcmp(projects_folder(), "projects"), "in %s", projects_folder());
 
     /* MIDI files and styles have their own folders */
     storage_write("midi/Pop/one.mid", midi_bytes, midi_n); storage_write("midi/two.mid", midi_bytes, midi_n); storage_write("midi/Pop/Old/three.mid", midi_bytes, midi_n);

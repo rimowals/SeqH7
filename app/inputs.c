@@ -23,6 +23,7 @@ typedef struct {
     uint8_t place;
     int     device;                 /* of devices_attach(), AWAY or DIN */
     seq_chord_input_t set;
+    bool    paused;                 /* gave the chords until inputs_toggle() */
 } input_t;
 
 static const seq_chord_input_t usual = { false, false, CHORD_FINGERED, 0u, 54u };       /* up to F#3, as on arrangers */
@@ -262,6 +263,30 @@ void inputs_tap(int i)
     if (i < 0 || i >= count) return;
     if (i == sel) set(INPUTS_P_CHORDS, !in[sel].set.chords);
     sel = i;
+}
+
+/* The one to begin with when none is remembered (after power-up): one that was set up, else a USB keyboard. */
+static int likely(void)
+{
+    for (int i = 0; i < count; i++) if (in[i].device != AWAY && !is_usual(i)) return i;
+    for (int i = 1; i < count; i++) if (in[i].device != AWAY) return i;
+    return 0;
+}
+
+void inputs_toggle(void)
+{
+    bool on = false;
+    int who = -1;
+    for (int i = 0; i < count; i++) on = on || (in[i].set.chords && in[i].device != AWAY);
+    for (int i = 0; i < count; i++) {
+        if (on) in[i].paused = in[i].set.chords;
+        in[i].set.chords = !on && (in[i].paused || in[i].set.chords);
+        if (who < 0 && in[i].set.chords && in[i].device != AWAY) who = i;
+    }
+    if (!on && who < 0) in[who = likely()].set.chords = true;
+    edited();
+    if (on) app_say("CHORDS off: all keys play, the patterns as recorded");
+    else    app_say("CHORDS on: %s", in[who].name);
 }
 
 bool inputs_picks(void) { return param == INPUTS_P_LOW || param == INPUTS_P_HIGH; }

@@ -74,7 +74,7 @@ SeqH7/
 
 ## Kamień milowy 1: pattern grany na MIDI DIN
 
-Po starcie płytka sama gra demo: sekcję A (bas kanał 1, lead kanał 2 w polimetrze 3/4 na 4/4,
+Bez projektu na karcie wczytuje się demo i czeka na PLAY. Gra sekcję A (bas kanał 1, lead kanał 2 w polimetrze 3/4 na 4/4,
 perkusja kanał 10, 120 BPM) i wysyła MIDI Clock / Start na MIDI OUT (Arduino D1 = PE8 = UART7_TX).
 **OUT-B** nie ma UART-u, a dane dla niego są odrzucane, więc nie ma go na listach wyjść. Pokazuje się tylko w projekcie, którego partia
 albo instrument go używa: jako niepodłączone, dopóki nie wybierzesz innego wyjścia. Gdy płytka dostanie UART, wystarczy `HAS_OUT_B 1` w `app/devices.c`.
@@ -677,7 +677,7 @@ zmieniają się same, bez klawiatury. Słychać je tylko w sekcjach z włączon�
 
 ### Ekran startowy i numer wersji
 
-Po włączeniu przez 2,5 s widać grafikę z numerem wersji. Projekt z karty wczytuje się w tym czasie, a wbudowane demo gra od razu.
+Po włączeniu przez 2,5 s widać grafikę z numerem wersji. Projekt z karty wczytuje się w tym czasie, a gdy go nie ma, wbudowane demo; jedno i drugie czeka na start.
 Palec, enkoder, przycisk USER albo komenda z klawiatury lub kontrolera zamyka grafikę wcześniej; START, sekcje i mute przy tym działają,
 a dotknięcie i enkoder tylko ją zamykają. Komunikat ze startu („Opened: …”) pojawia się dopiero po niej.
 
@@ -764,7 +764,7 @@ Pomijane: efekty i brzmienia z SysEx, Multi Pady i osobne reguły dla niskich i 
 środkowy zakres). Partie gitarowe idą za akordem jak zwykłe akordy. Brzmienia Mega Voice nie mają odpowiedników w GM. Akord wybiera się z klawiatury,
 patrz „Ekran INPUTS”; bez akordu styl gra w swoim akordzie źródłowym.
 
-Po włączeniu otwiera się ostatnio używany projekt i czeka na start. Bez karty gra wbudowane demo.
+Po włączeniu otwiera się ostatnio używany projekt i czeka na start. Bez karty wczytuje się wbudowane demo i też czeka.
 Wyjęcie karty nie przerywa grania. Nowa wersja powstaje obok starej (`.tmp`), jest odczytywana do sprawdzenia i dopiero
 wtedy zastępuje starą, więc wyjęcie karty podczas zapisu zostawia starą albo nową wersję; resztę porządkuje
 następne włożenie karty. W czasie zapisu zegar MIDI idzie dalej, ale klawiatura i kontroler czekają.
@@ -864,6 +864,7 @@ Jeśli MIDI shield ma własne przyciski na D2–D4, przycisk na D4 działa też 
 | R | nagrywanie: przygotuj / zakończ (ekran PATTERN) |
 | T | zmiana sekcji: takt / koniec sekcji |
 | K / L | metronom wł./wył. / wyjścia |
+| C | CHORDS: strefa akordów wyłączona / z powrotem (patrz „Ekran INPUTS”) |
 | Shift+1–4 | prawa ręka R1–R4: włącz / wyłącz |
 | Shift+5–8 | One Touch: przywołaj OTS 1–4 |
 | Ctrl+Z / Ctrl+Y | cofnij / ponów zmianę utworu |
@@ -886,8 +887,8 @@ Insert = nowa partia, Delete = usuń partię, `[` `]` i + − jak na SECTIONS.
 
 ### Ekran MAPPING (zakładka SYSTEM): MIDI learn
 
-Pad, przycisk albo klawisz dowolnego urządzenia USB-MIDI albo klawiatury na wejściu MIDI IN (DIN) może dostać jedną z 48 funkcji: sekcje 1–8 banku, transport,
-bank sekcji, FILL, CANCEL, SWITCH, CLICK, bank partii, UNDO, wszystkie nuty off, mute i wybór partii 1–8, prawa ręka R1–R4, One Touch 1–4.
+Pad, przycisk albo klawisz dowolnego urządzenia USB-MIDI albo klawiatury na wejściu MIDI IN (DIN) może dostać jedną z 49 funkcji: sekcje 1–8 banku, transport,
+bank sekcji, FILL, CANCEL, SWITCH, CLICK, bank partii, UNDO, wszystkie nuty off, mute i wybór partii 1–8, prawa ręka R1–R4, One Touch 1–4, CHORDS.
 
 1. SYSTEM → MAPPING, dotknij funkcji, np. SECTION 1 (cyjan).
 2. LEARN albo drugie dotknięcie funkcji: pole robi się bursztynowe („press it”).
@@ -943,6 +944,8 @@ być **źródłem harmonii**: jego klawisze wybierają wtedy akord, za którym i
 - **CHORDS**: włącza źródło; to samo robi drugie dotknięcie wiersza. Może ich być kilka, liczy się ostatni akord.
 - **LOW KEY, HIGH KEY**: klawisze, z których czytany jest akord (na początku C-1–F#3). Gdy pole jest wybrane (miga ramka), klawisz
   naciśnięty na klawiaturze ustawia granicę.
+- **Klawisz C albo funkcja CHORDS w MAPPING** wyłącza CHORDS wszystkich wejść naraz, np. do nagrywania partii całą klawiaturą, a drugi raz
+  włącza je tak, jak były. Po włączeniu zasilania z wyłączonymi akordami włącza wejście, które ma własne ustawienia, a jeśli żadne: pierwszą klawiaturę USB.
 - **KEYS**: „silent” = klawisze akordu tylko wybierają akord, „play” = także grają i się nagrywają. Pozostałe klawisze zawsze grają.
 - **FINGERS** (przytrzymanie wiersza otwiera listę):
 

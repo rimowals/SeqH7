@@ -31,6 +31,7 @@ static const struct { const char *name; uint8_t action; int8_t value; } function
     { "PART 5", CTL_PART_SELECT, 4 }, { "PART 6", CTL_PART_SELECT, 5 }, { "PART 7", CTL_PART_SELECT, 6 }, { "PART 8", CTL_PART_SELECT, 7 },
     { "RIGHT 1", CTL_HAND, 0 }, { "RIGHT 2", CTL_HAND, 1 }, { "RIGHT 3", CTL_HAND, 2 }, { "RIGHT 4", CTL_HAND, 3 },
     { "OTS 1", CTL_ONE_TOUCH, 0 }, { "OTS 2", CTL_ONE_TOUCH, 1 }, { "OTS 3", CTL_ONE_TOUCH, 2 }, { "OTS 4", CTL_ONE_TOUCH, 3 },
+    { "CHORDS", CTL_CHORDS_TOGGLE, 0 },
 };
 
 typedef struct { mapping_source_t from; uint8_t status, number; bool inverted; } control_t;    /* status 0 = nothing */
@@ -104,9 +105,16 @@ void mapping_select(int i)
 
 void mapping_move(int dx, int dy)
 {
-    int x = sel % MAPPING_COLUMNS + dx, y = sel / MAPPING_COLUMNS + dy;
-    if (x < 0 || x >= MAPPING_COLUMNS || y < 0 || y * MAPPING_COLUMNS + x >= MAPPING_COUNT) return;
-    mapping_select(y * MAPPING_COLUMNS + x);
+    int x = sel % MAPPING_COLUMNS + (sel >= MAPPING_GRID ? MAPPING_ASIDE : 0) + dx, y = sel / MAPPING_COLUMNS + dy;
+    if (x < 0 || x >= MAPPING_COLUMNS || y < 0) return;
+    int to = y * MAPPING_COLUMNS + x;
+    if (to >= MAPPING_GRID) {
+        to -= MAPPING_ASIDE;
+        if (dy > 0 && to < MAPPING_GRID) to = MAPPING_GRID;
+        if (dy > 0 && to >= MAPPING_COUNT) to = MAPPING_COUNT - 1;
+        if (to < MAPPING_GRID || to >= MAPPING_COUNT) return;
+    }
+    if (to != sel) mapping_select(to);
 }
 
 void mapping_learn(bool on)

@@ -1813,6 +1813,7 @@ void app_command(const struct ctl_cmd *cmd)
     case CTL_RECORD:        record(); break;
     case CTL_HAND:          if (!opening) hands_toggle(cmd->value); break;
     case CTL_ONE_TOUCH:     if (!opening) hands_recall(cmd->value); break;
+    case CTL_CHORDS_TOGGLE: inputs_toggle(); break;
     case CTL_FADER:
         if (on_pattern() && !pattern_jobs()) { if (ask == ASK_NOTHING && !menu_open) pattern_fader(cmd->index, cmd->value); }
         else if (!opening) mixer_fader(cmd->index, (uint8_t)cmd->value);
@@ -2558,8 +2559,7 @@ void app_init(void)
     bool last = card == STORAGE_READY && projects_last(in, name);
     const seq_song_t *s = last && projects_same_name(in, projects_folder()) ? projects_load(name, &set, &error) : 0;
     if (s == 0) {
-        setup(demo_song());
-        seq_engine_request_start();         /* play at power-up */
+        setup(demo_song());                 /* it waits for PLAY, as a project does */
         if (last)                  failed(name, error);
         else if (lists_trouble[0]) failed("Lists", lists_trouble);
         return;

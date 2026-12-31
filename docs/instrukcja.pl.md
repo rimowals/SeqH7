@@ -1,6 +1,6 @@
 # SeqH7 – instrukcja użytkownika
 
-Wersja programu: 1.0.0-beta.10 · [English version](manual.en.md)
+Wersja programu: 1.0.0-beta.11 · [English version](manual.en.md)
 
 ![Ekran startowy](img/start.png)
 
@@ -57,7 +57,7 @@ Litery w prawym górnym rogu pokazują, co działa (wypełnione = jest):
 **Sprawdź, czy syntezator gra**
 
 1. Podłącz syntezator do MIDI OUT, ustaw go na kanał 1 i włącz SeqH7.
-2. Bez karty od razu gra wbudowane demo. Z kartą otwiera się ostatni projekt i czeka na **PLAY** w lewym górnym rogu.
+2. Z kartą otwiera się ostatni projekt, bez niej wbudowane demo. Naciśnij **PLAY** w lewym górnym rogu.
 
 **Nagraj pierwszy pattern**
 
@@ -318,6 +318,9 @@ Patterny mogą iść za akordem, który grasz lewą ręką albo który jest zapi
 | **on bass** | jak fingered, a najniższy klawisz to bas (C/E) |
 | **full** | akordy z całej klawiatury |
 
+**Nagrywanie całą klawiaturą:** klawisz **C** albo pad z funkcją **CHORDS** (SYSTEM → MAPPING) wyłącza strefę akordów.
+Wszystkie klawisze wtedy grają i się nagrywają, a patterny grają tak, jak je nagrano. Drugie naciśnięcie przywraca akordy.
+
 **2. Jak partie idą za akordem: PARTS → HARMONY**
 
 ![Ekran HARMONY](img/harmony.png)
@@ -453,7 +456,7 @@ SeqH7 pamięta urządzenia i wraca do nich po ponownym podłączeniu. Usunięteg
 
 ![Ekran MAPPING](img/mapping.png)
 
-**SYSTEM → MAPPING** przypisuje pady i przyciski do 48 funkcji: sekcje, transport, fill, mute, prawa ręka, One Touch.
+**SYSTEM → MAPPING** przypisuje pady i przyciski do 49 funkcji: sekcje, transport, fill, mute, prawa ręka, One Touch, akordy.
 
 1. Dotknij funkcji, np. **SECTION 1**.
 2. **LEARN**: pole robi się bursztynowe.
@@ -489,6 +492,7 @@ Suwak trzeba „złapać”: głośność rusza dopiero, gdy suwak minie obecną
 | ↑ ↓ (PLAY) | tempo; Shift ×10, Ctrl 0,01 |
 | R | nagrywanie |
 | T, K, L | SWITCH, metronom, wyjścia metronomu |
+| C | strefa akordów: wyłącz, włącz |
 | Shift+1–4, Shift+5–8 | R1–R4, One Touch 1–4 |
 | Ctrl+S, Ctrl+Z, Ctrl+Y | zapisz, cofnij, ponów |
 | Ctrl+C, Ctrl+X, Ctrl+V | kopiuj, wytnij, wklej pattern (SECTIONS) |

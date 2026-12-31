@@ -594,10 +594,12 @@ static void z_map_info(int arg)
     param(6, "SAVED", !mapping_unsaved() ? "yes" : m->card == STORAGE_READY ? "soon" : "no card", false);
 }
 
+static int map_x(int i) { return col(i % MAPPING_COLUMNS + (i >= MAPPING_GRID ? MAPPING_ASIDE : 0)); }
+
 static void z_map(int i)
 {
     char b[24];
-    int x = col(i % MAPPING_COLUMNS), y = 112 + 40 * (i / MAPPING_COLUMNS);
+    int x = map_x(i), y = 112 + 40 * (i / MAPPING_COLUMNS);
     bool sel = i == mapping_selected(), used = mapping_text(i, b, sizeof b);
     gfx_rect(x, y, 84, 36, !sel ? used ? C_PANEL2 : C_PANEL1 : mapping_learning() ? C_AMBER : C_CYAN);
     gfx_text(x + 42, y + 2, 16, sel ? C_BLACK : C_WHITE, GFX_CENTER, 10, mapping_name(i));
@@ -2093,7 +2095,7 @@ static void z_ribbon(int arg)
                       ? m->keyboard ? "press a key of the MIDI keyboard | + -: change | Enter: list | Left/Right: field | Esc: FILES"
                                     : "press a key of the MIDI keyboard | or the field: drag, hold | another field: chords"
                       : !m->confirm.title && m->screen == UI_SCREEN_INPUTS
-                      ? m->keyboard ? "Up/Down: input | Left/Right: field | + -: change | Enter: list | Esc: FILES"
+                      ? m->keyboard ? "Up/Down: input | Left/Right: field | + -: change | Enter: list | C: chords | Esc"
                                     : "tap: choose | again: chords on, off | hold: fingers | field: drag or hold | BACK: FILES"
                       : !m->confirm.title && m->screen == UI_SCREEN_HANDS
                       ? m->keyboard ? "Up/Down: hand | Left/Right: field | + -: change | Enter: list | Delete: CLEAR | Esc: PLAY"
@@ -2502,7 +2504,7 @@ static zone_t sections_zone(int i, int *arg)
         if (i == 0) {
             x = 4; y = 56; w = 704; h = 52; draw = z_map_info;
         } else if ((i -= 1) < MAPPING_COUNT) {
-            x = col(i % MAPPING_COLUMNS); y = 112 + 40 * (i / MAPPING_COLUMNS); h = 40; draw = z_map;
+            x = map_x(i); y = 112 + 40 * (i / MAPPING_COLUMNS); h = 40; draw = z_map;
         } else if ((i -= MAPPING_COUNT) < 3) {
             x = 4 + 176 * i; y = 352; w = 176; h = 52; draw = z_map_action;
         } else {
