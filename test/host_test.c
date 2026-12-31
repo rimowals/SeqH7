@@ -417,6 +417,20 @@ static void test_click(void)
     CHECK(count_on(9, BAR, 2u * BAR, -1) == 4, "MIDI click when output = MIDI");
     c.outputs = SEQ_CLICK_OUT_MIDI | SEQ_CLICK_OUT_AUDIO;
 
+    /* one to try: while stopped, also when it is off; the note ends by itself, never while playing */
+    reset(demo_song());
+    c.enabled = false;
+    seq_engine_set_click(&c);
+    audio_clicks = audio_accents = 0;
+    seq_engine_test_click(true);
+    run(BAR);
+    seq_engine_test_click(false); run(10); seq_engine_test_click(false); run(BAR);
+    parse(0, &cl, &a, &b);
+    CHECK(count_on(9, 0, 3u * BAR, 76) == 1 && count_on(9, 0, 3u * BAR, 77) == 2 && a == b, "tried: %d notes, %d end", a, b);
+    CHECK(audio_clicks == 3 && audio_accents == 1, "tried on the device: %d/%d", audio_clicks, audio_accents);
+    seq_engine_request_start(); run(10); seq_engine_test_click(true); run(BAR); stop(); run(BAR);
+    CHECK(audio_clicks == 3, "not while playing");
+
     /* follows section switches and fills: still one accent per bar */
     reset(demo_song());
     c.enabled = true;
@@ -2004,6 +2018,14 @@ static void test_instruments(void)
           k->def.zone[1].low == 37 && k->def.zone[1].transpose == -24 && k->def.zone[1].sends == ROUTE_NOTES &&
           strcmp(k->out[0].key, "0763:0042:AB12:1") == 0 && strcmp(k->out[1].name, "volca beats") == 0, "the zones");
     for (size_t cut = 0; cut < n; cut++) CHECK(project_read(buf, cut, &pool, &back) != PROJECT_OK, "cut at %u", (unsigned)cut);
+
+    /* the metronome: on an instrument of a part, on one of its own, in a file without it */
+    CHECK(pool.click_on == 1 && back.click_set, "that of part 2: %d", pool.click_on);
+    set.click.port = 5; set.count_in = 2; set.rec_click = true; project_instrument = known; g.part_count = 2; g.parts[0].port = 0;
+    n = project_write(&g, &set, buf, sizeof buf);
+    project_instrument = NULL;
+    CHECK(n > 0 && project_read(buf, n, &pool, &back) == PROJECT_OK && pool.instrument_count == 2 && pool.click_on == 1 && strcmp(pool.instruments[1].def.name, "percussions") == 0, "its own: %d of %d", pool.click_on, pool.instrument_count);
+    CHECK(back.count_in == 2 && back.rec_click && back.click_set, "count-in %u", back.count_in);
 }
 
 static int clock_bytes(uint8_t port, uint32_t from, uint8_t b, uint32_t *at)      /* how many b, *at: tick of the first */

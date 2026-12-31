@@ -106,7 +106,7 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
     static uint16_t number[SEQ_MAX_SECTIONS][SEQ_MAX_PARTS];
     out_t o = { buf, cap, 0u, false };
     static project_instrument_t inst;
-    uint8_t used[SEQ_MAX_PARTS], n_used = 0u, plays_on[SEQ_MAX_PARTS];
+    uint8_t used[SEQ_MAX_PARTS + 1u], n_used = 0u, plays_on[SEQ_MAX_PARTS + 1u];       /* the last one is the metronome */
     uint32_t clips = 0u, events = 0u;
 
     if (seq_song_validate(g, NULL) != SEQ_OK) return 0u;
@@ -126,12 +126,12 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
     }
     if (events > PROJECT_MAX_EVENTS) return 0u;
 
-    for (uint8_t p = 0; p < g->part_count; p++) {
-        uint8_t k = 0u;
-        while (k < n_used && used[k] != g->parts[p].port) k++;
+    for (uint8_t p = 0; p <= g->part_count; p++) {
+        uint8_t k = 0u, port = p < g->part_count ? g->parts[p].port : set->click.port;
+        while (k < n_used && used[k] != port) k++;
         if (k == n_used) {
-            if (project_instrument == NULL || !project_instrument(g->parts[p].port, &inst)) { plays_on[p] = 0u; continue; }
-            used[n_used++] = g->parts[p].port;
+            if (project_instrument == NULL || !project_instrument(port, &inst)) { plays_on[p] = 0u; continue; }
+            used[n_used++] = port;
         }
         plays_on[p] = (uint8_t)(k + 1u);
     }
@@ -321,6 +321,13 @@ size_t project_write(const seq_song_t *g, const project_settings_t *set, uint8_t
         const uint8_t v[7] = { k->step, k->pass, k->bar, k->beat, k->root, k->type, k->bass };
         for (int b = 0; b < 7; b++) w8(&o, v[b]);
     }
+    end(&o, c0);
+
+    wtag(&o, "CLIK");
+    c0 = begin(&o);
+    w8(&o, plays_on[g->part_count]);
+    w8(&o, set->count_in);
+    w8(&o, set->rec_click ? 1u : 0u);
     end(&o, c0);
 
     if (o.full) return 0u;
@@ -632,7 +639,7 @@ static project_err_t read_instruments(in_t c, project_pool_t *m)
 {
     char name[PROJECT_NAME_BYTES];
     uint32_t n = r16(&c);
-    if (n > SEQ_MAX_PARTS) return PROJECT_TOO_BIG;
+    if (n > SEQ_MAX_PARTS + 1u) return PROJECT_TOO_BIG;
     for (uint32_t i = 0; i < n; i++) {
         in_t r = window(&c);
         project_instrument_t *k = &m->instruments[i];
@@ -665,9 +672,9 @@ static project_err_t read_instruments(in_t c, project_pool_t *m)
 project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, project_settings_t *set)
 {
     in_t f = { buf, n, false };
-    in_t chunk[12];
-    static const char tags[12][5] = { "SONG", "PART", "CLIP", "SECT", "CHAN", "TEMP", "INIT", "INST", "HAND", "HARM", "CHRD", "OTS1" };
-    bool have[12] = { false };                          /* the last eight may be missing */
+    in_t chunk[13];
+    static const char tags[13][5] = { "SONG", "PART", "CLIP", "SECT", "CHAN", "TEMP", "INIT", "INST", "HAND", "HARM", "CHRD", "OTS1", "CLIK" };
+    bool have[13] = { false };                          /* the last nine may be missing */
     project_settings_t s;
     uint32_t clips = 0u;
 
@@ -686,7 +693,7 @@ project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, proj
         f.n -= 4u;
         in_t w = window(&f);
         if (f.bad) return PROJECT_DAMAGED;
-        for (int i = 0; i < 12; i++) {
+        for (int i = 0; i < 13; i++) {
             if (memcmp(tag, tags[i], 4) == 0) { chunk[i] = w; have[i] = true; }
         }
     }
@@ -707,8 +714,20 @@ project_err_t project_read(const uint8_t *buf, size_t n, project_pool_t *m, proj
     if (e == PROJECT_OK && have[9]) e = read_harmony(chunk[9], m);
     if (e == PROJECT_OK && have[10]) e = read_chords(chunk[10], m);
     m->instrument_count = 0u;
+    m->click_on = SEQ_NONE;
+    s.count_in = 1u;
+    s.rec_click = true;
+    if (e == PROJECT_OK && have[12]) {
+        uint32_t on = r8(&chunk[12]);
+        s.count_in = (uint8_t)r8(&chunk[12]);
+        s.rec_click = r8(&chunk[12]) != 0u;
+        s.click_set = true;
+        if (chunk[12].bad || s.count_in > 2u) e = PROJECT_DAMAGED;
+        if (on != 0u) m->click_on = (uint8_t)(on - 1u);
+    }
     if (e == PROJECT_OK && have[7]) e = read_instruments(chunk[7], m);
     for (uint8_t p = 0; p < m->song.part_count && e == PROJECT_OK; p++) if (m->plays_on[p] >= m->instrument_count) m->plays_on[p] = SEQ_NONE;
+    if (m->click_on >= m->instrument_count) m->click_on = SEQ_NONE;
     if (e == PROJECT_OK && seq_song_validate(&m->song, NULL) != SEQ_OK) e = PROJECT_DAMAGED;
     if (e == PROJECT_OK) *set = s;
     return e;

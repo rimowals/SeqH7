@@ -33,7 +33,7 @@ SeqH7/
                  project.c (format pliku projektu .sq7), smf.c (plik MIDI → utwór), sty.c (styl Yamahy → utwór), harmony.c (akordy i reguły zmiany nut), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
                  app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); import.c = pliki MIDI i style z karty i ekran IMPORT; gfx.c = prostokąty i tekst;
-                 devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; inputs.c = ekran INPUTS: klawiatury i źródła akordów; harms.c = ekran HARMONY: reguły partii; chords.c = ekran CHORDS: akordy utworu i ich nagrywanie; typing.c = wpisywanie nazw; splash.c = ekran startowy (splash_data.c z tools/splash2c.c); version.h = numer wersji; usb_in.c / usb_out.c = pakiety USB-MIDI;
+                 devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; inputs.c = ekran INPUTS: klawiatury i źródła akordów; metronome.c = ekran METRONOME; harms.c = ekran HARMONY: reguły partii; chords.c = ekran CHORDS: akordy utworu i ich nagrywanie; typing.c = wpisywanie nazw; splash.c = ekran startowy (splash_data.c z tools/splash2c.c); version.h = numer wersji; usb_in.c / usb_out.c = pakiety USB-MIDI;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain) i MIDI IN, board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
@@ -714,7 +714,7 @@ do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przen
   powstaje dopiero po SAVE i nigdy nie zastępuje innego. Działa też bez karty.
 - **IMPORT…** (też MENU na PLAY i FILES → „Import a MIDI file”, „Import a Yamaha style”) pokazuje zamiast projektów pliki MIDI,
   drugie naciśnięcie style Yamahy, trzecie wraca do projektów. Patrz niżej.
-- EXPORT oraz widok METRONOME: „Coming soon”.
+- EXPORT: „Coming soon”.
 
 **Podfoldery.** W `projects`, `midi` i `ymstyle` można na komputerze założyć własne foldery, także jeden w drugim, i rozłożyć w nich pliki
 (projekt przenosi się razem z jego `.bak`). Płytka sama folderów nie zakłada ani nie przenosi plików.
@@ -935,6 +935,19 @@ Partie nie grają wprost na portach, tylko na **instrumentach**. Dzięki temu pr
   „… takes no MIDI: NAK … ERR … HUB … STALL …” (liczniki od włączenia), a przy zalewie danych „… sends … messages a second”.
   nanoKONTROL nie jest wyjściem.
 - Klawisze: ↑ ↓ instrument, ← → strefa, `[` `]` pole, + − zmiana, Enter lista, Insert dodaje i Delete usuwa strefę.
+
+### Ekran METRONOME (zakładka SYSTEM)
+
+Kiedy klika metronom, na czym i czym. Wszystko zapisuje się w projekcie.
+
+- CLICK (rec only, always, off) i COUNT-IN (off, 1 bar, 2 bars) to te same pola co w PATTERN → RECORD. Odliczanie klika zawsze.
+- OUTPUT: syntezator i słuchawki płytki, sam syntezator albo same słuchawki. To samo co L i przytrzymane CLICK.
+- SYNTH: instrument z ekranu DEVICES, CHANNEL: jego kanał, ACCENT i BEAT: nuta pierwszej i pozostałych miar, LEVEL: głośność całości.
+- Każda zmiana dźwięku od razu się odzywa, gdy sekwencer stoi. Tak samo działają HEAR THE ACCENT i HEAR THE BEAT.
+- Metronom nie jest partią: nie nagrywa się, a MUTE i SOLO go nie dotyczą.
+- Projekt zapisany przed wersją z tym ekranem oraz import dostają metronom na syntezatorze pierwszej partii z kanałem 10.
+- Instrumentu, na którym gra metronom, nie da się usunąć.
+- Klawisze: ← → pole, + − zmiana, Enter lista.
 
 ### Ekran INPUTS (zakładka SYSTEM): klawiatury i akordy
 

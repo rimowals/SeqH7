@@ -32,6 +32,7 @@
 #include "splash.h"
 #include "hands.h"
 #include "inputs.h"
+#include "metronome.h"
 #include "harms.h"
 #include "chords.h"
 #include "projects.h"
@@ -2885,6 +2886,62 @@ static bool chord_is(const char *want)
     return !strcmp(b, want);
 }
 
+static void test_metronome(void)
+{
+    int arg;
+    seq_click_t c;
+    char b[80];
+    device_info_t synth = { .vid = 0x1111, .pid = 7, .outputs = 1, .name = "SD1000" };
+    n_fingers = 0;
+    card_state = STORAGE_READY;
+    storage_remove("devices.txt");
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    seq_engine_click_defaults(&c); seq_engine_set_click(&c);
+    devices_attach(0, &synth); poll(10); run(5);
+    tap(488, 450); tap(750, 180); poll(10); CHECK(ui_hit(100, 370, &arg) == UI_METRO_TEST && arg == 0, "the screen"); check_screen("metronome0"); resync();
+    /* the synthesizer from the list */
+    hold(48 + 88 * METRO_P_SYNTH, 80, 700); up(); poll(10); check_screen("metronome1-list"); resync(); CHECK(ui_hit(100, 80, &arg) == UI_MENU_ITEM, "the list");
+    key(0x4F, 0); key(0x28, 0); poll(10); SAYS("The metronome plays on SD1000, channel 10");
+    seq_engine_get_click(&c); CHECK(!strcmp(devices_name(c.port), "SD1000") && c.port >= 2, "port %u", c.port);
+    metronome_line(2, b, sizeof b); CHECK(!strcmp(b, "SD1000, channel 10 and headphones"), "%s", b);
+    /* it cannot be deleted then, and it says so when it is away */
+    devices_detach(0); poll(10); metronome_line(2, b, sizeof b); CHECK(strstr(b, "NOT PLUGGED IN") != 0, "%s", b); check_screen("metronome2-away"); resync();
+    tap(100, 370); SAYS("SD1000 is not plugged in: choose another SYNTH");
+    devices_attach(0, &synth); poll(10); run(5); tap(100, 370); SAYS("The first beat of a bar"); check_screen("metronome4"); resync(); tap(500, 370); SAYS("The other beats");
+    /* the other fields */
+    ctl(CTL_KNOB, METRO_P_BEAT, -2); SAYS("BEAT: D#5  75 Claves"); ctl(CTL_KNOB, METRO_P_LEVEL, -27); seq_engine_get_click(&c); CHECK(c.vel_accent == 100 && c.vel_beat == 71 && c.audio_level == 79 && c.note_beat == 75, "%u %u %u %u", c.vel_accent, c.vel_beat, c.audio_level, c.note_beat);
+    ctl(CTL_KNOB, METRO_P_LEVEL, -200); seq_engine_get_click(&c); CHECK(c.vel_accent == 1 && c.vel_beat == 1, "never 0"); ctl(CTL_KNOB, METRO_P_LEVEL, 99);
+    ctl(CTL_KNOB, METRO_P_COUNT, 4); SAYS("COUNT-IN: 2 bars"); CHECK(pattern_count_in() == 2, "count-in");
+    ctl(CTL_KNOB, METRO_P_OUTPUT, 8); SAYS("Metronome: headphones of the board"); CHECK(!metronome_used(METRO_P_SYNTH), "no synthesizer"); check_screen("metronome3-phones"); resync();
+    ctl(CTL_KNOB, METRO_P_OUTPUT, -4); SAYS("Metronome: MIDI: the synthesizer");
+    ctl(CTL_KNOB, METRO_P_CLICK, 40); SAYS("CLICK: off"); ctl(CTL_KNOB, METRO_P_CLICK, -40); SAYS("CLICK: only while recording");
+    for (int i = 0; i < METRO_PARAMS + 1; i++) key(0x4F, 0);
+    CHECK(metronome_param_now() == METRO_P_CLICK || metronome_param_now() == METRO_P_COUNT, "arrows: %d", metronome_param_now());
+
+    /* all of it comes back from the file, on the same synthesizer */
+    uint8_t port = c.port;
+    key(0x16, 0x01); CHECK(!strncmp(app_message(), "Saved", 5), "%s", app_message());
+    char file[96];
+    snprintf(file, sizeof file, "%s", app_message() + 7);
+    ctl(CTL_KNOB, METRO_P_COUNT, -8); ctl(CTL_KNOB, METRO_P_SYNTH, -40); seq_engine_get_click(&c); CHECK(c.port != port || devices_count() == 1, "another one");
+    project_settings_t set;
+    const char *error = "";
+    char path[128];
+    snprintf(path, sizeof path, "%s", file);
+    const seq_song_t *g = projects_load(path, &set, &error);
+    CHECK(g && set.click.port == port && set.count_in == 2 && set.rec_click && set.click_set && set.click.note_beat == 75, "%s: port %u, count-in %u", error, set.click.port, set.count_in);
+    projects_delete(path);
+    key(0x29, 0); poll(10); CHECK(ui_hit(100, 370, &arg) != UI_METRO_TEST, "Esc: FILES");
+
+    /* REC, PLAY: two bars are counted on the synthesizer */
+    pattern_use_click(&set); tap(312, 450); run(5);
+    cmd(CTL_RECORD, 0); cmd(CTL_START_STOP, 0); run(BAR); seq_status_t st; seq_engine_status(&st); CHECK(st.count_in > 0, "it counts: %s", app_message());
+    run(BAR + 5); seq_engine_status(&st); CHECK(st.count_in == 0 && st.running, "recording"); cmd(CTL_STOP, 0); run(20);
+    pattern_set_count_in(1);
+    seq_engine_click_defaults(&c); seq_engine_set_click(&c);
+    devices_detach(0); poll(10);
+}
+
 static void test_inputs(void)
 {
     int arg;
@@ -4088,6 +4145,7 @@ int main(int argc, char **argv)
     test_mixer();
     test_hands();
     test_one_touch();
+    test_metronome();
     test_inputs();
     test_harms();
     test_chords();

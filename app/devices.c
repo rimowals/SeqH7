@@ -75,6 +75,13 @@ static int used_by(int i)                       /* a part of the song, -1 = none
     return -1;
 }
 
+static bool clicks(int i)                       /* the metronome plays on it */
+{
+    seq_click_t c;
+    seq_engine_get_click(&c);
+    return c.port == i;
+}
+
 static int find_direct(int out)
 {
     for (int i = 0; i < INSTS; i++) if (direct[i] == out + 1) return i;
@@ -99,7 +106,7 @@ static int zones_use(int out)                   /* an instrument of the user, -1
 static bool shown(int i)
 {
     if (i < 0 || i >= INSTS || inst[i].name[0] == 0) return false;
-    return HAS_OUT_B || direct[i] != SEQ_PORT_OUT_B + 1u || used_by(i) >= 0;
+    return HAS_OUT_B || direct[i] != SEQ_PORT_OUT_B + 1u || used_by(i) >= 0 || clicks(i);
 }
 
 static void forget(int i)
@@ -125,7 +132,7 @@ static int new_output(const char *key, const char *name, uint8_t place)
     int o = 2, i;
     while (o < OUTS && outs[o].key[0]) o++;
     if (o == OUTS) {                            /* one that nothing uses gives way */
-        for (o = 2; o < OUTS; o++) if (!there(o) && zones_use(o) < 0 && used_by(find_direct(o)) < 0) break;
+        for (o = 2; o < OUTS; o++) if (!there(o) && zones_use(o) < 0 && used_by(find_direct(o)) < 0 && !clicks(find_direct(o))) break;
         if (o == OUTS) return -1;
         forget_output(o);
     }
@@ -348,9 +355,9 @@ void devices_task(uint32_t now, bool card)
 
 /* ---- projects ------------------------------------------------------------------- */
 
-void devices_use(project_pool_t *p)
+void devices_use(project_pool_t *p, seq_click_t *click)
 {
-    uint8_t here[SEQ_MAX_PARTS];
+    uint8_t here[SEQ_MAX_PARTS + 1u];
     for (uint8_t n = 0; n < p->instrument_count; n++) {
         const project_instrument_t *k = &p->instruments[n];
         int found = -1;
@@ -383,6 +390,7 @@ void devices_use(project_pool_t *p)
     for (uint8_t i = 0; i < p->song.part_count; i++) {
         if (p->plays_on[i] < p->instrument_count) p->song.parts[i].port = here[p->plays_on[i]];
     }
+    if (p->click_on < p->instrument_count) click->port = here[p->click_on];
 }
 
 void devices_new_song(void) { memset(gone, 0, sizeof gone); }
@@ -705,6 +713,7 @@ bool devices_may_delete(void)
     if (o >= 0 && there(o)) { app_say("%s is plugged in: unplug it first", name); return false; }
     if (i >= 0) { app_say("%s: %s has a zone on it", name, inst[i].name); return false; }
     if (p >= 0) { app_say("%s: part %d %s plays on it", name, p + 1, seq_part_name(app_song(), (uint8_t)p)); return false; }
+    if (clicks(sel)) { app_say("%s: the metronome plays on it, SYSTEM / METRONOME", name); return false; }
     return true;
 }
 

@@ -22,7 +22,7 @@
 #define UI_SECTION_ROWS_BAR 4       /* the same with the bar CHAIN under it */
 #define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT, UI_SCREEN_MIXER, UI_SCREEN_HANDS, UI_SCREEN_INPUTS, UI_SCREEN_HARMONY, UI_SCREEN_CHORDS } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT, UI_SCREEN_MIXER, UI_SCREEN_HANDS, UI_SCREEN_INPUTS, UI_SCREEN_HARMONY, UI_SCREEN_CHORDS, UI_SCREEN_METRONOME } ui_screen_t;
 
 #define UI_CHAIN_TILES 40           /* SONG / CHAIN: 5 rows of 8 steps */
 
@@ -249,6 +249,7 @@ typedef enum {
     UI_MAP_ACTION,                  /* arg: 0 LEARN, 1 CLEAR, 2 CLEAR ALL */
     UI_INSTRUMENT,                  /* arg: row of the page, DEVICES_ROWS = + NEW */
     UI_INPUT,                       /* arg: row of the page, INPUTS_ROWS */
+    UI_METRO_TEST,                  /* arg: 0 the accent, 1 another beat */
     UI_ZONE,                        /* arg: 0..ROUTE_ZONES-1 */
     UI_TYPE,                        /* arg: 0..TYPING_KEYS-1 */
     UI_CONFIRM,                     /* arg: 0 cancel, 1 do it */

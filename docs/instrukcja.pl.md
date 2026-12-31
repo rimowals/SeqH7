@@ -122,7 +122,7 @@ Górna belka jest na każdym ekranie: **PLAY/STOP**, pozycja (takt.miara), tempo
 - **Partia:** dotknięcie wycisza ją (**MUTE**) i włącza z powrotem. Kilka palców działa naraz.
 - **Tempo:** przeciągaj pole tempa w górę lub w dół.
 - **CLICK** włącza metronom; przytrzymanie zmienia, gdzie gra: MIDI i słuchawki, tylko MIDI, tylko słuchawki.
-  Po MIDI klika na OUT-A, na kanale 10.
+  Syntezator i dźwięk wybierasz w **SYSTEM → METRONOME** ([rozdział 8](#metronom-i-odliczanie)).
 - Widać 16 sekcji i 16 partii. Dotknij błękitnego pola po prawej (**SECTIONS 1–8**, **1–8**), żeby zobaczyć następne.
 
 Przy zatrzymanym utworze przytrzymanie sekcji lub partii otwiera ją do edycji.
@@ -204,6 +204,19 @@ Podczas grania REC zaczyna od razu, bez odliczania.
 W trybie **Step** każdy klawisz albo akord trafia w miejsce kursora, a kursor idzie o jedno pole siatki dalej.
 
 Nagrywają się też kontrolery, pitch bend i aftertouch. Brzmień się nie nagrywa, wybiera się je w INIT.
+
+### Metronom i odliczanie
+
+![Ekran METRONOME](img/metronome.png)
+
+Tu ustawiasz, na czym słychać klik: **SYSTEM → METRONOME**. Wystarczy raz, zapisuje się w projekcie.
+
+1. W **SYNTH** wybierz syntezator, np. SD1000. **CHANNEL** 10 to zwykle perkusja.
+2. Dotknij **HEAR THE ACCENT** i **HEAR THE BEAT**, żeby posłuchać. Dźwięki zmieniasz w **ACCENT** i **BEAT**, głośność w **LEVEL**.
+3. W **COUNT-IN** wybierz 1 albo 2 takty odliczania. Potem w PATTERN naciśnij **REC**, a po nim **PLAY**.
+
+- **OUTPUT**: syntezator i słuchawki płytki albo tylko jedno z nich.
+- Odliczanie klika zawsze, także gdy **CLICK** jest wyłączony.
 
 ### ROLL: nuty
 
@@ -522,6 +535,8 @@ Najczęściej partia ma inny kanał niż ten, którego słucha syntezator. Spraw
 2. Czy OUTPUT nie jest czerwony, czyli niepodłączony?
 3. Czy w mikserze rusza się pasek aktywności? Jeśli tak, SeqH7 wysyła nuty i szukać trzeba w syntezatorze lub kablu.
 4. Czy ma pattern w tej sekcji (ekran SECTIONS)?
+
+**Nie słychać metronomu ani odliczania.** W **SYSTEM → METRONOME** wybierz w **SYNTH** podłączony syntezator. Czerwona nazwa znaczy, że nie jest podłączony.
 
 **Nuta zawisła.** **MENU → PANIC** albo Ctrl+spacja.
 

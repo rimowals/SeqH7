@@ -3,6 +3,7 @@
  */
 #include "import.h"
 #include "devices.h"
+#include "pattern.h"
 #include "smf.h"
 #include "sty.h"
 #include "sounds.h"
@@ -246,7 +247,8 @@ const seq_song_t *import_song(project_settings_t *set, const char **error)
     projects_free_name(file_name, false, pool->name);
     *set = setup;
     set->switch_mode = seq_engine_switch_mode();
-    seq_engine_get_click(&set->click);
+    pattern_get_click(set);
+    set->click_set = set->click.port != SEQ_PORT_OUT_A;     /* never chosen: it goes to the drums */
     given = true;
     return &pool->song;
 }

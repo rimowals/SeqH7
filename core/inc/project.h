@@ -30,6 +30,8 @@
  *     HARM  u16 parts, records: rule, high root, low, high, held, from root, from type, skip_hi, u16 skip_roots, u32 skip as
  *           in seq_rule_t; u16 rules of sections, records of the same kind; u16 sections, records: harmony, root and type of
  *           the source chord, u8 parts, u8 rule per part as in seq_section_t (missing in older files)
+ *     CLIK  u8 instrument of the metronome in INST + 1 (0 = "port" of SONG), u8 bars of the count-in, u8 1 = it plays
+ *           while recording also when it is off (missing in older files)
  *     CHRD  u16 chords of the chain, each u8 step, repeat, bar, beat, root, type, bass as in seq_chord_change_t
  *           (missing in older files)
  *   Every record starts with its u32 length; strings are u8 length + UTF-8.
@@ -59,6 +61,9 @@ typedef struct {
     uint16_t     tempo_x100;
     seq_switch_t switch_mode;
     seq_click_t  click;
+    uint8_t      count_in;                          /* bars before recording, 0..2 */
+    bool         rec_click;                         /* the metronome plays while recording also when it is off */
+    bool         click_set;                         /* its synthesizer was chosen; false: an older file */
     seq_hand_t   hands[SEQ_HANDS];
     seq_hand_t   sets[PROJECT_SETS][SEQ_HANDS];     /* One Touch: remembered hands, no part at all = empty */
     bool         set_link;                          /* a section brings its set */
@@ -90,9 +95,10 @@ typedef struct {
     seq_chord_change_t chords[SEQ_MAX_CHORDS];
     char          name[PROJECT_NAME_BYTES];
     /* song.parts[].port is 0 or 1 until the caller finds these instruments on the device */
-    project_instrument_t instruments[SEQ_MAX_PARTS];
+    project_instrument_t instruments[SEQ_MAX_PARTS + 1u];       /* and that of the metronome */
     uint8_t       instrument_count;
     uint8_t       plays_on[SEQ_MAX_PARTS];  /* index of instruments[] per part, SEQ_NONE = the port */
+    uint8_t       click_on;                 /* the same for the metronome */
 } project_pool_t;
 
 typedef enum {

@@ -122,7 +122,7 @@ The top bar is on every screen: **PLAY/STOP**, position (bar.beat), tempo, name,
 - **Part:** a tap mutes it (**MUTE**) and brings it back. Several fingers work at once.
 - **Tempo:** drag the tempo field up or down.
 - **CLICK** turns the metronome on; hold it to change where it plays: MIDI and headphones, MIDI only, headphones only.
-  Over MIDI it clicks on OUT-A, channel 10.
+  Choose the synthesizer and the sound in **SYSTEM → METRONOME** ([chapter 8](#metronome-and-count-in)).
 - You see 16 sections and 16 parts. Tap the cyan field on the right (**SECTIONS 1–8**, **1–8**) to see the next ones.
 
 While stopped, holding a section or a part opens it for editing.
@@ -204,6 +204,19 @@ While the music plays, REC begins at once, without a count-in.
 In **Step** mode every key or chord goes to the cursor position, and the cursor moves on by one grid step.
 
 Controllers, pitch bend and aftertouch are recorded too. Sound changes are not; choose the sound in INIT.
+
+### Metronome and count-in
+
+![METRONOME screen](img/metronome.png)
+
+**SYSTEM → METRONOME** sets where you hear the click. You do it once; it is saved with the project.
+
+1. In **SYNTH** choose the synthesizer, e.g. SD1000. **CHANNEL** 10 is usually the drums.
+2. Tap **HEAR THE ACCENT** and **HEAR THE BEAT** to listen. Change the sounds with **ACCENT** and **BEAT**, the volume with **LEVEL**.
+3. In **COUNT-IN** choose 1 or 2 bars. Then press **REC** in PATTERN, and **PLAY** after it.
+
+- **OUTPUT**: the synthesizer and the headphones of the board, or only one of them.
+- The count-in always clicks, even when **CLICK** is off.
 
 ### ROLL: notes
 
@@ -522,6 +535,8 @@ Usually the part has a different channel from the one the synthesizer listens to
 2. Is OUTPUT red, meaning not connected?
 3. Does the activity bar in the mixer move? If so, SeqH7 sends the notes, and the cause is in the synthesizer or the cable.
 4. Does it have a pattern in this section (SECTIONS screen)?
+
+**You cannot hear the metronome or the count-in.** In **SYSTEM → METRONOME** choose a synthesizer that is plugged in as **SYNTH**. A red name means it is not plugged in.
 
 **A note hangs.** **MENU → PANIC** or Ctrl+Space.
 

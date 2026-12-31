@@ -5,11 +5,22 @@
 #ifndef PATTERN_H
 #define PATTERN_H
 
+#include "project.h"
 #include "ui.h"
 #include "sections.h"                           /* value_source_t */
 
 size_t pattern_memory_size(void);
 void   pattern_init(void *memory);
+
+/* The metronome, for its screen and the project */
+extern const char *const pattern_click_name[3], *const pattern_count_name[3];
+int  pattern_click_mode(void);                  /* 0 only while recording, 1 always, 2 off */
+void pattern_set_click_mode(int mode);
+int  pattern_count_in(void);                    /* bars */
+void pattern_set_count_in(int bars);
+void pattern_get_click(project_settings_t *s);  /* all of it */
+void pattern_use_click(const project_settings_t *s);
+const char *pattern_drum_name(int note);        /* General MIDI, 0 = none */
 
 void pattern_reset(void);                       /* another song: recording ends, nothing is kept */
 void pattern_model(ui_model_t *m);

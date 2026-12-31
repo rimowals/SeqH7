@@ -113,6 +113,8 @@ static uint32_t          moved_on[CONTROLS];  /* bit per part: it has got one th
 static struct { uint8_t section, part; uint32_t length, from, to; bool on, replace, step; } rec, rec_new;
 static volatile bool     rec_ready;           /* rec_new waits for the tick */
 static volatile bool     rec_click;
+static volatile uint8_t  req_test;            /* a click to try: 1 beat, 2 accent */
+static uint32_t          test_left;           /* ticks until it ends */
 static volatile uint32_t rec_passed[PASS_BITS / 32u];
 static uint32_t          rec_cell;            /* the bit of the last tick */
 static bool              rec_first, rec_silent;     /* the first pass over it; and it plays now */
@@ -1032,12 +1034,41 @@ static void play_section(void)
 
 /* ---- metronome --------------------------------------------------------------- */
 
-static void play_click(void)
+static void take_click(void)
 {
     if (click_seq != click_seen) {           /* settings changed from the main loop */
         click_seen = click_seq;
         click = click_new;
     }
+}
+
+static void sound_click(bool accent, uint32_t gate)
+{
+    if ((click.outputs & SEQ_CLICK_OUT_AUDIO) != 0u) {
+        seq_port_click(accent, click.audio_level > 127u ? 127u : click.audio_level);
+    }
+    if ((click.outputs & SEQ_CLICK_OUT_MIDI) != 0u && click.port < SEQ_INSTRUMENTS) {
+        play_note(SEQ_NONE, click.port, (uint8_t)(click.channel & 0x0Fu),
+                  accent ? click.note_accent : click.note_beat,
+                  accent ? click.vel_accent : click.vel_beat, gate);
+    }
+}
+
+/* while stopped: the music does not move, so its note is ended here */
+static void test_click(void)
+{
+    uint8_t t = req_test;
+    if (test_left != 0u && (t != 0u || --test_left == 0u)) flush_note_offs();
+    if (t == 0u) return;
+    req_test = 0u;
+    take_click();
+    test_left = SEQ_PPQN / 4u;
+    sound_click(t == 2u, SEQ_PPQN / 4u);
+}
+
+static void play_click(void)
+{
+    take_click();
     bool on = click.enabled || counting || (rec_click && rec.on && cur == rec.section);
     if (!on || click.outputs == 0u) return;
     uint32_t beat_len = (4u * SEQ_PPQN) / song->meter_den;
@@ -1046,14 +1077,7 @@ static void play_click(void)
     uint32_t at = counting ? pos + 16u * bar_len : pos;     /* pos is below zero */
     if (at % beat_len != 0u) return;
     bool accent = (at % bar_len) == 0u;
-    if ((click.outputs & SEQ_CLICK_OUT_AUDIO) != 0u) {
-        seq_port_click(accent, click.audio_level > 127u ? 127u : click.audio_level);
-    }
-    if ((click.outputs & SEQ_CLICK_OUT_MIDI) != 0u && click.port < SEQ_INSTRUMENTS) {
-        play_note(SEQ_NONE, click.port, (uint8_t)(click.channel & 0x0Fu),
-                  accent ? click.note_accent : click.note_beat,
-                  accent ? click.vel_accent : click.vel_beat, beat_len / 4u);
-    }
+    sound_click(accent, beat_len / 4u);
 }
 
 /* ---- public ------------------------------------------------------------------ */
@@ -1090,6 +1114,8 @@ void seq_engine_init(void)
 {
     song = NULL;
     running = req_start = req_stop = req_panic = counting = false;
+    req_test = 0u;
+    test_left = 0u;
     for (uint8_t s = 0; s < SEQ_INPUTS; s++) in_head[s] = in_tail[s] = 0u;
     for (uint16_t k = 0; k < 128u * SEQ_HANDS; k++) live[k / SEQ_HANDS][k % SEQ_HANDS].active = false;
     for (uint8_t k = 0; k < CONTROLS; k++) moved_on[k] = 0u;
@@ -1317,6 +1343,8 @@ void seq_engine_set_click(const seq_click_t *c)
         click_seen = click_seq;
     }
 }
+
+void seq_engine_test_click(bool accent) { if (!running && !counting) req_test = accent ? 2u : 1u; }
 
 void seq_engine_get_click(seq_click_t *c)
 {
@@ -1582,6 +1610,7 @@ uint32_t seq_engine_tick(void)
         take_inputs();
         pos++;
     } else if (!running) {
+        test_click();
         take_inputs();
     }
 

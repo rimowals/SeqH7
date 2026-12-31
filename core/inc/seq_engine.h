@@ -175,6 +175,7 @@ void     seq_engine_mix_own(uint8_t part, seq_mix_t what);
 /* Metronome settings; safe to change while playing. */
 void     seq_engine_set_click(const seq_click_t *c);
 void     seq_engine_get_click(seq_click_t *c);
+void     seq_engine_test_click(bool accent);         /* one click, also when it is off; only while stopped */
 void     seq_engine_click_defaults(seq_click_t *c);
 
 /* Call once per tick from the timer interrupt. Returns next period in us. */

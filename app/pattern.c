@@ -57,8 +57,8 @@ static const struct { const char *name; uint16_t ticks; } gates[] = {       /* l
 };
 #define GATES (int)(sizeof gates / sizeof gates[0])
 static const char *const mode_name[3] = { "Overdub", "Replace", "Step" };
-static const char *const count_name[3] = { "off", "1 bar", "2 bars" };
-static const char *const click_name[3] = { "rec only", "always", "off" };
+const char *const pattern_count_name[3] = { "off", "1 bar", "2 bars" };
+const char *const pattern_click_name[3] = { "rec only", "always", "off" };
 static const char *const view_name[4] = { "1/2 bar", "1 bar", "2 bars", "4 bars" };
 
 /* settings */
@@ -484,7 +484,7 @@ void pattern_record(void)
         app_say("REC: %s%s, it plays at the next switch", place(s, p), punch_name(clip_at(s, p)));
     }
     else if (st.running)               app_say("REC: %s%s", place(s, p), punch_name(clip_at(s, p)));
-    else if (count_in)                 app_say("REC: %s%s, PLAY counts in %s", place(s, p), punch_name(clip_at(s, p)), count_name[count_in]);
+    else if (count_in)                 app_say("REC: %s%s, PLAY counts in %s", place(s, p), punch_name(clip_at(s, p)), pattern_count_name[count_in]);
     else                               app_say("REC: %s%s, PLAY starts", place(s, p), punch_name(clip_at(s, p)));
 }
 
@@ -1279,12 +1279,17 @@ static void find_voices(void)
     if (voice_top < 0) voice_top = 0;
 }
 
+const char *pattern_drum_name(int note)
+{
+    return note >= 35 && note < 35 + (int)(sizeof gm_drum / sizeof gm_drum[0]) ? gm_drum[note - 35] : 0;
+}
+
 static const char *voice_name(int note)         /* "Snare", on other parts and for other notes "D2" */
 {
     static char names[128][6];
     uint8_t s, p;
     chosen(&s, &p);
-    if (drums(p) && note >= 35 && note < 35 + (int)(sizeof gm_drum / sizeof gm_drum[0])) return gm_drum[note - 35];
+    if (drums(p) && pattern_drum_name(note)) return pattern_drum_name(note);
     snprintf(names[note & 127], sizeof names[0], "%s", ui_note_name(note & 127));
     return names[note & 127];
 }
@@ -2322,11 +2327,45 @@ void pattern_view(int v)
     show_cursor();                              /* it stays on the same note */
 }
 
-static int click_mode(void)
+int pattern_click_mode(void)
 {
     seq_click_t c;
     seq_engine_get_click(&c);
     return c.enabled ? 1 : rec_click ? 0 : 2;
+}
+
+void pattern_set_click_mode(int v)
+{
+    if (v != pattern_click_mode()) app_unsaved();
+    rec_click = v == 0;
+    seq_engine_set_record_click(rec_click);
+    app_set_click(v == 1);
+    app_say("CLICK: %s", v == 0 ? "only while recording" : pattern_click_name[v]);
+}
+
+int pattern_count_in(void) { return count_in; }
+
+void pattern_set_count_in(int v)
+{
+    if (v != count_in) app_unsaved();
+    count_in = v;
+    app_say("COUNT-IN: %s", pattern_count_name[v]);
+}
+
+void pattern_get_click(project_settings_t *s)
+{
+    seq_engine_get_click(&s->click);
+    s->count_in = (uint8_t)count_in;
+    s->rec_click = rec_click;
+    s->click_set = true;
+}
+
+void pattern_use_click(const project_settings_t *s)
+{
+    seq_engine_set_click(&s->click);
+    count_in = s->count_in;
+    rec_click = s->rec_click;
+    seq_engine_set_record_click(rec_click);
 }
 
 static void set_length(int bars)
@@ -2396,7 +2435,7 @@ static int value(field_t f)
     case F_COUNT:    return count_in;
     case F_QUANT:    return quant;
     case F_VELOCITY: return velocity;
-    case F_CLICK:    return click_mode();
+    case F_CLICK:    return pattern_click_mode();
     case F_VIEW:     return zoom;
     case F_BAR:      return page;
     case F_LENGTH:   return bars_of(clip()) - 1;
@@ -2482,7 +2521,7 @@ static void set_value(field_t f, int v)
         app_say(v == 2 ? "MODE: Step, REC puts each key at the cursor with LENGTH, then GRID moves it"
                 : v ? "MODE: Replace, the old notes go away in the first pass" : "MODE: Overdub, new notes join the old ones");
         break;
-    case F_COUNT:    count_in = v; app_say("COUNT-IN: %s", count_name[v]); break;
+    case F_COUNT:    pattern_set_count_in(v); break;
     case F_QUANT:    quant = v; app_say("INPUT QUANTIZE: %s", grids[v].name); break;
     case F_VELOCITY:
         velocity = v;
@@ -2490,10 +2529,7 @@ static void set_value(field_t f, int v)
         else   app_say("VELOCITY: as played");
         break;
     case F_CLICK:
-        rec_click = v == 0;
-        seq_engine_set_record_click(rec_click);
-        app_set_click(v == 1);
-        app_say("CLICK: %s", v == 0 ? "only while recording" : click_name[v]);
+        pattern_set_click_mode(v);
         break;
     case F_VIEW: {
         if (steps_on()) { app_say("VIEW is for ROLL, in STEPS choose GRID"); break; }
@@ -2595,9 +2631,9 @@ void pattern_choice(int c, int i, ui_menu_item_t *item)
     if (of_job(f)) { item->name = job_text(f, i); return; }
     switch (f) {
     case F_MODE:  item->name = mode_name[i]; break;
-    case F_COUNT: item->name = count_name[i]; break;
+    case F_COUNT: item->name = pattern_count_name[i]; break;
     case F_QUANT: item->name = grids[i].name; break;
-    case F_CLICK: item->name = click_name[i]; break;
+    case F_CLICK: item->name = pattern_click_name[i]; break;
     case F_VIEW:  item->name = view_name[i]; break;
     case F_GATE:  item->name = gates[i].name; item->now = gates[i].ticks == gate_now(); break;
     case F_VOICE: item->name = voice_name(voice[i]); break;
@@ -2637,10 +2673,10 @@ static void text(char *b, size_t n, field_t f)
     chosen(&s, &p);
     switch (f) {
     case F_MODE:     snprintf(b, n, "%s", mode_name[mode]); break;
-    case F_COUNT:    snprintf(b, n, "%s", count_name[count_in]); break;
+    case F_COUNT:    snprintf(b, n, "%s", pattern_count_name[count_in]); break;
     case F_QUANT:    snprintf(b, n, "%s", grids[quant].name); break;
     case F_VELOCITY: if (velocity) snprintf(b, n, "%d", velocity); else snprintf(b, n, "as played"); break;
-    case F_CLICK:    snprintf(b, n, "%s", click_name[click_mode()]); break;
+    case F_CLICK:    snprintf(b, n, "%s", pattern_click_name[pattern_click_mode()]); break;
     case F_VIEW:     if (steps_on()) snprintf(b, n, "%d steps", steps_shown()); else snprintf(b, n, "%s", view_name[zoom]); break;
     case F_LENGTH:   snprintf(b, n, "%d bar", bars_of(c)); break;
     case F_PUNCH_IN: { int in, out; if (punch_bars(c, &in, &out)) snprintf(b, n, "bar %d", in); else snprintf(b, n, "off"); break; }
