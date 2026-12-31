@@ -773,7 +773,7 @@ static void test_ctl_map(void)
     CHECK(key(0x50, 0, CTL_LEFT, 0) && key(0x4F, 0, CTL_RIGHT, 0), "left, right");
     CHECK(key(0x4C, 0, CTL_DELETE, 0) && key(0x28, 0, CTL_ENTER, 0) && key(0x16, 0x01, CTL_SAVE, 0), "Delete, Enter, Ctrl+S");
     CHECK(key(0x29, 0, CTL_BACK, 0), "Esc = back, not stop");
-    CHECK(key(0x17, 0, CTL_SWITCH_MODE, 0) && key(0x0E, 0, CTL_CLICK_TOGGLE, 0) && key(0x0F, 0, CTL_CLICK_OUTPUT, 0), "T, K, L");
+    CHECK(key(0x17, 0, CTL_SWITCH_MODE, 0) && key(0x0E, 0, CTL_CLICK_TOGGLE, 0) && key(0x0F, 0, CTL_CLICK_OUTPUT, 0) && key(0x06, 0, CTL_CHORDS_TOGGLE, 0), "T, K, L, C");
     CHECK(!ctl_from_hid_key(0x04, 0, &c) && c.action == CTL_NONE, "A unmapped");
     /* nanoKONTROL2 */
     ctl_set_midi_map(CTL_MIDI_NANOKONTROL2);

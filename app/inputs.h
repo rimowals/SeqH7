@@ -39,6 +39,7 @@ void inputs_value(int param, char *b, size_t n);
 const char *inputs_method_text(void);                   /* what to press on the chosen one */
 void inputs_select(int i);
 void inputs_tap(int i);                                 /* chooses it; the chosen one: CHORDS on, off */
+void inputs_toggle(void);                               /* CHORDS of all of them off, then as they were */
 bool inputs_page(int dir);
 bool inputs_picks(void);                                /* as in hands.h */
 void inputs_picked(int key);

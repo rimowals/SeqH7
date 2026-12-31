@@ -1813,6 +1813,7 @@ void app_command(const struct ctl_cmd *cmd)
     case CTL_RECORD:        record(); break;
     case CTL_HAND:          if (!opening) hands_toggle(cmd->value); break;
     case CTL_ONE_TOUCH:     if (!opening) hands_recall(cmd->value); break;
+    case CTL_CHORDS_TOGGLE: inputs_toggle(); break;
     case CTL_FADER:
         if (on_pattern() && !pattern_jobs()) { if (ask == ASK_NOTHING && !menu_open) pattern_fader(cmd->index, cmd->value); }
         else if (!opening) mixer_fader(cmd->index, (uint8_t)cmd->value);

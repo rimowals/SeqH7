@@ -62,7 +62,8 @@ typedef enum {
     CTL_BACK,             /* close the layer / back to PLAY                   */
     CTL_SELECT_ALL,       /* Ctrl+A: all notes of the pattern                 */
     CTL_HAND,             /* value 0..3: R1..R4 of the right hand on or off   */
-    CTL_ONE_TOUCH         /* value 0..3: the right hand as it is remembered   */
+    CTL_ONE_TOUCH,        /* value 0..3: the right hand as it is remembered   */
+    CTL_CHORDS_TOGGLE     /* the keys that choose the chord: all keys play, and back */
 } ctl_action_t;
 
 typedef struct ctl_cmd {
