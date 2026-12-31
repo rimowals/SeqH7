@@ -57,7 +57,7 @@ The letters in the top right corner show what is present (filled = yes):
 **Check that the synthesizer plays**
 
 1. Connect a synthesizer to MIDI OUT, set it to channel 1 and switch SeqH7 on.
-2. Without a card the built-in demo starts at once. With a card, the last project opens and waits for **PLAY** in the top left corner.
+2. With a card the last project opens, without one the built-in demo. Press **PLAY** in the top left corner.
 
 **Record your first pattern**
 

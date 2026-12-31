@@ -2559,8 +2559,7 @@ void app_init(void)
     bool last = card == STORAGE_READY && projects_last(in, name);
     const seq_song_t *s = last && projects_same_name(in, projects_folder()) ? projects_load(name, &set, &error) : 0;
     if (s == 0) {
-        setup(demo_song());
-        seq_engine_request_start();         /* play at power-up */
+        setup(demo_song());                 /* it waits for PLAY, as a project does */
         if (last)                  failed(name, error);
         else if (lists_trouble[0]) failed("Lists", lists_trouble);
         return;

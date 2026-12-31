@@ -74,7 +74,7 @@ SeqH7/
 
 ## Kamień milowy 1: pattern grany na MIDI DIN
 
-Po starcie płytka sama gra demo: sekcję A (bas kanał 1, lead kanał 2 w polimetrze 3/4 na 4/4,
+Bez projektu na karcie wczytuje się demo i czeka na PLAY. Gra sekcję A (bas kanał 1, lead kanał 2 w polimetrze 3/4 na 4/4,
 perkusja kanał 10, 120 BPM) i wysyła MIDI Clock / Start na MIDI OUT (Arduino D1 = PE8 = UART7_TX).
 **OUT-B** nie ma UART-u, a dane dla niego są odrzucane, więc nie ma go na listach wyjść. Pokazuje się tylko w projekcie, którego partia
 albo instrument go używa: jako niepodłączone, dopóki nie wybierzesz innego wyjścia. Gdy płytka dostanie UART, wystarczy `HAS_OUT_B 1` w `app/devices.c`.
@@ -677,7 +677,7 @@ zmieniają się same, bez klawiatury. Słychać je tylko w sekcjach z włączon�
 
 ### Ekran startowy i numer wersji
 
-Po włączeniu przez 2,5 s widać grafikę z numerem wersji. Projekt z karty wczytuje się w tym czasie, a wbudowane demo gra od razu.
+Po włączeniu przez 2,5 s widać grafikę z numerem wersji. Projekt z karty wczytuje się w tym czasie, a gdy go nie ma, wbudowane demo; jedno i drugie czeka na start.
 Palec, enkoder, przycisk USER albo komenda z klawiatury lub kontrolera zamyka grafikę wcześniej; START, sekcje i mute przy tym działają,
 a dotknięcie i enkoder tylko ją zamykają. Komunikat ze startu („Opened: …”) pojawia się dopiero po niej.
 
@@ -764,7 +764,7 @@ Pomijane: efekty i brzmienia z SysEx, Multi Pady i osobne reguły dla niskich i 
 środkowy zakres). Partie gitarowe idą za akordem jak zwykłe akordy. Brzmienia Mega Voice nie mają odpowiedników w GM. Akord wybiera się z klawiatury,
 patrz „Ekran INPUTS”; bez akordu styl gra w swoim akordzie źródłowym.
 
-Po włączeniu otwiera się ostatnio używany projekt i czeka na start. Bez karty gra wbudowane demo.
+Po włączeniu otwiera się ostatnio używany projekt i czeka na start. Bez karty wczytuje się wbudowane demo i też czeka.
 Wyjęcie karty nie przerywa grania. Nowa wersja powstaje obok starej (`.tmp`), jest odczytywana do sprawdzenia i dopiero
 wtedy zastępuje starą, więc wyjęcie karty podczas zapisu zostawia starą albo nową wersję; resztę porządkuje
 następne włożenie karty. W czasie zapisu zegar MIDI idzie dalej, ale klawiatura i kontroler czekają.

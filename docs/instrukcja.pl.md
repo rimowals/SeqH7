@@ -57,7 +57,7 @@ Litery w prawym górnym rogu pokazują, co działa (wypełnione = jest):
 **Sprawdź, czy syntezator gra**
 
 1. Podłącz syntezator do MIDI OUT, ustaw go na kanał 1 i włącz SeqH7.
-2. Bez karty od razu gra wbudowane demo. Z kartą otwiera się ostatni projekt i czeka na **PLAY** w lewym górnym rogu.
+2. Z kartą otwiera się ostatni projekt, bez niej wbudowane demo. Naciśnij **PLAY** w lewym górnym rogu.
 
 **Nagraj pierwszy pattern**
 

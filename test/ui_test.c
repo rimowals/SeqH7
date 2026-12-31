@@ -3881,7 +3881,7 @@ static void test_folders(void)
     CHECK(!strcmp(projects_folder(), "projects"), "back in %s", projects_folder());
     key(0x16, 0x01); SAYS("Saved: Tune 01"); CHECK(!strcmp(last_text(), "Tune 01"), "last: %s", last_text());
     projects_set_last("projects/Gone", "Tune");
-    app_init(); run(20); SAYS("Tune: cannot read the file"); CHECK(!strcmp(projects_folder(), "projects"), "in %s", projects_folder());
+    app_init(); run(20); SAYS("Tune: cannot read the file"); CHECK(!seq_engine_running(), "the demo waits for PLAY"); cmd(CTL_START, 0); run(5); CHECK(seq_engine_running(), "and plays"); cmd(CTL_STOP, 0); run(5); CHECK(!strcmp(projects_folder(), "projects"), "in %s", projects_folder());
 
     /* MIDI files and styles have their own folders */
     storage_write("midi/Pop/one.mid", midi_bytes, midi_n); storage_write("midi/two.mid", midi_bytes, midi_n); storage_write("midi/Pop/Old/three.mid", midi_bytes, midi_n);
