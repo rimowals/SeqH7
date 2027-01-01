@@ -1,6 +1,6 @@
 # SeqH7 – instrukcja użytkownika
 
-Wersja programu: 1.0.0-beta.11 · [English version](manual.en.md)
+Wersja programu: 1.0.0-beta.12 · [English version](manual.en.md)
 
 ![Ekran startowy](img/start.png)
 
@@ -99,7 +99,7 @@ Prawa kolumna wybiera widok w zakładce.
 | przesunięcie palcem po liście lub tabeli | następna strona albo następne partie |
 
 - **UNDO** cofa 32 ostatnie zmiany utworu; przytrzymane ponawia. Nie dotyczy MUTE, tempa z górnej belki, prawej ręki, plików ani DEVICES.
-- **BACK** tylko wraca. Nigdy nie zatrzymuje grania.
+- **BACK** wraca do ekranu, z którego przyszedłeś, a na końcu do PLAY. Nigdy nie zatrzymuje grania.
 - **MENU → PANIC** ucisza wszystko, gdy nuta zawiśnie.
 - Prawie wszystko można zmieniać podczas grania.
 
@@ -120,9 +120,10 @@ Górna belka jest na każdym ekranie: **PLAY/STOP**, pozycja (takt.miara), tempo
 - **SWITCH:** **BAR** = zmiana na najbliższym takcie, **END** = na końcu sekcji.
 - **FILL** gra fill bieżącej sekcji. Litera **F** oznacza sekcję, która go ma.
 - **Partia:** dotknięcie wycisza ją (**MUTE**) i włącza z powrotem. Kilka palców działa naraz.
-- **Tempo:** przeciągaj pole tempa w górę lub w dół.
+- **Tempo:** przeciągaj pole tempa w górę lub w dół albo dotknij go i kręć enkoderem.
+- **MIXER** w prawym dolnym rogu otwiera mikser, a **BACK** w tym samym miejscu wraca do PLAY.
 - **CLICK** włącza metronom; przytrzymanie zmienia, gdzie gra: MIDI i słuchawki, tylko MIDI, tylko słuchawki.
-  Po MIDI klika na OUT-A, na kanale 10.
+  Syntezator i dźwięk wybierasz w **SYSTEM → METRONOME** ([rozdział 8](#metronom-i-odliczanie)).
 - Widać 16 sekcji i 16 partii. Dotknij błękitnego pola po prawej (**SECTIONS 1–8**, **1–8**), żeby zobaczyć następne.
 
 Przy zatrzymanym utworze przytrzymanie sekcji lub partii otwiera ją do edycji.
@@ -205,6 +206,19 @@ W trybie **Step** każdy klawisz albo akord trafia w miejsce kursora, a kursor i
 
 Nagrywają się też kontrolery, pitch bend i aftertouch. Brzmień się nie nagrywa, wybiera się je w INIT.
 
+### Metronom i odliczanie
+
+![Ekran METRONOME](img/metronome.png)
+
+Tu ustawiasz, na czym słychać klik: **SYSTEM → METRONOME**. Wystarczy raz, zapisuje się w projekcie.
+
+1. W **SYNTH** wybierz syntezator, np. SD1000. **CHANNEL** 10 to zwykle perkusja.
+2. Dotknij **HEAR THE ACCENT** i **HEAR THE BEAT**, żeby posłuchać. Dźwięki zmieniasz w **ACCENT** i **BEAT**, głośność w **LEVEL**.
+3. W **COUNT-IN** wybierz 1 albo 2 takty odliczania. Potem w PATTERN naciśnij **REC**, a po nim **PLAY**.
+
+- **OUTPUT**: syntezator i słuchawki płytki albo tylko jedno z nich.
+- Odliczanie klika zawsze, także gdy **CLICK** jest wyłączony.
+
 ### ROLL: nuty
 
 ![Widok ROLL](img/pattern-roll.png)
@@ -281,7 +295,8 @@ Po COPY i INSERT sprawdź długość sekcji: pattern dłuższy od niej gra tylko
 - **Górny rząd** to PAN, REVERB albo CHORUS; zmienia go przycisk pod HARMONY.
 - Suwaki i górny rząd pokazują to, co gra teraz, także gdy wartość zmienił utwór.
 - **LOCK**: głośność zmieniasz tylko Ty, utwór już nie. Nie dotyczy PAN, REVERB i CHORUS.
-- **MUTE / SOLO**: przycisk pod nim przełącza osiem klawiszy MUTE na SOLO. W SOLO słychać tylko zaznaczone partie. Powrót na MUTE wyłącza SOLO.
+- **INIT** pod suwakiem otwiera brzmienie tej partii; **BACK** wraca do miksera.
+- **MUTE / SOLO**: przycisk MUTE w prawej kolumnie przełącza osiem klawiszy MUTE na SOLO. W SOLO słychać tylko zaznaczone partie. Powrót na MUTE wyłącza SOLO.
 - **RESET** ustawia wybranej partii zwykłe wartości.
 
 Partie na tym samym wyjściu i kanale mają wspólną głośność.
@@ -397,7 +412,7 @@ Ekran **SYSTEM → FILES**:
 | **SAVE AS…** | zapisuje pod nową nazwą |
 | **NEW** | pusty projekt |
 | **RENAME…**, **COPY**, **DELETE…** | dotyczą projektu wybranego na liście |
-| **IMPORT…** | pliki MIDI, drugi raz style Yamahy, trzeci raz znowu projekty |
+| **IMPORT…** | pliki MIDI, drugi raz style Yamahy, trzeci raz znowu projekty; zaczyna od listy pokazanej ostatnio |
 
 > Zmiany nie zapisują się same. Przed wyłączeniem naciśnij **SAVE**.
 
@@ -497,6 +512,7 @@ Suwak trzeba „złapać”: głośność rusza dopiero, gdy suwak minie obecną
 | Ctrl+S, Ctrl+Z, Ctrl+Y | zapisz, cofnij, ponów |
 | Ctrl+C, Ctrl+X, Ctrl+V | kopiuj, wytnij, wklej pattern (SECTIONS) |
 | F12, Ctrl+1–6 | PLAY, zakładki 1–6 |
+| X, I | mikser, brzmienie (INIT) wybranej partii |
 | M, Esc | menu, wstecz |
 | strzałki, Enter, Insert, Delete | wybór, otwórz, dodaj, usuń |
 | `[` `]`, `+` `−` | które pole, zmiana wartości |
@@ -509,6 +525,7 @@ Enkoder z przyciskiem obsługuje cały ekran bez dotykania.
 
 - **Obrót** wybiera, **naciśnięcie** wchodzi albo wykonuje, **przytrzymanie** wraca.
 - Najpierw wybierasz obszar ekranu, potem miejsce w nim. Na polu z wartością naciśnij i kręć; szybki obrót zmienia szybciej.
+- **Najszybciej:** dotknij palcem i od razu kręć. Pole, tempo i suwak zmieniasz, a z pliku, partii albo komórki przechodzisz do następnej.
 - Pasek na dole mówi, co enkoder teraz robi.
 
 ## 18. Gdy coś nie działa
@@ -522,6 +539,8 @@ Najczęściej partia ma inny kanał niż ten, którego słucha syntezator. Spraw
 2. Czy OUTPUT nie jest czerwony, czyli niepodłączony?
 3. Czy w mikserze rusza się pasek aktywności? Jeśli tak, SeqH7 wysyła nuty i szukać trzeba w syntezatorze lub kablu.
 4. Czy ma pattern w tej sekcji (ekran SECTIONS)?
+
+**Nie słychać metronomu ani odliczania.** W **SYSTEM → METRONOME** wybierz w **SYNTH** podłączony syntezator. Czerwona nazwa znaczy, że nie jest podłączony.
 
 **Nuta zawisła.** **MENU → PANIC** albo Ctrl+spacja.
 

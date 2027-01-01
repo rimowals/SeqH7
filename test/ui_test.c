@@ -32,6 +32,7 @@
 #include "splash.h"
 #include "hands.h"
 #include "inputs.h"
+#include "metronome.h"
 #include "harms.h"
 #include "chords.h"
 #include "projects.h"
@@ -558,8 +559,8 @@ static void test_touch(void)
     tap(312, 450); run(5);
     tap(570, 450); SAYS("Nothing to undo");
     run(2500);
-    tap(48, 450); tap(750, 450); tap(100, 100);
-    CHECK(app_message()[0] == 0, "PLAY, BACK and NOW do nothing here");
+    tap(48, 450); tap(100, 100);
+    CHECK(app_message()[0] == 0, "PLAY and NOW do nothing here");
 
     /* stopped: holding a section or part is not a tap */
     down(0, 48, 20); SAYS("Stop"); up(); run(5);
@@ -2293,7 +2294,7 @@ static void test_control_inits(void)
     run(60); CHECK(strstr(setup_sent, "7=90 ") && strstr(setup_sent, "10=24 ") && strstr(setup_sent, " P"), "sent: %s", setup_sent);
     run(300); check_screen("f7-init-play"); resync();
     key(0x2C, 0); run(5);
-    tap(TX(1), 366); run(5); enc(1); push(); enc(1); push(); enc(1); CFIELD(CONTROL_I_WHERE, "3.2");
+    tap(TX(1), 366); run(5); enc(1); push(); enc(1); CFIELD(CONTROL_I_WHERE, "3.2");       /* on from the bar that was touched */
     int n = edit_song()->init_count;
     push(); CHECK(edit_song()->init_count == n + 1 && under(&arg) == UI_PARAM && arg >= CONTROL_I_SOUND, "on a field: %d", arg);
     push(); push_long();
@@ -2384,8 +2385,8 @@ static void test_control_screen(void)
 
     /* the encoder: bar, beat, press: a change and its tempo */
     tap(750, 180); tap(TX(1), 160); run(5);
-    enc(1); push(); HINT("encoder: bar");
-    enc(2); CFIELD(CONTROL_P_BAR, "4"); push(); enc(1); CFIELD(CONTROL_P_BEAT, "2");
+    enc(1); HINT("encoder: bar");
+    enc(1); CFIELD(CONTROL_P_BAR, "4"); push(); enc(1); CFIELD(CONTROL_P_BEAT, "2");
     run(3000); check_screen("f6-control-enc"); resync();
     int n = edit_song()->tempo_count;
     push(); CHECK(edit_song()->tempo_count == n + 1, "a change"); HINT("change, quick");
@@ -2473,6 +2474,8 @@ static void test_encoder(void)
     push(); enc(8); enc(-1); CHECK(under(&arg) == UI_TAB && arg == 7, "MENU %d", arg);
     push(); HINT("do it"); enc(1); run(2500); check_screen("e4-enc-menu"); resync();
     push_long(); HINT("like a touch"); push_long(); push_long(); run(5);
+    CHECK(ui_hit(48, 160, &arg) == UI_CELL, "SECTIONS, where it was opened");
+    push_long(); push_long(); run(5);
     CHECK(ui_hit(48, 290, &arg) == UI_PART, "PLAY");
 
     /* a touch hides it, the first turn only shows it again */
@@ -2511,6 +2514,88 @@ static void test_encoder(void)
     CHECK(screens >= 11, "only %d screens were visited", screens);
     printf("encoder: %d screens\n", screens);
     check_screen("e9-enc-random"); resync();
+}
+
+/* a field that was touched is the one the encoder turns; MIXER from PLAY, INIT from MIXER; BACK is the way one came */
+static void ctl(int action, int index, int value);
+static void test_shortcuts(void)
+{
+    int arg;
+    n_fingers = 0;
+    app_usb_status(0);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+#define KEY(k) do { key(k, 0); poll(10); } while (0)
+#define AT(s) CHECK(app_screen() == (int)(s), "screen %d", app_screen())
+#define VOL(p) edit_song()->parts[p].volume
+
+    /* the tempo: a touch, then the encoder at once; PLAY does not take it away, another touch does */
+    uint16_t t = app_tempo();
+    tap(310, 20); CHECK(app_tempo() == t && enc_now()->focus.w == 0, "only chosen");
+    enc(2); CHECK(app_tempo() == t + 200, "the first turn: %u", app_tempo()); HINT("change"); CHECK(under(&arg) == UI_TEMPO, "the frame");
+    tap(48, 20); enc(1); CHECK(app_tempo() == t + 300, "after PLAY too: %u", app_tempo());
+    down(0, 310, 30); down(0, 310, 14); up(); CHECK(app_tempo() == t + 500, "dragged"); enc(-1); CHECK(app_tempo() == t + 400, "and turned: %u", app_tempo());
+    push(); HINT("field"); push_long(); HINT("area");
+    tap(310, 20); tap(224, 290); enc(1); CHECK(app_tempo() == t + 400, "another place: only the frame, %u", app_tempo()); tap(224, 290);
+    cmd(CTL_STOP, 0); run(20);
+
+    /* any other place: the next one; a list with a cursor moves it */
+    tap(224, 290); enc(1); CHECK(under(&arg) == UI_PART && arg == 3, "part 4: %d", arg); push(); CHECK(seq_engine_muted(3), "its mute"); push(); tap(224, 290);
+    tap(136, 450); tap(136, 210); enc(1); CHECK(under(&arg) == UI_CELL && arg % 9 == 2, "the next cell: %d", arg);
+    tap(48, 450); tap(312, 450); tap(750, 226); poll(10); tap(300, 160); int row = tracks_now()->track_part; enc(1); CHECK(tracks_now()->track_part == row + 1, "TRACKS: %d", tracks_now()->track_part);
+    tap(48, 450); poll(700);
+
+    /* PLAY, MIXER, INIT and back */
+    AT(UI_SCREEN_PLAY); run(2500); check_screen("sc0-play"); resync();
+    tap(750, 450); AT(UI_SCREEN_MIXER); tap(312, 250); run(2500); check_screen("sc1-mixer"); resync();
+    uint8_t v = VOL(3);
+    enc(1); enc(1); CHECK(VOL(3) && VOL(3) != v, "the fader that was touched: %u", VOL(3)); v = VOL(3);
+    down(0, 488, 200); down(0, 488, 190); down(0, 488, 180); up(); poll(50);
+    uint8_t w = VOL(5); enc(-3); CHECK(VOL(5) == w - 3 && VOL(3) == v, "the one that was dragged: %u %u", VOL(5), w);
+    tap(224, 80); enc(1); enc(1); CHECK(edit_song()->parts[2].pan == 66u, "the upper row: %u", edit_song()->parts[2].pan);
+    for (int i = 0; i < 8; i++) CHECK(ui_hit(48 + 88 * i, 340, &arg) == UI_MIX_INIT && arg == i, "INIT %d", i + 1);
+    tap(400, 340); AT(UI_SCREEN_INIT); CHECK(app_edited_part() == 4, "part 5: %d", app_edited_part());
+    CHECK(!strcmp(app_back_to(), "MIXER"), "%s", app_back_to());
+    tap(224, 80); enc(1); w = VOL(4); enc(1); CHECK(VOL(4) == w + 1, "VOLUME on INIT: %u %u", VOL(4), w);
+    tap(750, 450); AT(UI_SCREEN_MIXER); CHECK(app_edited_part() == 4, "the same part");
+    tap(750, 450); AT(UI_SCREEN_PLAY); tap(750, 450); AT(UI_SCREEN_PLAY);      /* one BACK too many */
+    run(700); tap(750, 450); AT(UI_SCREEN_MIXER);
+    /* the second bank, an empty place */
+    ctl(CTL_PART_BANK_SET, 0, 1); tap(136, 340); AT(UI_SCREEN_INIT); CHECK(app_edited_part() == 9, "part 10: %d", app_edited_part());
+    KEY(0x29); AT(UI_SCREEN_MIXER); CHECK(app_part_bank() == 1, "its bank");
+    tap(664, 340); AT(UI_SCREEN_MIXER); SAYS("Part 16 is empty"); ctl(CTL_PART_BANK_SET, 0, 0);
+    /* keys, and the encoder alone */
+    KEY(0x29); AT(UI_SCREEN_PLAY); KEY(0x1B); AT(UI_SCREEN_MIXER); tap(136, 250); KEY(0x0C); AT(UI_SCREEN_INIT); CHECK(app_edited_part() == 1, "I: %d", app_edited_part());
+    KEY(0x29); AT(UI_SCREEN_MIXER); enc(1); enc(1); push(); HINT("row"); push(); CHECK(under(&arg) == UI_MIX_INIT && arg == 1, "INIT of the chosen part: %d", arg);
+    push(); AT(UI_SCREEN_INIT); enc(1); push_long(); AT(UI_SCREEN_MIXER);
+    KEY(0x29); AT(UI_SCREEN_PLAY);
+
+    /* every screen goes back to the one before it */
+    tap(136, 450); AT(UI_SCREEN_SECTIONS); tap(224, 450); AT(UI_SCREEN_PATTERN); tap(400, 450); AT(UI_SCREEN_PARTS); tap(750, 182); AT(UI_SCREEN_MIXER);
+    tap(224, 450); AT(UI_SCREEN_PATTERN); KEY(0x29); AT(UI_SCREEN_MIXER); KEY(0x29); AT(UI_SCREEN_PARTS); KEY(0x29); AT(UI_SCREEN_SECTIONS); KEY(0x29); AT(UI_SCREEN_PLAY);
+    KEY(0x29); AT(UI_SCREEN_PLAY);
+    static const struct { int tab, view; ui_screen_t s; } all[] = {
+        { 312, 182, UI_SCREEN_CONTROL }, { 312, 230, UI_SCREEN_TRACKS }, { 312, 278, UI_SCREEN_CHORDS }, { 400, 278, UI_SCREEN_HARMONY }, { 400, 230, UI_SCREEN_INIT },
+        { 488, 182, UI_SCREEN_METRONOME }, { 488, 230, UI_SCREEN_INPUTS }, { 488, 278, UI_SCREEN_MAPPING }, { 488, 326, UI_SCREEN_DEVICES }, { 488, 374, UI_SCREEN_INFO },
+    };
+    for (unsigned i = 0; i < sizeof all / sizeof all[0]; i++) {
+        tap(all[i].tab, 450); tap(750, all[i].view); AT(all[i].s);
+        tap(224, 450); AT(UI_SCREEN_PATTERN); KEY(0x29); AT(all[i].s);
+        tap(48, 450); AT(UI_SCREEN_PLAY); KEY(0x29); AT(UI_SCREEN_PLAY);
+    }
+    tap(750, 380); AT(UI_SCREEN_HANDS); KEY(0x1B); AT(UI_SCREEN_MIXER); KEY(0x29); AT(UI_SCREEN_HANDS); KEY(0x29); AT(UI_SCREEN_PLAY);
+    KEY(0x1B); tap(750, 20); AT(UI_SCREEN_DEVICES); KEY(0x29); AT(UI_SCREEN_MIXER); KEY(0x29); AT(UI_SCREEN_PLAY);
+    /* however long one walks, BACK ends at PLAY */
+    unsigned r = 5;
+    for (int i = 0; i < 400; i++) {
+        r = r * 1103515245u + 12345u;
+        tap(136 + 88 * (int)(r >> 16 & 3), 450); if (r >> 20 & 1) tap(750, 182 + 48 * (int)(r >> 21 & 1));
+    }
+    int n = 0;
+    while (app_screen() != UI_SCREEN_PLAY && n < 40) { KEY(0x29); n++; }
+    CHECK(n > 3 && n < 24, "%d times", n);
+#undef AT
+#undef KEY
+#undef VOL
 }
 
 /* SECTIONS: the bar CHAIN under the table */
@@ -2597,6 +2682,8 @@ static void test_mapping_screen(void)
     n_fingers = 0;
     card_state = STORAGE_READY;
     storage_remove("midimap.txt");
+    storage_remove("inputs.txt");
+    inputs_init();                                  /* the encoder may have been on INPUTS */
     app_init_song(mock_song(10));
     run(20);
     CHECK(!midi(0, 0x99, 40, 100), "nothing learned: the pad plays");
@@ -2883,6 +2970,62 @@ static bool chord_is(const char *want)
     if (seq_engine_chord(&c)) (void)chord_name(&c, b);
     if (strcmp(b, want)) printf("chord %s\n", b);
     return !strcmp(b, want);
+}
+
+static void test_metronome(void)
+{
+    int arg;
+    seq_click_t c;
+    char b[80];
+    device_info_t synth = { .vid = 0x1111, .pid = 7, .outputs = 1, .name = "SD1000" };
+    n_fingers = 0;
+    card_state = STORAGE_READY;
+    storage_remove("devices.txt");
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    seq_engine_click_defaults(&c); seq_engine_set_click(&c);
+    devices_attach(0, &synth); poll(10); run(5);
+    tap(488, 450); tap(750, 180); poll(10); CHECK(ui_hit(100, 370, &arg) == UI_METRO_TEST && arg == 0, "the screen"); check_screen("metronome0"); resync();
+    /* the synthesizer from the list */
+    hold(48 + 88 * METRO_P_SYNTH, 80, 700); up(); poll(10); check_screen("metronome1-list"); resync(); CHECK(ui_hit(100, 80, &arg) == UI_MENU_ITEM, "the list");
+    key(0x4F, 0); key(0x28, 0); poll(10); SAYS("The metronome plays on SD1000, channel 10");
+    seq_engine_get_click(&c); CHECK(!strcmp(devices_name(c.port), "SD1000") && c.port >= 2, "port %u", c.port);
+    metronome_line(2, b, sizeof b); CHECK(!strcmp(b, "SD1000, channel 10 and headphones"), "%s", b);
+    /* it cannot be deleted then, and it says so when it is away */
+    devices_detach(0); poll(10); metronome_line(2, b, sizeof b); CHECK(strstr(b, "NOT PLUGGED IN") != 0, "%s", b); check_screen("metronome2-away"); resync();
+    tap(100, 370); SAYS("SD1000 is not plugged in: choose another SYNTH");
+    devices_attach(0, &synth); poll(10); run(5); tap(100, 370); SAYS("The first beat of a bar"); check_screen("metronome4"); resync(); tap(500, 370); SAYS("The other beats");
+    /* the other fields */
+    ctl(CTL_KNOB, METRO_P_BEAT, -2); SAYS("BEAT: D#5  75 Claves"); ctl(CTL_KNOB, METRO_P_LEVEL, -27); seq_engine_get_click(&c); CHECK(c.vel_accent == 100 && c.vel_beat == 71 && c.audio_level == 79 && c.note_beat == 75, "%u %u %u %u", c.vel_accent, c.vel_beat, c.audio_level, c.note_beat);
+    ctl(CTL_KNOB, METRO_P_LEVEL, -200); seq_engine_get_click(&c); CHECK(c.vel_accent == 1 && c.vel_beat == 1, "never 0"); ctl(CTL_KNOB, METRO_P_LEVEL, 99);
+    ctl(CTL_KNOB, METRO_P_COUNT, 4); SAYS("COUNT-IN: 2 bars"); CHECK(pattern_count_in() == 2, "count-in");
+    ctl(CTL_KNOB, METRO_P_OUTPUT, 8); SAYS("Metronome: headphones of the board"); CHECK(!metronome_used(METRO_P_SYNTH), "no synthesizer"); check_screen("metronome3-phones"); resync();
+    ctl(CTL_KNOB, METRO_P_OUTPUT, -4); SAYS("Metronome: MIDI: the synthesizer");
+    ctl(CTL_KNOB, METRO_P_CLICK, 40); SAYS("CLICK: off"); ctl(CTL_KNOB, METRO_P_CLICK, -40); SAYS("CLICK: only while recording");
+    for (int i = 0; i < METRO_PARAMS + 1; i++) key(0x4F, 0);
+    CHECK(metronome_param_now() == METRO_P_CLICK || metronome_param_now() == METRO_P_COUNT, "arrows: %d", metronome_param_now());
+
+    /* all of it comes back from the file, on the same synthesizer */
+    uint8_t port = c.port;
+    key(0x16, 0x01); CHECK(!strncmp(app_message(), "Saved", 5), "%s", app_message());
+    char file[96];
+    snprintf(file, sizeof file, "%s", app_message() + 7);
+    ctl(CTL_KNOB, METRO_P_COUNT, -8); ctl(CTL_KNOB, METRO_P_SYNTH, -40); seq_engine_get_click(&c); CHECK(c.port != port || devices_count() == 1, "another one");
+    project_settings_t set;
+    const char *error = "";
+    char path[128];
+    snprintf(path, sizeof path, "%s", file);
+    const seq_song_t *g = projects_load(path, &set, &error);
+    CHECK(g && set.click.port == port && set.count_in == 2 && set.rec_click && set.click_set && set.click.note_beat == 75, "%s: port %u, count-in %u", error, set.click.port, set.count_in);
+    projects_delete(path);
+    key(0x29, 0); poll(10); CHECK(ui_hit(100, 370, &arg) != UI_METRO_TEST, "Esc: FILES");
+
+    /* REC, PLAY: two bars are counted on the synthesizer */
+    pattern_use_click(&set); tap(312, 450); run(5);
+    cmd(CTL_RECORD, 0); cmd(CTL_START_STOP, 0); run(BAR); seq_status_t st; seq_engine_status(&st); CHECK(st.count_in > 0, "it counts: %s", app_message());
+    run(BAR + 5); seq_engine_status(&st); CHECK(st.count_in == 0 && st.running, "recording"); cmd(CTL_STOP, 0); run(20);
+    pattern_set_count_in(1);
+    seq_engine_click_defaults(&c); seq_engine_set_click(&c);
+    devices_detach(0); poll(10);
 }
 
 static void test_inputs(void)
@@ -3523,6 +3666,7 @@ static void test_mixer(void)
     app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
     tap(400, 450); tap(750, 184); poll(10);
     CHECK(ui_hit(48, 200, &arg) == UI_MIX && arg == 0, "MIXER is open");
+    CHECK(ui_hit(24, 318, &arg) == UI_MIX && ui_hit(24, 322, &arg) == UI_MIX_INIT && ui_hit(24, 362, &arg) == UI_MIX_MUTE, "three rows");
     CHECK(ui_hit(664 + 40, 200, &arg) == UI_MIX && arg == 7 && ui_hit(112, 370, &arg) == UI_MIX_MUTE && arg == 1 && ui_hit(156, 370, &arg) == UI_MIX_LOCK && arg == 1, "columns");
 #define MIXP(p) (&edit_song()->parts[p])
     check_screen("mixer"); resync();
@@ -3702,7 +3846,19 @@ static void test_import_style(void)
     tap(570, 250); CHECK(import_count() == 3 && !strcmp(import_file(2)->name, "Slow Waltz.STY"), "%d styles", import_count()); check_screen("import_styles"); resync();
     tap(570, 250); poll(10); CHECK(import_count() == 3 && ui_hit(100, 130, &arg) == UI_FILE, "projects"); tap(570, 360); CHECK(strcmp(app_message(), "DELETE is only for projects") != 0, "%s", app_message()); key(0x29, 0); poll(10);
     tap(48, 450); tap(660, 450); poll(10); check_screen("menu_play"); resync(); key(0x29, 0);
-    tap(488, 450); tap(570, 250); tap(570, 250);
+    /* what was shown last comes first, also after power-up and with another card; then the other files, then the projects */
+    tap(488, 450); tap(570, 250); CHECK(import_count() == 3 && !strcmp(import_folder(), "ymstyle"), "styles at once");
+    tap(570, 250); CHECK(import_count() == 0 && !strcmp(import_folder(), "midi"), "MIDI after them"); tap(570, 250); tap(570, 360); CHECK(strcmp(app_message(), "DELETE is only for projects") != 0, "projects");
+    tap(570, 250); CHECK(!strcmp(import_folder(), "midi"), "MIDI was the last one"); tap(570, 250);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    tap(488, 450); tap(570, 250); CHECK(import_count() == 3 && !strcmp(import_folder(), "ymstyle"), "after power-up"); tap(750, 450);
+    card_state = STORAGE_NO_CARD; poll(300); card_state = STORAGE_READY; poll(300); run(5);
+    tap(570, 250); CHECK(!strcmp(import_folder(), "ymstyle"), "the card again");
+    /* a file that was touched: the encoder goes to the next one, a press opens it */
+    tap(100, 130); enc(1); CHECK(under(&arg) == UI_FILE && arg == 1, "the next one: %d", arg); check_screen("import_enc"); resync();
+    enc(5); CHECK(under(&arg) == UI_FILE && arg == 2, "the last one: %d", arg); enc(-1);
+    tap(100, 230); enc(-2); CHECK(under(&arg) == UI_FILE && arg == 0, "the first: %d", arg);
+    push(); poll(10); SAYS("bad.sty: not a Yamaha style"); CHECK(ui_hit(100, 130, &arg) == UI_FILE, "the list");
     tap(100, 130); poll(10); if (ui_hit(100, 130, &arg) == UI_FILE) tap(100, 130);
     SAYS("bad.sty: not a Yamaha style");
     tap(100, 230); poll(10); if (ui_hit(100, 130, &arg) == UI_FILE) tap(100, 230);
@@ -3728,12 +3884,12 @@ static void test_import_style(void)
         uint32_t n = (uint32_t)fread(big, 1, sizeof big, f);
         fclose(f);
         storage_write("ymstyle/a real one.sty", big, n);
-        tap(488, 450); tap(570, 250); tap(570, 250); key(0x4A, 0); key(0x28, 0); poll(2500); check_screen("import_real_style"); resync();
+        tap(488, 450); tap(570, 250); key(0x4A, 0); key(0x28, 0); poll(2500); check_screen("import_real_style"); resync();
         key(0x28, 0); run(20); key(0x4C, 0); run(2500); check_screen("import_real_style_song"); resync();
         tap(400, 450); poll(10); check_screen("import_real_style_parts"); resync();
         storage_remove("ymstyle/a real one.sty");
     }
-    storage_remove("ymstyle/Slow Waltz.STY"); storage_remove("ymstyle/other.S453.sty"); storage_remove("ymstyle/read me.txt"); storage_remove("ymstyle/bad.sty"); projects_delete("Slow Waltz"); storage_remove("last.txt");
+    storage_remove("ymstyle/Slow Waltz.STY"); storage_remove("ymstyle/other.S453.sty"); storage_remove("ymstyle/read me.txt"); storage_remove("ymstyle/bad.sty"); storage_remove("import.txt"); projects_delete("Slow Waltz"); storage_remove("last.txt");
     card_state = STORAGE_NO_CARD; poll(300);
 }
 
@@ -3893,7 +4049,7 @@ static void test_folders(void)
     tap(100, 230); tap(100, 230); run(5); CHECK(ui_hit(100, 130, &arg) == UI_IMPORT_PART && import_parts() == 2, "the file: %s", app_message());
     key(0x29, 0); run(5); CHECK(!strcmp(import_folder(), "midi/Pop") && ui_hit(100, 130, &arg) == UI_FILE, "back in the folder");
     tap(570, 250); run(5); CHECK(!strcmp(import_folder(), "ymstyle"), "styles: %s", import_folder());
-    tap(570, 250); tap(570, 250); run(5); CHECK(!strcmp(import_folder(), "midi/Pop"), "MIDI again: %s", import_folder());
+    tap(570, 250); tap(570, 250); tap(570, 250); run(5); CHECK(!strcmp(import_folder(), "midi/Pop"), "MIDI again: %s", import_folder());
     key(0x29, 0); run(5); CHECK(!strcmp(import_folder(), "midi"), "Esc: %s", import_folder());
     key(0x29, 0); run(5); check_screen("folders-back"); resync(); CHECK(!strcmp(projects_folder(), "projects"), "the projects");
 
@@ -4081,6 +4237,7 @@ int main(int argc, char **argv)
     test_tracks_screen();
     test_control_screen();
     test_encoder();
+    test_shortcuts();
     test_mapping_screen();
     test_usb_out();
     test_devices_screen();
@@ -4088,6 +4245,7 @@ int main(int argc, char **argv)
     test_mixer();
     test_hands();
     test_one_touch();
+    test_metronome();
     test_inputs();
     test_harms();
     test_chords();

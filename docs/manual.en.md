@@ -1,6 +1,6 @@
 # SeqH7 – User Manual
 
-Software version: 1.0.0-beta.11 · [Wersja polska](instrukcja.pl.md)
+Software version: 1.0.0-beta.12 · [Wersja polska](instrukcja.pl.md)
 
 ![Start screen](img/start.png)
 
@@ -99,7 +99,7 @@ The right column chooses a view within the tab.
 | swipe over a list or table | next page or next parts |
 
 - **UNDO** takes back the last 32 changes of the song; hold it to redo. It does not cover MUTE, the tempo in the top bar, the right hand, files or DEVICES.
-- **BACK** only goes back. It never stops the music.
+- **BACK** returns to the screen you came from, and finally to PLAY. It never stops the music.
 - **MENU → PANIC** silences everything if a note hangs.
 - Almost everything can be changed while the music plays.
 
@@ -120,9 +120,10 @@ The top bar is on every screen: **PLAY/STOP**, position (bar.beat), tempo, name,
 - **SWITCH:** **BAR** = change at the next bar, **END** = at the end of the section.
 - **FILL** plays the fill of the current section. The letter **F** marks a section that has one.
 - **Part:** a tap mutes it (**MUTE**) and brings it back. Several fingers work at once.
-- **Tempo:** drag the tempo field up or down.
+- **Tempo:** drag the tempo field up or down, or tap it and turn the encoder.
+- **MIXER** in the lower right corner opens the mixer, and **BACK** in the same place returns to PLAY.
 - **CLICK** turns the metronome on; hold it to change where it plays: MIDI and headphones, MIDI only, headphones only.
-  Over MIDI it clicks on OUT-A, channel 10.
+  Choose the synthesizer and the sound in **SYSTEM → METRONOME** ([chapter 8](#metronome-and-count-in)).
 - You see 16 sections and 16 parts. Tap the cyan field on the right (**SECTIONS 1–8**, **1–8**) to see the next ones.
 
 While stopped, holding a section or a part opens it for editing.
@@ -205,6 +206,19 @@ In **Step** mode every key or chord goes to the cursor position, and the cursor 
 
 Controllers, pitch bend and aftertouch are recorded too. Sound changes are not; choose the sound in INIT.
 
+### Metronome and count-in
+
+![METRONOME screen](img/metronome.png)
+
+**SYSTEM → METRONOME** sets where you hear the click. You do it once; it is saved with the project.
+
+1. In **SYNTH** choose the synthesizer, e.g. SD1000. **CHANNEL** 10 is usually the drums.
+2. Tap **HEAR THE ACCENT** and **HEAR THE BEAT** to listen. Change the sounds with **ACCENT** and **BEAT**, the volume with **LEVEL**.
+3. In **COUNT-IN** choose 1 or 2 bars. Then press **REC** in PATTERN, and **PLAY** after it.
+
+- **OUTPUT**: the synthesizer and the headphones of the board, or only one of them.
+- The count-in always clicks, even when **CLICK** is off.
+
 ### ROLL: notes
 
 ![ROLL view](img/pattern-roll.png)
@@ -281,7 +295,8 @@ After COPY and INSERT check the length of the section: a pattern longer than the
 - The **upper row** is PAN, REVERB or CHORUS; the button below HARMONY changes it.
 - The faders and the upper row show what plays now, also when the song has changed the value.
 - **LOCK**: only you change the volume, the song no longer does. It does not affect PAN, REVERB and CHORUS.
-- **MUTE / SOLO**: the button below it turns the eight MUTE keys into SOLO keys. In SOLO only the chosen parts are heard. Going back to MUTE ends SOLO.
+- **INIT** below a fader opens the sound of that part; **BACK** returns to the mixer.
+- **MUTE / SOLO**: the MUTE button in the right column turns the eight MUTE keys into SOLO keys. In SOLO only the chosen parts are heard. Going back to MUTE ends SOLO.
 - **RESET** gives the chosen part the usual values.
 
 Parts on the same output and channel share one volume.
@@ -397,7 +412,7 @@ The **SYSTEM → FILES** screen:
 | **SAVE AS…** | saves under a new name |
 | **NEW** | an empty project |
 | **RENAME…**, **COPY**, **DELETE…** | act on the project chosen in the list |
-| **IMPORT…** | MIDI files, pressed again Yamaha styles, a third time the projects again |
+| **IMPORT…** | MIDI files, pressed again Yamaha styles, a third time the projects again; it begins with the list shown last |
 
 > Changes are not saved automatically. Press **SAVE** before you switch off.
 
@@ -497,6 +512,7 @@ A fader has to “catch” the value: the volume moves only after the fader has 
 | Ctrl+S, Ctrl+Z, Ctrl+Y | save, undo, redo |
 | Ctrl+C, Ctrl+X, Ctrl+V | copy, cut, paste a pattern (SECTIONS) |
 | F12, Ctrl+1–6 | PLAY, tabs 1–6 |
+| X, I | mixer, sound (INIT) of the chosen part |
 | M, Esc | menu, back |
 | arrows, Enter, Insert, Delete | choose, open, add, delete |
 | `[` `]`, `+` `−` | which field, change its value |
@@ -509,6 +525,7 @@ An encoder with a push button controls the whole screen without touching it.
 
 - **Turn** to choose, **press** to enter or execute, **hold** to go back.
 - First choose an area of the screen, then a place within it. On a field with a value, press and turn; turning fast changes it faster.
+- **The fastest way:** tap and turn at once. A field, the tempo or a fader changes; from a file, a part or a cell you go to the next one.
 - The strip at the bottom says what the encoder does now.
 
 ## 18. Troubleshooting
@@ -522,6 +539,8 @@ Usually the part has a different channel from the one the synthesizer listens to
 2. Is OUTPUT red, meaning not connected?
 3. Does the activity bar in the mixer move? If so, SeqH7 sends the notes, and the cause is in the synthesizer or the cable.
 4. Does it have a pattern in this section (SECTIONS screen)?
+
+**You cannot hear the metronome or the count-in.** In **SYSTEM → METRONOME** choose a synthesizer that is plugged in as **SYNTH**. A red name means it is not plugged in.
 
 **A note hangs.** **MENU → PANIC** or Ctrl+Space.
 

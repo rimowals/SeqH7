@@ -2,6 +2,7 @@
  * projects.c - see projects.h.
  */
 #include "devices.h"
+#include "pattern.h"
 #include "projects.h"
 #include <stdio.h>
 #include <string.h>
@@ -331,7 +332,7 @@ const seq_song_t *projects_load(const char *name, project_settings_t *set, const
     if (n < 0) { *error = "cannot read the file"; return 0; }
     project_err_t e = project_read(mem->file, (size_t)n, p, set);
     if (e != PROJECT_OK) { *error = project_err_text(e); return 0; }
-    devices_use(p);
+    devices_use(p, &set->click);
     snprintf(p->name, sizeof p->name, "%s", name);       /* the file may have been renamed on a PC */
     return &p->song;
 }
@@ -360,7 +361,7 @@ const seq_song_t *projects_empty(project_settings_t *set)
     song.name = name;
     set->tempo_x100 = 12000u;
     set->switch_mode = SEQ_SWITCH_BAR;
-    seq_engine_get_click(&set->click);
+    pattern_get_click(set);
     memset(set->hands, 0, sizeof set->hands);
     memset(set->sets, 0, sizeof set->sets);
     set->set_link = false;

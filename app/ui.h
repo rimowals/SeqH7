@@ -15,14 +15,14 @@
 #define UI_LEVEL_MAX 76u            /* part activity bar, pixels */
 #define UI_PART_H 36                /* PLAY: a row of parts */
 #define UI_PLAY_ITEMS 16            /* PLAY: sections and parts at once, two banks of each */
-#define UI_MIX_TRACK 152            /* MIXER: way of a fader, pixels */
+#define UI_MIX_TRACK 124            /* MIXER: way of a fader, pixels */
 
 #define UI_FILE_ROWS 6              /* files on one page */
 #define UI_SECTION_ROWS 5           /* sections on one page of the table */
 #define UI_SECTION_ROWS_BAR 4       /* the same with the bar CHAIN under it */
 #define UI_MENU_MAX 12
 
-typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT, UI_SCREEN_MIXER, UI_SCREEN_HANDS, UI_SCREEN_INPUTS, UI_SCREEN_HARMONY, UI_SCREEN_CHORDS } ui_screen_t;
+typedef enum { UI_SCREEN_PLAY = 0, UI_SCREEN_FILES, UI_SCREEN_SECTIONS, UI_SCREEN_SECTION, UI_SCREEN_PARTS, UI_SCREEN_INIT, UI_SCREEN_PATTERN, UI_SCREEN_SONG, UI_SCREEN_MAPPING, UI_SCREEN_TRACKS, UI_SCREEN_CONTROL, UI_SCREEN_DEVICES, UI_SCREEN_INFO, UI_SCREEN_IMPORT, UI_SCREEN_MIXER, UI_SCREEN_HANDS, UI_SCREEN_INPUTS, UI_SCREEN_HARMONY, UI_SCREEN_CHORDS, UI_SCREEN_METRONOME } ui_screen_t;
 
 #define UI_CHAIN_TILES 40           /* SONG / CHAIN: 5 rows of 8 steps */
 
@@ -107,6 +107,7 @@ typedef struct { int x, y, w, h; bool active; } ui_focus_t;     /* active: turni
 
 typedef struct {
     ui_screen_t   screen;
+    const char   *back_to;          /* the screen BACK leads to */
     ui_focus_t    focus;
     const char   *hint;             /* what the encoder does now, NULL = it is not used */
     ui_confirm_t  confirm;
@@ -141,6 +142,7 @@ typedef struct {
     const char   *folder;           /* the one FILES shows, "projects/Jazz" */
     bool          here;             /* the open project is in it */
     bool          styles;           /* and these are Yamaha styles */
+    bool          both_shown;       /* IMPORT leads to the projects, not to the other files */
     uint32_t      memory_kb;        /* INFO: external memory in use, 0 = none */
     uint32_t      seconds;          /* since start */
     uint32_t      dropped;          /* MIDI bytes lost */
@@ -249,6 +251,7 @@ typedef enum {
     UI_MAP_ACTION,                  /* arg: 0 LEARN, 1 CLEAR, 2 CLEAR ALL */
     UI_INSTRUMENT,                  /* arg: row of the page, DEVICES_ROWS = + NEW */
     UI_INPUT,                       /* arg: row of the page, INPUTS_ROWS */
+    UI_METRO_TEST,                  /* arg: 0 the accent, 1 another beat */
     UI_ZONE,                        /* arg: 0..ROUTE_ZONES-1 */
     UI_TYPE,                        /* arg: 0..TYPING_KEYS-1 */
     UI_CONFIRM,                     /* arg: 0 cancel, 1 do it */
@@ -260,6 +263,7 @@ typedef enum {
     UI_PART_CELL,                   /* arg: 0..7 in the bank */
     UI_PART_OP,                     /* arg: 0 NEW, 1 DELETE, 2 SEND, 3 UNMUTE ALL */
     UI_MIX,                         /* arg: 0..7 in the bank */
+    UI_MIX_INIT,                    /* the same: its sound */
     UI_MIX_MUTE,                    /* the same */
     UI_MIX_LOCK,                    /* the same */
     UI_MIX_OP,                      /* arg: 0 parameter of the knobs, 1 MUTE or SOLO, 2 RESET */
@@ -293,7 +297,7 @@ typedef enum {
     UI_BAR_STEP,                    /* arg: tile 0..7 of the bar in SECTIONS */
     UI_BAR_PAGE,
     UI_MENU_ITEM,                   /* arg: index */
-    UI_TAB                          /* arg: 0..5 screens, 6 UNDO, 7 MENU, 8 BACK */
+    UI_TAB                          /* arg: 0..5 screens, 6 UNDO, 7 MENU, 8 BACK, on PLAY MIXER */
 } ui_target_t;
 
 typedef enum {

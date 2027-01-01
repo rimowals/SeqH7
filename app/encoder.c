@@ -15,6 +15,7 @@ typedef enum { G_TOP = 0, G_FIELDS, G_WORK, G_WORK2, G_SIDE, G_TABS, G_COUNT } g
 typedef enum { AREAS = 0, ROWS, PLACES, VALUE, CURSOR } level_t;
 
 static bool    shown;
+static bool    armed;               /* not shown, but a turn goes on from where a finger was */
 static level_t level;
 static int     group = G_WORK;
 static int     at[G_COUNT];         /* the last place in each area */
@@ -38,8 +39,8 @@ static int group_of(ui_target_t t)
     case UI_NEXT: case UI_SECTION: case UI_CELL: case UI_LAYER_PART: case UI_FILE: case UI_MAP: case UI_PART_CELL: case UI_IMPORT_PART: case UI_MIX: case UI_HAND_CARD: case UI_INPUT: case UI_HARM: case UI_CHORD_BAR:
     case UI_ROLL: case UI_STEP: case UI_LIST_ROW: case UI_JOB: case UI_SOUND_GROUP: case UI_CHAIN_STEP: case UI_TRACK: case UI_CONTROL: case UI_CONFIRM: case UI_INSTRUMENT: case UI_TYPE:
         return G_WORK;
-    case UI_HAND: case UI_ONE_TOUCH: case UI_MIX_MUTE: case UI_MIX_LOCK: case UI_PART: case UI_BAR_STEP: case UI_BAR_PAGE: case UI_SECTION_OP: case UI_PART_OP: case UI_MAP_ACTION: case UI_EXECUTE:
-    case UI_LIST_BUTTON: case UI_KEY: case UI_SOUND: case UI_FILE_PAGE: case UI_FILE_ACTION: case UI_ZONE:
+    case UI_HAND: case UI_ONE_TOUCH: case UI_MIX_INIT: case UI_MIX_MUTE: case UI_MIX_LOCK: case UI_PART: case UI_BAR_STEP: case UI_BAR_PAGE: case UI_SECTION_OP: case UI_PART_OP: case UI_MAP_ACTION: case UI_EXECUTE:
+    case UI_LIST_BUTTON: case UI_KEY: case UI_SOUND: case UI_FILE_PAGE: case UI_FILE_ACTION: case UI_ZONE: case UI_METRO_TEST:
         return G_WORK2;
     case UI_FILL: case UI_SECTION_BANK: case UI_PART_BANK: case UI_VIEW: case UI_PART_VIEW: case UI_PATTERN_VIEW:
     case UI_HAND_OP: case UI_MIX_OP: case UI_HARM_OP: case UI_IMPORT_OP: case UI_INIT_OP: case UI_SONG_VIEW: case UI_SONG_OP:
@@ -51,6 +52,7 @@ static int group_of(ui_target_t t)
     }
 }
 
+static bool has_value(ui_target_t t) { return t == UI_PARAM || t == UI_TEMPO || t == UI_MIX; }
 static bool has_cursor(ui_target_t t) { return t == UI_ROLL || t == UI_TRACK || t == UI_CONTROL || t == UI_LIST_ROW; }
 
 /* the places of area g */
@@ -104,7 +106,7 @@ static void check_group(void)
 
 void encoder_reset(void)
 {
-    shown = raw = down = used = false;
+    shown = armed = raw = down = used = false;
     level = AREAS;
     group = G_WORK;
     for (int i = 0; i < G_COUNT; i++) at[i] = 0;
@@ -112,10 +114,28 @@ void encoder_reset(void)
     key = -1;
 }
 
-void encoder_hide(void)
+void encoder_hide(bool keep)
 {
+    armed = keep && (armed || shown) && level != AREAS;
     shown = false;
-    level = AREAS;
+    if (!armed) level = AREAS;
+}
+
+void encoder_touched(ui_target_t target, int arg)
+{
+    int g = group_of(target);
+    if (g < 0 || g == G_TABS || (g == G_TOP && target != UI_TEMPO) || encoder_do_modal() == 2) return;
+    find(g);
+    for (int i = 0; i < n_items; i++) {
+        if (items[i].target != target || items[i].arg != arg) continue;
+        group = g;
+        at[g] = i;
+        axis = 0;
+        level = has_value(target) ? VALUE : has_cursor(items[0].target) ? CURSOR : PLACES;
+        armed = !shown;
+        layout = ui_layout();
+        return;
+    }
 }
 
 /* true: this one only showed the frame */
@@ -123,6 +143,7 @@ static bool show(void)
 {
     if (shown) return false;
     shown = true;
+    if (armed) { armed = false; return false; }
     level = AREAS;
     group = G_WORK;
     check_group();
@@ -155,6 +176,7 @@ static void move_place(int steps)
     if (!many() && i < first && encoder_do_page(t, -1))     i = last;
     else if (!many() && i > last && encoder_do_page(t, 1))  i = first;
     at[group] = i < first ? first : i > last ? last : i;
+    while (!encoder_do_moved(t, items[at[group]].arg) && at[group] > first) at[group]--;
 }
 
 static void turn(int steps, uint32_t now)
@@ -213,7 +235,7 @@ static void press(uint32_t now)
             break;
         }
         encoder_do_tap(p.target, p.arg);
-        if (p.target == UI_PARAM || p.target == UI_TEMPO || p.target == UI_MIX) level = VALUE;
+        if (has_value(p.target)) level = VALUE;
         break;
     case VALUE:
         level = PLACES;
@@ -257,6 +279,7 @@ void encoder_poll(uint32_t now, int detents, bool pressed)
     if (modal != 2) question = 0;                   /* a question begins at CANCEL */
     if (modal == 0 && !ui_layout_modal() && l != layout) {      /* another screen: from its middle */
         layout = l;
+        armed = false;
         level = AREAS;
         group = G_WORK;
         for (int i = 0; i < G_COUNT; i++) if (i != G_TABS && i != G_TOP) at[i] = 0;
@@ -311,7 +334,7 @@ void encoder_model(ui_model_t *m)
         if (q->y + q->h > y1) y1 = q->y + q->h;
     }
     m->focus = (ui_focus_t){ x0, y0, x1 - x0, y1 - y0, level == VALUE || level == CURSOR };
-    bool field = p->target == UI_PARAM || p->target == UI_TEMPO || p->target == UI_MIX;
+    bool field = has_value(p->target);
     switch (level) {
     case AREAS:  m->hint = "encoder: area of the screen | press: go in | hold: BACK"; break;
     case ROWS:   m->hint = "encoder: row | press: go in | hold: areas"; break;

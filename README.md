@@ -33,7 +33,7 @@ SeqH7/
                  project.c (format pliku projektu .sq7), smf.c (plik MIDI → utwór), sty.c (styl Yamahy → utwór), harmony.c (akordy i reguły zmiany nut), ctl_map.c (klawiatura USB i nanoKONTROL2 → komendy sekwencera)
   app/           aplikacja – też bez HAL, korzysta z board.h
                  app.c = sterowanie, komunikaty, LED-y; ui.c = ekran; sections.c = ekran SECTIONS; parts.c = ekrany PARTS i INIT; pattern.c = ekran PATTERN i nagrywanie; sounds.c = listy brzmień; ins_data.c = listy wbudowane (z tools/ins2c.ps1); touch.c = palce na ekranie; projects.c = projekty na karcie (pliki przez storage.h); import.c = pliki MIDI i style z karty i ekran IMPORT; gfx.c = prostokąty i tekst;
-                 devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; inputs.c = ekran INPUTS: klawiatury i źródła akordów; harms.c = ekran HARMONY: reguły partii; chords.c = ekran CHORDS: akordy utworu i ich nagrywanie; typing.c = wpisywanie nazw; splash.c = ekran startowy (splash_data.c z tools/splash2c.c); version.h = numer wersji; usb_in.c / usb_out.c = pakiety USB-MIDI;
+                 devices.c = ekran DEVICES: wyjścia i instrumenty logiczne; inputs.c = ekran INPUTS: klawiatury i źródła akordów; metronome.c = ekran METRONOME; harms.c = ekran HARMONY: reguły partii; chords.c = ekran CHORDS: akordy utworu i ich nagrywanie; typing.c = wpisywanie nazw; splash.c = ekran startowy (splash_data.c z tools/splash2c.c); version.h = numer wersji; usb_in.c / usb_out.c = pakiety USB-MIDI;
                  ui_font_data.c = czcionki 8×16, 12×24, 16×32, 24×48 (z tools/fontgen, licencja: FONT-LICENSE.txt)
   port_stm32/    STM32: TIM2 = zegar tików, UART7 = MIDI OUT (open-drain) i MIDI IN, board.h na LED-ach i USER,
                  lcd_h7s78.c = LTDC 800x480 RGB565, dwa bufory w PSRAM 0x90000000/0x90200000,
@@ -481,7 +481,7 @@ na tym samym wyjściu i kanale. Wszystko można zmieniać podczas grania, trwaj�
 **Wpisywanie nazwy:** litery na ekranie, enkoderem (obrót wybiera, naciśnięcie wpisuje) albo z klawiatury USB. Podświetlona
 stara nazwa znika przy pierwszej literze. OK / Enter zatwierdza, CANCEL / BACK / Esc zostawia starą.
 
-### Ekran MIXER (PARTS → MIXER)
+### Ekran MIXER (PARTS → MIXER, z PLAY od razu: MIXER w prawym dolnym rogu)
 
 Osiem partii banku obok siebie. Bank zmienia pole PARTS w rogu, przesunięcie palcem w bok albo przycisk banku kontrolera.
 
@@ -495,6 +495,7 @@ Osiem partii banku obok siebie. Bank zmienia pole PARTS w rogu, przesunięcie pa
   PAN, REVERB i CHORUS idą dalej. Włączony zostawia głośność, jaka jest w tej chwili. Zapisuje się w projekcie, UNDO go cofa; jest też w MENU.
 - **Górny rząd** to parametr pokręteł: PAN, REVERB albo CHORUS. Zmienia go przycisk pod HARMONY. Pole przeciąga się,
   a przytrzymanie otwiera listę (także „not sent”).
+- **INIT** pod suwakiem otwiera ekran INIT tej partii: brzmienie, głośność, efekty. BACK wraca do MIXER.
 - **MUTE** działa od razu, jak na PLAY.
 - **SOLO**: przycisk MUTE pod PAN przełącza osiem klawiszy MUTE na SOLO (i z powrotem). Słychać wtedy tylko partie zaznaczone, może być ich kilka,
   także te z MUTE; gdy żadna nie jest zaznaczona, gra to, co zwykle. Na ekranie MIXER przełącza też klawisze M kontrolera. Powrót na MUTE wyłącza wszystkie SOLO,
@@ -505,8 +506,8 @@ Osiem partii banku obok siebie. Bank zmienia pole PARTS w rogu, przesunięcie pa
 - **Suwaki 1–8 kontrolera** to głośność, **pokrętła 1–8** górny rząd. Suwak trzeba „złapać”: głośność rusza dopiero,
   gdy suwak minie jej obecną wartość. Błękitny trójkąt pokazuje, gdzie stoi prawdziwy suwak, a pasek na dole podpowiada kierunek.
 - Suwaki działają jako głośność także na pozostałych ekranach poza PATTERN, a na PLAY pokrętła to pan.
-- Klawiatura: ← → partia, ↑ ↓ głośność (Shift ×10), `[` `]` parametr, `+` `−` zmiana, Enter lista, Delete RESET.
-  Enkoder: naciśnij kolumnę lub pole i kręć.
+- Klawiatura: ← → partia, ↑ ↓ głośność (Shift ×10), `[` `]` parametr, `+` `−` zmiana, Enter lista, I ekran INIT partii, Delete RESET.
+  Enkoder: dotknij kolumny lub pola i kręć, albo wybierz je enkoderem i naciśnij.
 - Nie ma jeszcze EXPRESSION ani dowolnego CC.
 
 ### Ekran HARMONY (PARTS → HARMONY)
@@ -691,7 +692,7 @@ a dotknięcie i enkoder tylko ją zamykają. Komunikat ze startu („Opened: …
 
 Wersja i data kompilacji, a pod nimi: płytka, procesor, zajęta pamięć zewnętrzna, wyświetlacz i dotyk, wolne miejsce na karcie, czas od
 włączenia; po prawej projekt, wielkość utworu, liczba odebranych komunikatów MIDI, bajty MIDI zgubione na wyjściach, urządzenia USB
-(bez hubów) z napięciem 5 V na CN18 i stan wyjścia słuchawkowego. Czerwone = błąd. Ekran tylko pokazuje; Esc albo BACK wraca do FILES.
+(bez hubów) z napięciem 5 V na CN18 i stan wyjścia słuchawkowego. Czerwone = błąd. Ekran tylko pokazuje; Esc albo BACK wraca do poprzedniego ekranu.
 INFO zajęło miejsce planowanego widoku DISPLAY.
 
 ### Ekran FILES (zakładka SYSTEM) i karta SD
@@ -700,7 +701,7 @@ Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7/projects`
 patterny, partie (port, kanał, INIT, transpozycja, mute), metrum, tempo, tryb zmiany i ustawienia metronomu.
 Foldery `projects`, `midi` i `ymstyle` powstają same po włożeniu karty. Projekty zapisane wcześniej wprost w `/seqh7` są wtedy przenoszone
 do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przenoszony dostaje numer. W `/seqh7` zostają listy `.ins`,
-`devices.txt`, `inputs.txt`, `midimap.txt` i `last.txt`.
+`devices.txt`, `inputs.txt`, `midimap.txt`, `import.txt` i `last.txt`.
 
 - **SAVE** (na każdym ekranie też Ctrl+S) zapisuje otwarty projekt; poprzednia wersja zostaje jako `.bak`.
 - **SAVE AS…** pyta o nazwę nowego projektu i podpowiada następny numer, np. „Bossa 02”; OK od razu ją przyjmuje. Zajętej nazwy nie
@@ -713,8 +714,9 @@ do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przen
   jedna sekcja 4 takty, 4/4, 120 BPM, bez patternów. Gdy utwór gra albo są niezapisane zmiany, najpierw pyta. Plik „New project”
   powstaje dopiero po SAVE i nigdy nie zastępuje innego. Działa też bez karty.
 - **IMPORT…** (też MENU na PLAY i FILES → „Import a MIDI file”, „Import a Yamaha style”) pokazuje zamiast projektów pliki MIDI,
-  drugie naciśnięcie style Yamahy, trzecie wraca do projektów. Patrz niżej.
-- EXPORT oraz widok METRONOME: „Coming soon”.
+  drugie naciśnięcie style Yamahy, trzecie wraca do projektów. Pierwsze otwiera to, co było pokazane ostatnio, także po włączeniu
+  zasilania (`import.txt` na karcie); gdy były to style, drugie pokazuje MIDI. Patrz niżej.
+- EXPORT: „Coming soon”.
 
 **Podfoldery.** W `projects`, `midi` i `ymstyle` można na komputerze założyć własne foldery, także jeden w drugim, i rozłożyć w nich pliki
 (projekt przenosi się razem z jego `.bak`). Płytka sama folderów nie zakłada ani nie przenosi plików.
@@ -809,7 +811,8 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | TRACKS: pole BARS | następna strona | poprzednia strona |
 | UNDO | cofnij | ponów |
 | MENU | otwórz / zamknij menu | – |
-| BACK | zamknij pytanie, menu albo warstwę, potem wróć do PLAY | – |
+| BACK | zamknij pytanie, menu albo warstwę, potem wróć do ekranu, z którego się przyszło; na końcu drogi jest PLAY | – |
+| MIXER (na PLAY w miejscu BACK) | otwórz MIXER | – |
 | pozycja, urządzenia, pozostałe zakładki | „Coming soon” | – |
 
 ### Enkoder
@@ -827,7 +830,11 @@ Enkoder z przyciskiem obsługuje cały ekran bez dotyku. Ramka chodzi po tych sa
 - **TRACKS:** obrót wybiera partię, po naciśnięciu takt, a następne naciśnięcie otwiera pattern. Zakres taktów: pola FROM i TO.
 - **LIST:** obrót wybiera zdarzenie, naciśnięcie przechodzi do jego pól.
 - **Menu, listy i pytania:** obrót wybiera, naciśnięcie wykonuje, przytrzymanie zamyka. Pytanie zaczyna się na CANCEL.
-- Pasek na dole mówi, co enkoder teraz robi. Dotknięcie ekranu chowa ramkę, a pierwszy obrót albo naciśnięcie tylko ją pokazuje.
+- Pasek na dole mówi, co enkoder teraz robi. Dotknięcie ekranu chowa ramkę.
+- **Po dotknięciu enkoder rusza od tego miejsca**, już pierwszym obrotem: pole z wartością, tempo i suwak w MIXER zmienia, a z pliku, partii,
+  komórki albo przycisku przechodzi do następnego. W ROLL, LIST, TRACKS i CONTROL przesuwa kursor. Trwa to do zmiany ekranu; PLAY/STOP nie przeszkadza.
+  Po dotknięciu górnej belki (poza tempem) i zakładek pierwszy obrót tylko pokazuje ramkę.
+- **Lista plików:** plik pod ramką jest od razu wybrany, naciśnięcie go otwiera.
 - W symulatorze enkoderem jest kółko myszy, a jego przyciskiem środkowy przycisk.
 
 **Podłączenie** (EC11 albo KY-040, złącze Arduino):
@@ -864,12 +871,14 @@ Jeśli MIDI shield ma własne przyciski na D2–D4, przycisk na D4 działa też 
 | R | nagrywanie: przygotuj / zakończ (ekran PATTERN) |
 | T | zmiana sekcji: takt / koniec sekcji |
 | K / L | metronom wł./wył. / wyjścia |
+| X | ekran MIXER |
+| I | ekran INIT wybranej partii |
 | C | CHORDS: strefa akordów wyłączona / z powrotem (patrz „Ekran INPUTS”) |
 | Shift+1–4 | prawa ręka R1–R4: włącz / wyłącz |
 | Shift+5–8 | One Touch: przywołaj OTS 1–4 |
 | Ctrl+Z / Ctrl+Y | cofnij / ponów zmianę utworu |
 | M | menu (strzałki, Enter) |
-| Esc | wstecz (anuluj pytanie, zamknij menu albo warstwę, wróć do PLAY) – **nie zatrzymuje już grania** |
+| Esc | wstecz (anuluj pytanie, zamknij menu albo warstwę, wróć do poprzedniego ekranu) – **nie zatrzymuje już grania** |
 
 Na ekranie SECTIONS inaczej działają:
 
@@ -935,6 +944,19 @@ Partie nie grają wprost na portach, tylko na **instrumentach**. Dzięki temu pr
   „… takes no MIDI: NAK … ERR … HUB … STALL …” (liczniki od włączenia), a przy zalewie danych „… sends … messages a second”.
   nanoKONTROL nie jest wyjściem.
 - Klawisze: ↑ ↓ instrument, ← → strefa, `[` `]` pole, + − zmiana, Enter lista, Insert dodaje i Delete usuwa strefę.
+
+### Ekran METRONOME (zakładka SYSTEM)
+
+Kiedy klika metronom, na czym i czym. Wszystko zapisuje się w projekcie.
+
+- CLICK (rec only, always, off) i COUNT-IN (off, 1 bar, 2 bars) to te same pola co w PATTERN → RECORD. Odliczanie klika zawsze.
+- OUTPUT: syntezator i słuchawki płytki, sam syntezator albo same słuchawki. To samo co L i przytrzymane CLICK.
+- SYNTH: instrument z ekranu DEVICES, CHANNEL: jego kanał, ACCENT i BEAT: nuta pierwszej i pozostałych miar, LEVEL: głośność całości.
+- Każda zmiana dźwięku od razu się odzywa, gdy sekwencer stoi. Tak samo działają HEAR THE ACCENT i HEAR THE BEAT.
+- Metronom nie jest partią: nie nagrywa się, a MUTE i SOLO go nie dotyczą.
+- Projekt zapisany przed wersją z tym ekranem oraz import dostają metronom na syntezatorze pierwszej partii z kanałem 10.
+- Instrumentu, na którym gra metronom, nie da się usunąć.
+- Klawisze: ← → pole, + − zmiana, Enter lista.
 
 ### Ekran INPUTS (zakładka SYSTEM): klawiatury i akordy
 

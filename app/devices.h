@@ -32,8 +32,8 @@ void devices_apply(void);                       /* after seq_engine_init() */
 void devices_attach(int device, const device_info_t *d);
 void devices_detach(int device);
 
-/* A project was read: sets the ports of its parts. A song took over: places of deleted instruments are free. */
-void devices_use(project_pool_t *p);
+/* A project was read: sets the ports of its parts and that of *click. A song took over: places of deleted instruments are free. */
+void devices_use(project_pool_t *p, seq_click_t *click);
 void devices_new_song(void);
 
 const char *devices_name(uint8_t instrument);   /* "?" when it is deleted */
