@@ -481,7 +481,7 @@ na tym samym wyjściu i kanale. Wszystko można zmieniać podczas grania, trwaj�
 **Wpisywanie nazwy:** litery na ekranie, enkoderem (obrót wybiera, naciśnięcie wpisuje) albo z klawiatury USB. Podświetlona
 stara nazwa znika przy pierwszej literze. OK / Enter zatwierdza, CANCEL / BACK / Esc zostawia starą.
 
-### Ekran MIXER (PARTS → MIXER)
+### Ekran MIXER (PARTS → MIXER, z PLAY od razu: MIXER w prawym dolnym rogu)
 
 Osiem partii banku obok siebie. Bank zmienia pole PARTS w rogu, przesunięcie palcem w bok albo przycisk banku kontrolera.
 
@@ -495,6 +495,7 @@ Osiem partii banku obok siebie. Bank zmienia pole PARTS w rogu, przesunięcie pa
   PAN, REVERB i CHORUS idą dalej. Włączony zostawia głośność, jaka jest w tej chwili. Zapisuje się w projekcie, UNDO go cofa; jest też w MENU.
 - **Górny rząd** to parametr pokręteł: PAN, REVERB albo CHORUS. Zmienia go przycisk pod HARMONY. Pole przeciąga się,
   a przytrzymanie otwiera listę (także „not sent”).
+- **INIT** pod suwakiem otwiera ekran INIT tej partii: brzmienie, głośność, efekty. BACK wraca do MIXER.
 - **MUTE** działa od razu, jak na PLAY.
 - **SOLO**: przycisk MUTE pod PAN przełącza osiem klawiszy MUTE na SOLO (i z powrotem). Słychać wtedy tylko partie zaznaczone, może być ich kilka,
   także te z MUTE; gdy żadna nie jest zaznaczona, gra to, co zwykle. Na ekranie MIXER przełącza też klawisze M kontrolera. Powrót na MUTE wyłącza wszystkie SOLO,
@@ -505,8 +506,8 @@ Osiem partii banku obok siebie. Bank zmienia pole PARTS w rogu, przesunięcie pa
 - **Suwaki 1–8 kontrolera** to głośność, **pokrętła 1–8** górny rząd. Suwak trzeba „złapać”: głośność rusza dopiero,
   gdy suwak minie jej obecną wartość. Błękitny trójkąt pokazuje, gdzie stoi prawdziwy suwak, a pasek na dole podpowiada kierunek.
 - Suwaki działają jako głośność także na pozostałych ekranach poza PATTERN, a na PLAY pokrętła to pan.
-- Klawiatura: ← → partia, ↑ ↓ głośność (Shift ×10), `[` `]` parametr, `+` `−` zmiana, Enter lista, Delete RESET.
-  Enkoder: naciśnij kolumnę lub pole i kręć.
+- Klawiatura: ← → partia, ↑ ↓ głośność (Shift ×10), `[` `]` parametr, `+` `−` zmiana, Enter lista, I ekran INIT partii, Delete RESET.
+  Enkoder: dotknij kolumny lub pola i kręć, albo wybierz je enkoderem i naciśnij.
 - Nie ma jeszcze EXPRESSION ani dowolnego CC.
 
 ### Ekran HARMONY (PARTS → HARMONY)
@@ -691,7 +692,7 @@ a dotknięcie i enkoder tylko ją zamykają. Komunikat ze startu („Opened: …
 
 Wersja i data kompilacji, a pod nimi: płytka, procesor, zajęta pamięć zewnętrzna, wyświetlacz i dotyk, wolne miejsce na karcie, czas od
 włączenia; po prawej projekt, wielkość utworu, liczba odebranych komunikatów MIDI, bajty MIDI zgubione na wyjściach, urządzenia USB
-(bez hubów) z napięciem 5 V na CN18 i stan wyjścia słuchawkowego. Czerwone = błąd. Ekran tylko pokazuje; Esc albo BACK wraca do FILES.
+(bez hubów) z napięciem 5 V na CN18 i stan wyjścia słuchawkowego. Czerwone = błąd. Ekran tylko pokazuje; Esc albo BACK wraca do poprzedniego ekranu.
 INFO zajęło miejsce planowanego widoku DISPLAY.
 
 ### Ekran FILES (zakładka SYSTEM) i karta SD
@@ -809,7 +810,8 @@ zsunięcie palca z pola przed puszczeniem nic nie robi. Kilka palców naraz = ki
 | TRACKS: pole BARS | następna strona | poprzednia strona |
 | UNDO | cofnij | ponów |
 | MENU | otwórz / zamknij menu | – |
-| BACK | zamknij pytanie, menu albo warstwę, potem wróć do PLAY | – |
+| BACK | zamknij pytanie, menu albo warstwę, potem wróć do ekranu, z którego się przyszło; na końcu drogi jest PLAY | – |
+| MIXER (na PLAY w miejscu BACK) | otwórz MIXER | – |
 | pozycja, urządzenia, pozostałe zakładki | „Coming soon” | – |
 
 ### Enkoder
@@ -828,6 +830,8 @@ Enkoder z przyciskiem obsługuje cały ekran bez dotyku. Ramka chodzi po tych sa
 - **LIST:** obrót wybiera zdarzenie, naciśnięcie przechodzi do jego pól.
 - **Menu, listy i pytania:** obrót wybiera, naciśnięcie wykonuje, przytrzymanie zamyka. Pytanie zaczyna się na CANCEL.
 - Pasek na dole mówi, co enkoder teraz robi. Dotknięcie ekranu chowa ramkę, a pierwszy obrót albo naciśnięcie tylko ją pokazuje.
+- **Dotknięte pole z wartością** (pola na górze, tempo, suwak w MIXER) enkoder zmienia od razu, już pierwszym obrotem. Trwa to do dotknięcia
+  czegoś innego (PLAY/STOP nie przeszkadza) albo do zmiany ekranu.
 - W symulatorze enkoderem jest kółko myszy, a jego przyciskiem środkowy przycisk.
 
 **Podłączenie** (EC11 albo KY-040, złącze Arduino):
@@ -864,12 +868,14 @@ Jeśli MIDI shield ma własne przyciski na D2–D4, przycisk na D4 działa też 
 | R | nagrywanie: przygotuj / zakończ (ekran PATTERN) |
 | T | zmiana sekcji: takt / koniec sekcji |
 | K / L | metronom wł./wył. / wyjścia |
+| X | ekran MIXER |
+| I | ekran INIT wybranej partii |
 | C | CHORDS: strefa akordów wyłączona / z powrotem (patrz „Ekran INPUTS”) |
 | Shift+1–4 | prawa ręka R1–R4: włącz / wyłącz |
 | Shift+5–8 | One Touch: przywołaj OTS 1–4 |
 | Ctrl+Z / Ctrl+Y | cofnij / ponów zmianę utworu |
 | M | menu (strzałki, Enter) |
-| Esc | wstecz (anuluj pytanie, zamknij menu albo warstwę, wróć do PLAY) – **nie zatrzymuje już grania** |
+| Esc | wstecz (anuluj pytanie, zamknij menu albo warstwę, wróć do poprzedniego ekranu) – **nie zatrzymuje już grania** |
 
 Na ekranie SECTIONS inaczej działają:
 

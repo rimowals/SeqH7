@@ -5,7 +5,8 @@
  *   areas -> (rows, when an area has many places) -> places -> the value of a field
  * Turn: the next one, or the value. Press: one level deeper, a place does what a touch
  * does. Hold: one level back, from the areas like BACK. The notes, the list of events and
- * TRACKS have a cursor of their own: there it moves. A touch hides the frame.
+ * TRACKS have a cursor of their own: there it moves. A touch hides the frame; a field with
+ * a value that was touched is changed by the next turn at once.
  */
 #ifndef ENCODER_H
 #define ENCODER_H
@@ -15,7 +16,8 @@
 #define ENCODER_HOLD_MS 600u
 
 void encoder_reset(void);                       /* hidden, as after power-up */
-void encoder_hide(void);                        /* the screen was touched */
+void encoder_hide(bool keep);                   /* the screen was touched; keep: a turn goes on with the value */
+void encoder_touched(ui_target_t target, int arg);      /* this place was chosen with a finger: turning changes it */
 void encoder_poll(uint32_t now, int detents, bool pressed);     /* every main loop pass, raw input of board.h */
 void encoder_model(ui_model_t *m);              /* the frame and what the encoder does now */
 

@@ -15,7 +15,7 @@
 #define UI_LEVEL_MAX 76u            /* part activity bar, pixels */
 #define UI_PART_H 36                /* PLAY: a row of parts */
 #define UI_PLAY_ITEMS 16            /* PLAY: sections and parts at once, two banks of each */
-#define UI_MIX_TRACK 152            /* MIXER: way of a fader, pixels */
+#define UI_MIX_TRACK 124            /* MIXER: way of a fader, pixels */
 
 #define UI_FILE_ROWS 6              /* files on one page */
 #define UI_SECTION_ROWS 5           /* sections on one page of the table */
@@ -107,6 +107,7 @@ typedef struct { int x, y, w, h; bool active; } ui_focus_t;     /* active: turni
 
 typedef struct {
     ui_screen_t   screen;
+    const char   *back_to;          /* the screen BACK leads to */
     ui_focus_t    focus;
     const char   *hint;             /* what the encoder does now, NULL = it is not used */
     ui_confirm_t  confirm;
@@ -261,6 +262,7 @@ typedef enum {
     UI_PART_CELL,                   /* arg: 0..7 in the bank */
     UI_PART_OP,                     /* arg: 0 NEW, 1 DELETE, 2 SEND, 3 UNMUTE ALL */
     UI_MIX,                         /* arg: 0..7 in the bank */
+    UI_MIX_INIT,                    /* the same: its sound */
     UI_MIX_MUTE,                    /* the same */
     UI_MIX_LOCK,                    /* the same */
     UI_MIX_OP,                      /* arg: 0 parameter of the knobs, 1 MUTE or SOLO, 2 RESET */
@@ -294,7 +296,7 @@ typedef enum {
     UI_BAR_STEP,                    /* arg: tile 0..7 of the bar in SECTIONS */
     UI_BAR_PAGE,
     UI_MENU_ITEM,                   /* arg: index */
-    UI_TAB                          /* arg: 0..5 screens, 6 UNDO, 7 MENU, 8 BACK */
+    UI_TAB                          /* arg: 0..5 screens, 6 UNDO, 7 MENU, 8 BACK, on PLAY MIXER */
 } ui_target_t;
 
 typedef enum {

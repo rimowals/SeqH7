@@ -45,6 +45,7 @@
 /* HID usage codes */
 #define K_A        0x04u
 #define K_C        0x06u
+#define K_I        0x0Cu
 #define K_K        0x0Eu
 #define K_L        0x0Fu
 #define K_M        0x10u
@@ -157,6 +158,8 @@ bool ctl_from_hid_key(uint8_t usage, uint8_t modifiers, ctl_cmd_t *cmd)
     case K_K:              return set(cmd, CTL_CLICK_TOGGLE, 0);
     case K_C:              return set(cmd, CTL_CHORDS_TOGGLE, 0);
     case K_L:              return set(cmd, CTL_CLICK_OUTPUT, 0);
+    case K_X:              return set(cmd, CTL_MIXER, 0);
+    case K_I:              return set(cmd, CTL_INIT, 0);
     case K_ESC:            return set(cmd, CTL_BACK, 0);
     default:               return none(cmd);
     }
@@ -419,6 +422,8 @@ const char *ctl_action_name(ctl_action_t a)
     case CTL_HAND:          return "RIGHT HAND";
     case CTL_ONE_TOUCH:     return "ONE TOUCH";
     case CTL_CHORDS_TOGGLE: return "CHORDS";
+    case CTL_MIXER:         return "MIXER";
+    case CTL_INIT:          return "INIT";
     default:                return "-";
     }
 }

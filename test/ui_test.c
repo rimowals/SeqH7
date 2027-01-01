@@ -559,8 +559,8 @@ static void test_touch(void)
     tap(312, 450); run(5);
     tap(570, 450); SAYS("Nothing to undo");
     run(2500);
-    tap(48, 450); tap(750, 450); tap(100, 100);
-    CHECK(app_message()[0] == 0, "PLAY, BACK and NOW do nothing here");
+    tap(48, 450); tap(100, 100);
+    CHECK(app_message()[0] == 0, "PLAY and NOW do nothing here");
 
     /* stopped: holding a section or part is not a tap */
     down(0, 48, 20); SAYS("Stop"); up(); run(5);
@@ -2474,6 +2474,8 @@ static void test_encoder(void)
     push(); enc(8); enc(-1); CHECK(under(&arg) == UI_TAB && arg == 7, "MENU %d", arg);
     push(); HINT("do it"); enc(1); run(2500); check_screen("e4-enc-menu"); resync();
     push_long(); HINT("like a touch"); push_long(); push_long(); run(5);
+    CHECK(ui_hit(48, 160, &arg) == UI_CELL, "SECTIONS, where it was opened");
+    push_long(); push_long(); run(5);
     CHECK(ui_hit(48, 290, &arg) == UI_PART, "PLAY");
 
     /* a touch hides it, the first turn only shows it again */
@@ -2512,6 +2514,82 @@ static void test_encoder(void)
     CHECK(screens >= 11, "only %d screens were visited", screens);
     printf("encoder: %d screens\n", screens);
     check_screen("e9-enc-random"); resync();
+}
+
+/* a field that was touched is the one the encoder turns; MIXER from PLAY, INIT from MIXER; BACK is the way one came */
+static void ctl(int action, int index, int value);
+static void test_shortcuts(void)
+{
+    int arg;
+    n_fingers = 0;
+    app_usb_status(0);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+#define KEY(k) do { key(k, 0); poll(10); } while (0)
+#define AT(s) CHECK(app_screen() == (int)(s), "screen %d", app_screen())
+#define VOL(p) edit_song()->parts[p].volume
+
+    /* the tempo: a touch, then the encoder at once; PLAY does not take it away, another touch does */
+    uint16_t t = app_tempo();
+    tap(310, 20); CHECK(app_tempo() == t && enc_now()->focus.w == 0, "only chosen");
+    enc(2); CHECK(app_tempo() == t + 200, "the first turn: %u", app_tempo()); HINT("change"); CHECK(under(&arg) == UI_TEMPO, "the frame");
+    tap(48, 20); enc(1); CHECK(app_tempo() == t + 300, "after PLAY too: %u", app_tempo());
+    down(0, 310, 30); down(0, 310, 14); up(); CHECK(app_tempo() == t + 500, "dragged"); enc(-1); CHECK(app_tempo() == t + 400, "and turned: %u", app_tempo());
+    push(); HINT("field"); push_long(); HINT("area");
+    tap(310, 20); tap(224, 290); enc(1); CHECK(app_tempo() == t + 400, "another place: only the frame, %u", app_tempo()); tap(224, 290);
+    cmd(CTL_STOP, 0); run(20);
+
+    /* PLAY, MIXER, INIT and back */
+    AT(UI_SCREEN_PLAY); run(2500); check_screen("sc0-play"); resync();
+    tap(750, 450); AT(UI_SCREEN_MIXER); tap(312, 250); run(2500); check_screen("sc1-mixer"); resync();
+    uint8_t v = VOL(3);
+    enc(1); enc(1); CHECK(VOL(3) && VOL(3) != v, "the fader that was touched: %u", VOL(3)); v = VOL(3);
+    down(0, 488, 200); down(0, 488, 190); down(0, 488, 180); up(); poll(50);
+    uint8_t w = VOL(5); enc(-3); CHECK(VOL(5) == w - 3 && VOL(3) == v, "the one that was dragged: %u %u", VOL(5), w);
+    tap(224, 80); enc(1); enc(1); CHECK(edit_song()->parts[2].pan == 66u, "the upper row: %u", edit_song()->parts[2].pan);
+    for (int i = 0; i < 8; i++) CHECK(ui_hit(48 + 88 * i, 340, &arg) == UI_MIX_INIT && arg == i, "INIT %d", i + 1);
+    tap(400, 340); AT(UI_SCREEN_INIT); CHECK(app_edited_part() == 4, "part 5: %d", app_edited_part());
+    CHECK(!strcmp(app_back_to(), "MIXER"), "%s", app_back_to());
+    tap(224, 80); enc(1); w = VOL(4); enc(1); CHECK(VOL(4) == w + 1, "VOLUME on INIT: %u %u", VOL(4), w);
+    tap(750, 450); AT(UI_SCREEN_MIXER); CHECK(app_edited_part() == 4, "the same part");
+    tap(750, 450); AT(UI_SCREEN_PLAY); tap(750, 450); AT(UI_SCREEN_PLAY);      /* one BACK too many */
+    run(700); tap(750, 450); AT(UI_SCREEN_MIXER);
+    /* the second bank, an empty place */
+    ctl(CTL_PART_BANK_SET, 0, 1); tap(136, 340); AT(UI_SCREEN_INIT); CHECK(app_edited_part() == 9, "part 10: %d", app_edited_part());
+    KEY(0x29); AT(UI_SCREEN_MIXER); CHECK(app_part_bank() == 1, "its bank");
+    tap(664, 340); AT(UI_SCREEN_MIXER); SAYS("Part 16 is empty"); ctl(CTL_PART_BANK_SET, 0, 0);
+    /* keys, and the encoder alone */
+    KEY(0x29); AT(UI_SCREEN_PLAY); KEY(0x1B); AT(UI_SCREEN_MIXER); tap(136, 250); KEY(0x0C); AT(UI_SCREEN_INIT); CHECK(app_edited_part() == 1, "I: %d", app_edited_part());
+    KEY(0x29); AT(UI_SCREEN_MIXER); enc(1); enc(1); push(); HINT("row"); push(); CHECK(under(&arg) == UI_MIX_INIT && arg == 1, "INIT of the chosen part: %d", arg);
+    push(); AT(UI_SCREEN_INIT); enc(1); push_long(); AT(UI_SCREEN_MIXER);
+    KEY(0x29); AT(UI_SCREEN_PLAY);
+
+    /* every screen goes back to the one before it */
+    tap(136, 450); AT(UI_SCREEN_SECTIONS); tap(224, 450); AT(UI_SCREEN_PATTERN); tap(400, 450); AT(UI_SCREEN_PARTS); tap(750, 182); AT(UI_SCREEN_MIXER);
+    tap(224, 450); AT(UI_SCREEN_PATTERN); KEY(0x29); AT(UI_SCREEN_MIXER); KEY(0x29); AT(UI_SCREEN_PARTS); KEY(0x29); AT(UI_SCREEN_SECTIONS); KEY(0x29); AT(UI_SCREEN_PLAY);
+    KEY(0x29); AT(UI_SCREEN_PLAY);
+    static const struct { int tab, view; ui_screen_t s; } all[] = {
+        { 312, 182, UI_SCREEN_CONTROL }, { 312, 230, UI_SCREEN_TRACKS }, { 312, 278, UI_SCREEN_CHORDS }, { 400, 278, UI_SCREEN_HARMONY }, { 400, 230, UI_SCREEN_INIT },
+        { 488, 182, UI_SCREEN_METRONOME }, { 488, 230, UI_SCREEN_INPUTS }, { 488, 278, UI_SCREEN_MAPPING }, { 488, 326, UI_SCREEN_DEVICES }, { 488, 374, UI_SCREEN_INFO },
+    };
+    for (unsigned i = 0; i < sizeof all / sizeof all[0]; i++) {
+        tap(all[i].tab, 450); tap(750, all[i].view); AT(all[i].s);
+        tap(224, 450); AT(UI_SCREEN_PATTERN); KEY(0x29); AT(all[i].s);
+        tap(48, 450); AT(UI_SCREEN_PLAY); KEY(0x29); AT(UI_SCREEN_PLAY);
+    }
+    tap(750, 380); AT(UI_SCREEN_HANDS); KEY(0x1B); AT(UI_SCREEN_MIXER); KEY(0x29); AT(UI_SCREEN_HANDS); KEY(0x29); AT(UI_SCREEN_PLAY);
+    KEY(0x1B); tap(750, 20); AT(UI_SCREEN_DEVICES); KEY(0x29); AT(UI_SCREEN_MIXER); KEY(0x29); AT(UI_SCREEN_PLAY);
+    /* however long one walks, BACK ends at PLAY */
+    unsigned r = 5;
+    for (int i = 0; i < 400; i++) {
+        r = r * 1103515245u + 12345u;
+        tap(136 + 88 * (int)(r >> 16 & 3), 450); if (r >> 20 & 1) tap(750, 182 + 48 * (int)(r >> 21 & 1));
+    }
+    int n = 0;
+    while (app_screen() != UI_SCREEN_PLAY && n < 40) { KEY(0x29); n++; }
+    CHECK(n > 3 && n < 24, "%d times", n);
+#undef AT
+#undef KEY
+#undef VOL
 }
 
 /* SECTIONS: the bar CHAIN under the table */
@@ -2598,6 +2676,8 @@ static void test_mapping_screen(void)
     n_fingers = 0;
     card_state = STORAGE_READY;
     storage_remove("midimap.txt");
+    storage_remove("inputs.txt");
+    inputs_init();                                  /* the encoder may have been on INPUTS */
     app_init_song(mock_song(10));
     run(20);
     CHECK(!midi(0, 0x99, 40, 100), "nothing learned: the pad plays");
@@ -3580,6 +3660,7 @@ static void test_mixer(void)
     app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
     tap(400, 450); tap(750, 184); poll(10);
     CHECK(ui_hit(48, 200, &arg) == UI_MIX && arg == 0, "MIXER is open");
+    CHECK(ui_hit(24, 318, &arg) == UI_MIX && ui_hit(24, 322, &arg) == UI_MIX_INIT && ui_hit(24, 362, &arg) == UI_MIX_MUTE, "three rows");
     CHECK(ui_hit(664 + 40, 200, &arg) == UI_MIX && arg == 7 && ui_hit(112, 370, &arg) == UI_MIX_MUTE && arg == 1 && ui_hit(156, 370, &arg) == UI_MIX_LOCK && arg == 1, "columns");
 #define MIXP(p) (&edit_song()->parts[p])
     check_screen("mixer"); resync();
@@ -4138,6 +4219,7 @@ int main(int argc, char **argv)
     test_tracks_screen();
     test_control_screen();
     test_encoder();
+    test_shortcuts();
     test_mapping_screen();
     test_usb_out();
     test_devices_screen();

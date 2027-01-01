@@ -63,7 +63,9 @@ typedef enum {
     CTL_SELECT_ALL,       /* Ctrl+A: all notes of the pattern                 */
     CTL_HAND,             /* value 0..3: R1..R4 of the right hand on or off   */
     CTL_ONE_TOUCH,        /* value 0..3: the right hand as it is remembered   */
-    CTL_CHORDS_TOGGLE     /* the keys that choose the chord: all keys play, and back */
+    CTL_CHORDS_TOGGLE,    /* the keys that choose the chord: all keys play, and back */
+    CTL_MIXER,            /* the MIXER screen                                 */
+    CTL_INIT              /* the INIT screen of the chosen part               */
 } ctl_action_t;
 
 typedef struct ctl_cmd {
