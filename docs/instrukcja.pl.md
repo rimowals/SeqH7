@@ -412,7 +412,7 @@ Ekran **SYSTEM → FILES**:
 | **SAVE AS…** | zapisuje pod nową nazwą |
 | **NEW** | pusty projekt |
 | **RENAME…**, **COPY**, **DELETE…** | dotyczą projektu wybranego na liście |
-| **IMPORT…** | pliki MIDI, drugi raz style Yamahy, trzeci raz znowu projekty |
+| **IMPORT…** | pliki MIDI, drugi raz style Yamahy, trzeci raz znowu projekty; zaczyna od listy pokazanej ostatnio |
 
 > Zmiany nie zapisują się same. Przed wyłączeniem naciśnij **SAVE**.
 
@@ -525,7 +525,7 @@ Enkoder z przyciskiem obsługuje cały ekran bez dotykania.
 
 - **Obrót** wybiera, **naciśnięcie** wchodzi albo wykonuje, **przytrzymanie** wraca.
 - Najpierw wybierasz obszar ekranu, potem miejsce w nim. Na polu z wartością naciśnij i kręć; szybki obrót zmienia szybciej.
-- **Najszybciej:** dotknij palcem pola, tempa albo suwaka w mikserze i od razu kręć.
+- **Najszybciej:** dotknij palcem i od razu kręć. Pole, tempo i suwak zmieniasz, a z pliku, partii albo komórki przechodzisz do następnej.
 - Pasek na dole mówi, co enkoder teraz robi.
 
 ## 18. Gdy coś nie działa

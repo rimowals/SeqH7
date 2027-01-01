@@ -142,6 +142,7 @@ typedef struct {
     const char   *folder;           /* the one FILES shows, "projects/Jazz" */
     bool          here;             /* the open project is in it */
     bool          styles;           /* and these are Yamaha styles */
+    bool          both_shown;       /* IMPORT leads to the projects, not to the other files */
     uint32_t      memory_kb;        /* INFO: external memory in use, 0 = none */
     uint32_t      seconds;          /* since start */
     uint32_t      dropped;          /* MIDI bytes lost */

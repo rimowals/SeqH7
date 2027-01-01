@@ -2141,7 +2141,9 @@ static void z_ribbon(int arg)
                       ? m->keyboard ? deep ? "Up/Down: choose | Enter: look into the file, open the folder | Esc: one folder up"
                                          : "Up/Down: choose | Enter: look into the file, open the folder | Esc: projects"
                                     : deep ? "tap: choose | tap again: look into the file, open the folder | BACK: one folder up"
-                                    : m->styles ? "tap: choose | tap again: look into the file | STYLES, BACK: projects"
+                                    : m->both_shown ? m->styles ? "tap: choose | tap again: look into the file | STYLES, BACK: projects"
+                                                                : "tap: choose | tap again: look into the file | MIDI, BACK: projects"
+                                    : m->styles ? "tap: choose | tap again: look into the file | STYLES: MIDI files | BACK: projects"
                                                 : "tap: choose | tap again: look into the file | MIDI: Yamaha styles | BACK: projects"
                       : !m->confirm.title && m->screen == UI_SCREEN_INFO
                       ? m->keyboard ? "Esc: @" : "BACK: @"

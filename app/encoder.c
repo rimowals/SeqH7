@@ -15,7 +15,7 @@ typedef enum { G_TOP = 0, G_FIELDS, G_WORK, G_WORK2, G_SIDE, G_TABS, G_COUNT } g
 typedef enum { AREAS = 0, ROWS, PLACES, VALUE, CURSOR } level_t;
 
 static bool    shown;
-static bool    armed;               /* not shown, but a turn changes the value a finger has chosen */
+static bool    armed;               /* not shown, but a turn goes on from where a finger was */
 static level_t level;
 static int     group = G_WORK;
 static int     at[G_COUNT];         /* the last place in each area */
@@ -116,21 +116,22 @@ void encoder_reset(void)
 
 void encoder_hide(bool keep)
 {
-    armed = keep && (armed || shown) && level == VALUE;
+    armed = keep && (armed || shown) && level != AREAS;
     shown = false;
     if (!armed) level = AREAS;
 }
 
 void encoder_touched(ui_target_t target, int arg)
 {
-    if (!has_value(target) || encoder_do_modal() == 2) return;
     int g = group_of(target);
+    if (g < 0 || g == G_TABS || (g == G_TOP && target != UI_TEMPO) || encoder_do_modal() == 2) return;
     find(g);
     for (int i = 0; i < n_items; i++) {
         if (items[i].target != target || items[i].arg != arg) continue;
         group = g;
         at[g] = i;
-        level = VALUE;
+        axis = 0;
+        level = has_value(target) ? VALUE : has_cursor(items[0].target) ? CURSOR : PLACES;
         armed = !shown;
         layout = ui_layout();
         return;
@@ -175,6 +176,7 @@ static void move_place(int steps)
     if (!many() && i < first && encoder_do_page(t, -1))     i = last;
     else if (!many() && i > last && encoder_do_page(t, 1))  i = first;
     at[group] = i < first ? first : i > last ? last : i;
+    while (!encoder_do_moved(t, items[at[group]].arg) && at[group] > first) at[group]--;
 }
 
 static void turn(int steps, uint32_t now)

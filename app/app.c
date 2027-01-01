@@ -91,7 +91,8 @@ static uint32_t     card_at, free_mb;
 static ui_screen_t  screen;
 static int          file_sel, midi_sel;
 static bool         midi_files;                     /* FILES shows them, not the projects */
-static bool         styles;                         /* and these are Yamaha styles */
+static bool         styles;                         /* and these are Yamaha styles; IMPORT opens what was shown last */
+static bool         both_shown;                     /* MIDI files and styles: the projects are next */
 
 /* a project read from the card waits for the engine to stop */
 static const seq_song_t  *opening;
@@ -794,12 +795,26 @@ static void look_in(void)                       /* the file chosen in the list *
     screen = UI_SCREEN_IMPORT;
 }
 
+#define IMPORT_VIEW "import.txt"                /* on the card: "midi" or "styles" */
+
+static void read_import_view(void)
+{
+    char b[8];
+    int32_t n = storage_read(IMPORT_VIEW, (uint8_t *)b, sizeof b);
+    styles = n >= 6 && memcmp(b, "styles", 6) == 0;
+    midi_sel = 0;
+}
+
 static void show_midi_files(bool on, bool of_styles)
 {
     if (on && opening) return;                  /* reading the list uses the memory it is in */
     if (on && !card_ready("IMPORT")) return;
-    if (on && styles != of_styles) midi_sel = 0;
-    if (on) styles = of_styles;
+    if (on && styles != of_styles) {
+        midi_sel = 0;
+        styles = of_styles;
+        (void)storage_write(IMPORT_VIEW, (const uint8_t *)(styles ? "styles" : "midi"), styles ? 6u : 4u);
+    }
+    both_shown = on && midi_files;
     if (on) read_list("");                      /* files may be new in the simulator */
     midi_files = on;
 }
@@ -932,7 +947,7 @@ static void file_action(int a)
     }
     switch (a) {
     case UI_OPEN:    if (midi_files) look_in(); else ask_open(); break;
-    case UI_IMPORT:  show_midi_files(!midi_files || !styles, midi_files); break;
+    case UI_IMPORT:  show_midi_files(!midi_files || !both_shown, midi_files != styles); break;
     case UI_SAVE:    save_project(NULL); break;
     case UI_SAVE_AS: save_as(); break;
     case UI_RENAME:  if (midi_files) say("RENAME is only for projects"); else rename_file(); break;
@@ -958,6 +973,7 @@ static void check_card(uint32_t now)
         if (lists_trouble[0]) failed("Lists", lists_trouble);
         else if (n)           say("Card ready: %d list%s of sounds", n, n == 1 ? "" : "s");
         else                  say("Card ready");
+        read_import_view();
         read_list(project_here() ? project : "");
         mapping_card();
         devices_card();
@@ -2299,7 +2315,7 @@ static bool touched(touch_event_t e, ui_target_t target, int arg, int steps)
 static bool on_touch(touch_event_t e, ui_target_t target, int arg, int steps)
 {
     bool used = touched(e, target, arg, steps);
-    if (used && (e == TOUCH_TAP || e == TOUCH_HOLD || e == TOUCH_DRAG || e == TOUCH_MOVE)) encoder_touched(target, arg);
+    if (used && (e == TOUCH_DOWN || e == TOUCH_TAP || e == TOUCH_HOLD || e == TOUCH_DRAG || e == TOUCH_MOVE)) encoder_touched(target, arg);
     return used;
 }
 
@@ -2378,6 +2394,15 @@ bool encoder_do_page(ui_target_t target, int dir)
         return true;
     default: return false;
     }
+}
+
+bool encoder_do_moved(ui_target_t target, int arg)
+{
+    if (target != UI_FILE) return true;
+    int *sel = midi_files ? &midi_sel : &file_sel, i = *sel / UI_FILE_ROWS * UI_FILE_ROWS + arg;      /* as Up and Down */
+    if (i >= (midi_files ? import_count() : projects_count())) return false;
+    *sel = i;
+    return true;
 }
 
 int encoder_do_selected(ui_target_t target)
@@ -2562,6 +2587,7 @@ static void draw(uint32_t now)
     model.folder = midi_files ? import_folder() : projects_folder();
     model.here = project_here();
     model.styles = styles;
+    model.both_shown = both_shown;
     model.song = song;
     seq_engine_status(&model.st);
     if (model.st.song != song) return;      /* changed a moment ago: section numbers of two versions */
@@ -2652,7 +2678,7 @@ static void setup_card(void)
     pattern_init(mem ? mem + n + lists + edits : 0);
     import_init(mem ? mem + n + lists + edits + patterns : 0);
     file_sel = midi_sel = 0;
-    midi_files = styles = false;
+    midi_files = styles = both_shown = false;
     card = storage_state();
     card_at = board_millis();
     lists_trouble[0] = 0;
@@ -2660,6 +2686,7 @@ static void setup_card(void)
     if (card == STORAGE_READY) {
         char name[PROJECT_NAME_BYTES], in[STORAGE_FOLDER_BYTES];
         if (projects_last(in, name) && storage_exists(in)) projects_go(in);
+        read_import_view();
         read_list("");
         (void)read_lists();
         mapping_card();

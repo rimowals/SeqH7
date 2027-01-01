@@ -2294,7 +2294,7 @@ static void test_control_inits(void)
     run(60); CHECK(strstr(setup_sent, "7=90 ") && strstr(setup_sent, "10=24 ") && strstr(setup_sent, " P"), "sent: %s", setup_sent);
     run(300); check_screen("f7-init-play"); resync();
     key(0x2C, 0); run(5);
-    tap(TX(1), 366); run(5); enc(1); push(); enc(1); push(); enc(1); CFIELD(CONTROL_I_WHERE, "3.2");
+    tap(TX(1), 366); run(5); enc(1); push(); enc(1); CFIELD(CONTROL_I_WHERE, "3.2");       /* on from the bar that was touched */
     int n = edit_song()->init_count;
     push(); CHECK(edit_song()->init_count == n + 1 && under(&arg) == UI_PARAM && arg >= CONTROL_I_SOUND, "on a field: %d", arg);
     push(); push_long();
@@ -2385,8 +2385,8 @@ static void test_control_screen(void)
 
     /* the encoder: bar, beat, press: a change and its tempo */
     tap(750, 180); tap(TX(1), 160); run(5);
-    enc(1); push(); HINT("encoder: bar");
-    enc(2); CFIELD(CONTROL_P_BAR, "4"); push(); enc(1); CFIELD(CONTROL_P_BEAT, "2");
+    enc(1); HINT("encoder: bar");
+    enc(1); CFIELD(CONTROL_P_BAR, "4"); push(); enc(1); CFIELD(CONTROL_P_BEAT, "2");
     run(3000); check_screen("f6-control-enc"); resync();
     int n = edit_song()->tempo_count;
     push(); CHECK(edit_song()->tempo_count == n + 1, "a change"); HINT("change, quick");
@@ -2537,6 +2537,12 @@ static void test_shortcuts(void)
     push(); HINT("field"); push_long(); HINT("area");
     tap(310, 20); tap(224, 290); enc(1); CHECK(app_tempo() == t + 400, "another place: only the frame, %u", app_tempo()); tap(224, 290);
     cmd(CTL_STOP, 0); run(20);
+
+    /* any other place: the next one; a list with a cursor moves it */
+    tap(224, 290); enc(1); CHECK(under(&arg) == UI_PART && arg == 3, "part 4: %d", arg); push(); CHECK(seq_engine_muted(3), "its mute"); push(); tap(224, 290);
+    tap(136, 450); tap(136, 210); enc(1); CHECK(under(&arg) == UI_CELL && arg % 9 == 2, "the next cell: %d", arg);
+    tap(48, 450); tap(312, 450); tap(750, 226); poll(10); tap(300, 160); int row = tracks_now()->track_part; enc(1); CHECK(tracks_now()->track_part == row + 1, "TRACKS: %d", tracks_now()->track_part);
+    tap(48, 450); poll(700);
 
     /* PLAY, MIXER, INIT and back */
     AT(UI_SCREEN_PLAY); run(2500); check_screen("sc0-play"); resync();
@@ -3840,7 +3846,19 @@ static void test_import_style(void)
     tap(570, 250); CHECK(import_count() == 3 && !strcmp(import_file(2)->name, "Slow Waltz.STY"), "%d styles", import_count()); check_screen("import_styles"); resync();
     tap(570, 250); poll(10); CHECK(import_count() == 3 && ui_hit(100, 130, &arg) == UI_FILE, "projects"); tap(570, 360); CHECK(strcmp(app_message(), "DELETE is only for projects") != 0, "%s", app_message()); key(0x29, 0); poll(10);
     tap(48, 450); tap(660, 450); poll(10); check_screen("menu_play"); resync(); key(0x29, 0);
-    tap(488, 450); tap(570, 250); tap(570, 250);
+    /* what was shown last comes first, also after power-up and with another card; then the other files, then the projects */
+    tap(488, 450); tap(570, 250); CHECK(import_count() == 3 && !strcmp(import_folder(), "ymstyle"), "styles at once");
+    tap(570, 250); CHECK(import_count() == 0 && !strcmp(import_folder(), "midi"), "MIDI after them"); tap(570, 250); tap(570, 360); CHECK(strcmp(app_message(), "DELETE is only for projects") != 0, "projects");
+    tap(570, 250); CHECK(!strcmp(import_folder(), "midi"), "MIDI was the last one"); tap(570, 250);
+    app_init_song(mock_song(10)); run(20); cmd(CTL_STOP, 0); run(20);
+    tap(488, 450); tap(570, 250); CHECK(import_count() == 3 && !strcmp(import_folder(), "ymstyle"), "after power-up"); tap(750, 450);
+    card_state = STORAGE_NO_CARD; poll(300); card_state = STORAGE_READY; poll(300); run(5);
+    tap(570, 250); CHECK(!strcmp(import_folder(), "ymstyle"), "the card again");
+    /* a file that was touched: the encoder goes to the next one, a press opens it */
+    tap(100, 130); enc(1); CHECK(under(&arg) == UI_FILE && arg == 1, "the next one: %d", arg); check_screen("import_enc"); resync();
+    enc(5); CHECK(under(&arg) == UI_FILE && arg == 2, "the last one: %d", arg); enc(-1);
+    tap(100, 230); enc(-2); CHECK(under(&arg) == UI_FILE && arg == 0, "the first: %d", arg);
+    push(); poll(10); SAYS("bad.sty: not a Yamaha style"); CHECK(ui_hit(100, 130, &arg) == UI_FILE, "the list");
     tap(100, 130); poll(10); if (ui_hit(100, 130, &arg) == UI_FILE) tap(100, 130);
     SAYS("bad.sty: not a Yamaha style");
     tap(100, 230); poll(10); if (ui_hit(100, 130, &arg) == UI_FILE) tap(100, 230);
@@ -3866,12 +3884,12 @@ static void test_import_style(void)
         uint32_t n = (uint32_t)fread(big, 1, sizeof big, f);
         fclose(f);
         storage_write("ymstyle/a real one.sty", big, n);
-        tap(488, 450); tap(570, 250); tap(570, 250); key(0x4A, 0); key(0x28, 0); poll(2500); check_screen("import_real_style"); resync();
+        tap(488, 450); tap(570, 250); key(0x4A, 0); key(0x28, 0); poll(2500); check_screen("import_real_style"); resync();
         key(0x28, 0); run(20); key(0x4C, 0); run(2500); check_screen("import_real_style_song"); resync();
         tap(400, 450); poll(10); check_screen("import_real_style_parts"); resync();
         storage_remove("ymstyle/a real one.sty");
     }
-    storage_remove("ymstyle/Slow Waltz.STY"); storage_remove("ymstyle/other.S453.sty"); storage_remove("ymstyle/read me.txt"); storage_remove("ymstyle/bad.sty"); projects_delete("Slow Waltz"); storage_remove("last.txt");
+    storage_remove("ymstyle/Slow Waltz.STY"); storage_remove("ymstyle/other.S453.sty"); storage_remove("ymstyle/read me.txt"); storage_remove("ymstyle/bad.sty"); storage_remove("import.txt"); projects_delete("Slow Waltz"); storage_remove("last.txt");
     card_state = STORAGE_NO_CARD; poll(300);
 }
 
@@ -4031,7 +4049,7 @@ static void test_folders(void)
     tap(100, 230); tap(100, 230); run(5); CHECK(ui_hit(100, 130, &arg) == UI_IMPORT_PART && import_parts() == 2, "the file: %s", app_message());
     key(0x29, 0); run(5); CHECK(!strcmp(import_folder(), "midi/Pop") && ui_hit(100, 130, &arg) == UI_FILE, "back in the folder");
     tap(570, 250); run(5); CHECK(!strcmp(import_folder(), "ymstyle"), "styles: %s", import_folder());
-    tap(570, 250); tap(570, 250); run(5); CHECK(!strcmp(import_folder(), "midi/Pop"), "MIDI again: %s", import_folder());
+    tap(570, 250); tap(570, 250); tap(570, 250); run(5); CHECK(!strcmp(import_folder(), "midi/Pop"), "MIDI again: %s", import_folder());
     key(0x29, 0); run(5); CHECK(!strcmp(import_folder(), "midi"), "Esc: %s", import_folder());
     key(0x29, 0); run(5); check_screen("folders-back"); resync(); CHECK(!strcmp(projects_folder(), "projects"), "the projects");
 

@@ -412,7 +412,7 @@ The **SYSTEM → FILES** screen:
 | **SAVE AS…** | saves under a new name |
 | **NEW** | an empty project |
 | **RENAME…**, **COPY**, **DELETE…** | act on the project chosen in the list |
-| **IMPORT…** | MIDI files, pressed again Yamaha styles, a third time the projects again |
+| **IMPORT…** | MIDI files, pressed again Yamaha styles, a third time the projects again; it begins with the list shown last |
 
 > Changes are not saved automatically. Press **SAVE** before you switch off.
 
@@ -525,7 +525,7 @@ An encoder with a push button controls the whole screen without touching it.
 
 - **Turn** to choose, **press** to enter or execute, **hold** to go back.
 - First choose an area of the screen, then a place within it. On a field with a value, press and turn; turning fast changes it faster.
-- **The fastest way:** tap a field, the tempo or a fader in the mixer, and turn at once.
+- **The fastest way:** tap and turn at once. A field, the tempo or a fader changes; from a file, a part or a cell you go to the next one.
 - The strip at the bottom says what the encoder does now.
 
 ## 18. Troubleshooting

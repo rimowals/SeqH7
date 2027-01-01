@@ -701,7 +701,7 @@ Projekty leżą na karcie microSD (FAT32 lub exFAT) w folderze `/seqh7/projects`
 patterny, partie (port, kanał, INIT, transpozycja, mute), metrum, tempo, tryb zmiany i ustawienia metronomu.
 Foldery `projects`, `midi` i `ymstyle` powstają same po włożeniu karty. Projekty zapisane wcześniej wprost w `/seqh7` są wtedy przenoszone
 do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przenoszony dostaje numer. W `/seqh7` zostają listy `.ins`,
-`devices.txt`, `inputs.txt`, `midimap.txt` i `last.txt`.
+`devices.txt`, `inputs.txt`, `midimap.txt`, `import.txt` i `last.txt`.
 
 - **SAVE** (na każdym ekranie też Ctrl+S) zapisuje otwarty projekt; poprzednia wersja zostaje jako `.bak`.
 - **SAVE AS…** pyta o nazwę nowego projektu i podpowiada następny numer, np. „Bossa 02”; OK od razu ją przyjmuje. Zajętej nazwy nie
@@ -714,7 +714,8 @@ do `projects` razem z `.bak`; gdy jest tam już inny projekt o tej nazwie, przen
   jedna sekcja 4 takty, 4/4, 120 BPM, bez patternów. Gdy utwór gra albo są niezapisane zmiany, najpierw pyta. Plik „New project”
   powstaje dopiero po SAVE i nigdy nie zastępuje innego. Działa też bez karty.
 - **IMPORT…** (też MENU na PLAY i FILES → „Import a MIDI file”, „Import a Yamaha style”) pokazuje zamiast projektów pliki MIDI,
-  drugie naciśnięcie style Yamahy, trzecie wraca do projektów. Patrz niżej.
+  drugie naciśnięcie style Yamahy, trzecie wraca do projektów. Pierwsze otwiera to, co było pokazane ostatnio, także po włączeniu
+  zasilania (`import.txt` na karcie); gdy były to style, drugie pokazuje MIDI. Patrz niżej.
 - EXPORT: „Coming soon”.
 
 **Podfoldery.** W `projects`, `midi` i `ymstyle` można na komputerze założyć własne foldery, także jeden w drugim, i rozłożyć w nich pliki
@@ -829,9 +830,11 @@ Enkoder z przyciskiem obsługuje cały ekran bez dotyku. Ramka chodzi po tych sa
 - **TRACKS:** obrót wybiera partię, po naciśnięciu takt, a następne naciśnięcie otwiera pattern. Zakres taktów: pola FROM i TO.
 - **LIST:** obrót wybiera zdarzenie, naciśnięcie przechodzi do jego pól.
 - **Menu, listy i pytania:** obrót wybiera, naciśnięcie wykonuje, przytrzymanie zamyka. Pytanie zaczyna się na CANCEL.
-- Pasek na dole mówi, co enkoder teraz robi. Dotknięcie ekranu chowa ramkę, a pierwszy obrót albo naciśnięcie tylko ją pokazuje.
-- **Dotknięte pole z wartością** (pola na górze, tempo, suwak w MIXER) enkoder zmienia od razu, już pierwszym obrotem. Trwa to do dotknięcia
-  czegoś innego (PLAY/STOP nie przeszkadza) albo do zmiany ekranu.
+- Pasek na dole mówi, co enkoder teraz robi. Dotknięcie ekranu chowa ramkę.
+- **Po dotknięciu enkoder rusza od tego miejsca**, już pierwszym obrotem: pole z wartością, tempo i suwak w MIXER zmienia, a z pliku, partii,
+  komórki albo przycisku przechodzi do następnego. W ROLL, LIST, TRACKS i CONTROL przesuwa kursor. Trwa to do zmiany ekranu; PLAY/STOP nie przeszkadza.
+  Po dotknięciu górnej belki (poza tempem) i zakładek pierwszy obrót tylko pokazuje ramkę.
+- **Lista plików:** plik pod ramką jest od razu wybrany, naciśnięcie go otwiera.
 - W symulatorze enkoderem jest kółko myszy, a jego przyciskiem środkowy przycisk.
 
 **Podłączenie** (EC11 albo KY-040, złącze Arduino):
